@@ -152,6 +152,20 @@ pub struct Config {
     /// Hotwire: red and blue "wanted" lights around the window border.
     #[serde(default = "default_true", rename = "policeLights")]
     pub police_lights: bool,
+    /// Hotwire: which compatibility layer starts the game (`vodka` or `larpcity`).
+    #[serde(default = "default_engine")]
+    pub engine: String,
+    /// Hotwire: the paths each engine last used, so switching back and forth keeps
+    /// both set up. `paths` always holds the active engine's.
+    #[serde(default, rename = "enginePaths")]
+    pub engine_paths: std::collections::BTreeMap<String, Paths>,
+}
+
+/// The engines Hotwire can start the game with.
+pub const ENGINES: &[&str] = &["vodka", "larpcity"];
+
+fn default_engine() -> String {
+    "vodka".into()
 }
 
 fn default_true() -> bool {
@@ -167,11 +181,18 @@ impl Default for Config {
             language: default_language(),
             credits_seen: false,
             police_lights: true,
+            engine: default_engine(),
+            engine_paths: Default::default(),
         }
     }
 }
 
 impl Config {
+    /// LarpCity reads `controls.ini` and its own option names; VODKA reads `bindings.ini`.
+    pub fn is_larpcity(&self) -> bool {
+        self.engine == "larpcity"
+    }
+
     pub fn initial(base: &Path) -> Self {
         let from_env = |key| {
             env::var_os(key)
@@ -242,7 +263,8 @@ impl Config {
                 let beside = env::current_exe()
                     .ok()
                     .and_then(|exe| exe.parent().map(Path::to_owned));
-                let mut dirty = migrate_core_exe(&mut config.paths, beside.as_deref());
+                // VODKA's larp.exe -> vodka.exe migration must not touch LarpCity's larp.exe.
+                let mut dirty = !config.is_larpcity() && migrate_core_exe(&mut config.paths, beside.as_deref());
                 let clamped = config.launch.subrender_workers.clamp(5, 8);
                 if clamped != config.launch.subrender_workers {
                     config.launch.subrender_workers = clamped;
@@ -349,6 +371,7 @@ impl Config {
                 .is_none_or(|amount| amount <= (u64::MAX >> 30)),
             "DirectStorage cache cap is too large"
         );
+        ensure!(ENGINES.contains(&self.engine.as_str()), "Unknown engine");
         ensure!(
             matches!(
                 self.theme.preset.as_str(),
@@ -367,6 +390,57 @@ impl Config {
         }
         Ok(())
     }
+}
+
+/// The folders an engine keeps beside its program, worked out from where that
+/// program is, so picking `vodka.exe` or LarpCity's `bin\larp.exe` fills in the rest.
+/// Only paths that exist are returned; the rest stay empty for the user to pick.
+pub fn engine_defaults(engine: &str, exe: &Path) -> Paths {
+    let mut paths = Paths { larp_exe: exe.to_owned(), ..Default::default() };
+    let Some(dir) = exe.parent() else { return paths };
+    // LarpCity: <Larp>\bin\larp.exe with data, cache, controls.ini and game-dir.txt in <Larp>.
+    let root = if engine == "larpcity"
+        && dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("bin"))
+    {
+        dir.parent().unwrap_or(dir).to_owned()
+    } else {
+        dir.to_owned()
+    };
+    let data = root.join("data");
+    if data.is_dir() {
+        paths.data_dir = data;
+    }
+    let cache = if engine == "larpcity" { root.join("cache") } else { root.join("shader-cache") };
+    if cache.is_dir() {
+        paths.cache_dir = cache;
+    }
+    if engine == "larpcity" {
+        let controls = root.join("controls.ini");
+        if controls.is_file() {
+            paths.bindings = controls;
+        }
+        if let Ok(text) = fs::read_to_string(root.join("game-dir.txt")) {
+            let game = PathBuf::from(text.lines().next().unwrap_or("").trim());
+            if game.join(GAME_EXE).is_file() {
+                paths.game_dir = game;
+            }
+        }
+    }
+    paths
+}
+
+/// Refuses to write a VODKA-format `bindings.ini` over LarpCity's `controls.ini`
+/// (a VODKA launcher pointed at LarpCity's file did exactly that, Dec 2026).
+pub fn ensure_vodka_bindings_target(engine: &str, target: &Path) -> Result<()> {
+    ensure!(
+        engine != "larpcity",
+        "LarpCity's keys are in controls.ini, which this editor does not write. Change them in game (F10 -> Controls) or with Open controls.ini."
+    );
+    ensure!(
+        !target.file_name().is_some_and(|n| n.eq_ignore_ascii_case("controls.ini")),
+        "That is LarpCity's controls.ini. VODKA's keys go in a bindings.ini of their own: choose or clear the Bindings path in Game & Paths."
+    );
+    Ok(())
 }
 
 pub fn absolute(path: &Path) -> Result<PathBuf> {
@@ -407,6 +481,7 @@ pub fn is_launcher_exe(path: &Path) -> bool {
         .is_some_and(|n| {
             n.eq_ignore_ascii_case("vodka-launcher.exe")
                 || n.eq_ignore_ascii_case("larp-launcher.exe")
+                || n.eq_ignore_ascii_case("hotwire.exe")
         });
     if by_name {
         return true;
@@ -431,11 +506,11 @@ pub fn validate_path(key: &str, path: &Path) -> Result<()> {
                     && path
                         .extension()
                         .is_some_and(|ext| ext.eq_ignore_ascii_case("exe")),
-                "Select the VODKA executable (vodka.exe)"
+                "Select the engine program: vodka.exe, or larp.exe in LarpCity's bin folder"
             );
             ensure!(
                 !is_launcher_exe(path),
-                "That is the launcher itself (vodka-launcher.exe). Select vodka.exe instead."
+                "That is a launcher, not the engine. Select vodka.exe, or larp.exe in LarpCity's bin folder."
             );
         }
         "dataDir" => {
@@ -496,6 +571,46 @@ pub fn migrate_core_exe(paths: &mut Paths, beside: Option<&Path>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn larpcity_defaults_come_from_its_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("Larp");
+        let game = temp.path().join("GTA VI");
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::create_dir_all(root.join("data")).unwrap();
+        fs::create_dir_all(root.join("cache")).unwrap();
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), b"").unwrap();
+        fs::write(root.join("controls.ini"), b"profile = classic\n").unwrap();
+        fs::write(root.join("game-dir.txt"), game.to_string_lossy().as_bytes()).unwrap();
+        let exe = root.join("bin").join("larp.exe");
+        let paths = engine_defaults("larpcity", &exe);
+        assert_eq!(paths.data_dir, root.join("data"));
+        assert_eq!(paths.cache_dir, root.join("cache"));
+        assert_eq!(paths.bindings, root.join("controls.ini"));
+        assert_eq!(paths.game_dir, game);
+    }
+
+    #[test]
+    fn vodka_bindings_never_overwrite_larpcity_controls() {
+        let controls = Path::new("C:/Larp/controls.ini");
+        let bindings = Path::new("C:/Game/bindings.ini");
+        assert!(ensure_vodka_bindings_target("larpcity", bindings).is_err());
+        assert!(ensure_vodka_bindings_target("vodka", controls).is_err());
+        assert!(ensure_vodka_bindings_target("vodka", bindings).is_ok());
+    }
+
+    #[test]
+    fn engine_round_trips_and_defaults_to_vodka() {
+        let old: Config = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.engine, "vodka");
+        assert!(old.police_lights);
+        let mut config = Config::default();
+        config.engine = "larpcity".into();
+        let back: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+        assert!(back.is_larpcity());
+    }
 
     #[test]
     fn dlss_int8_defaults_to_off_and_validates_modes() {

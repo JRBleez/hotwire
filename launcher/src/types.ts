@@ -78,7 +78,13 @@ export interface Config {
   creditsSeen?: boolean
   /** Hotwire: red and blue "wanted" lights around the window border (on unless turned off). */
   policeLights?: boolean
+  /** Hotwire: the compatibility layer that starts the game. */
+  engine?: EngineId
+  /** Hotwire: each engine's own paths, kept while the other one is active. */
+  enginePaths?: Partial<Record<EngineId, Paths>>
 }
+
+export type EngineId = 'vodka' | 'larpcity'
 
 export interface Definition {
   key: string

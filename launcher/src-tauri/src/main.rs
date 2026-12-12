@@ -62,6 +62,43 @@ fn bootstrap(state: State<'_, Launcher>) -> Bootstrap {
     }
 }
 
+/// Hotwire: opens LarpCity's controls.ini (in Notepad or whatever opens .ini files).
+#[tauri::command]
+fn open_controls(state: State<'_, Launcher>) -> Reply<()> {
+    reply((|| {
+        let config = Config::load(&state.base)?;
+        ensure!(config.is_larpcity(), "Switch the engine to LarpCity first");
+        let file = if config.paths.bindings.is_file() {
+            config.paths.bindings.clone()
+        } else {
+            config
+                .paths
+                .larp_exe
+                .parent()
+                .and_then(Path::parent)
+                .map(|root| root.join("controls.ini"))
+                .filter(|p| p.is_file())
+                .context("No controls.ini yet: start the game once with LarpCity, or open F10 -> Controls in game")?
+        };
+        ensure!(
+            file.extension().is_some_and(|e| e.eq_ignore_ascii_case("ini")),
+            "The controls path is not an .ini file"
+        );
+        let explorer = std::env::var_os("WINDIR")
+            .map(PathBuf::from)
+            .context("The Windows folder could not be located")?
+            .join("explorer.exe");
+        process::command(explorer).arg(&file).spawn().context("Opening controls.ini")?;
+        Ok(())
+    })())
+}
+
+/// Hotwire: suggested paths for an engine, from where its program is.
+#[tauri::command]
+fn engine_defaults(engine: String, exe: PathBuf) -> config::Paths {
+    config::engine_defaults(&engine, &exe)
+}
+
 #[tauri::command]
 fn hardware_info() -> hardware::Hardware {
     hardware::detect()
@@ -110,7 +147,8 @@ fn save_bindings(
 ) -> Reply<bindings::BindingsPayload> {
     let _lock = state.settings_io.lock().unwrap();
     let target = bindings::resolve_path(&bindings_path, &game_dir, &state.base);
-    reply(bindings::save(&target, bindings))
+    let engine = Config::load(&state.base).map(|c| c.engine).unwrap_or_default();
+    reply(config::ensure_vodka_bindings_target(&engine, &target).and_then(|()| bindings::save(&target, bindings)))
 }
 
 #[tauri::command]
@@ -121,7 +159,11 @@ fn reset_bindings(
 ) -> Reply<bindings::BindingsPayload> {
     let _lock = state.settings_io.lock().unwrap();
     let target = bindings::resolve_path(&bindings_path, &game_dir, &state.base);
-    reply(bindings::save(&target, bindings::Bindings::default()))
+    let engine = Config::load(&state.base).map(|c| c.engine).unwrap_or_default();
+    reply(
+        config::ensure_vodka_bindings_target(&engine, &target)
+            .and_then(|()| bindings::save(&target, bindings::Bindings::default())),
+    )
 }
 
 #[tauri::command]
@@ -230,7 +272,12 @@ async fn install_update(
                 .map_err(|_| anyhow::anyhow!("Another installation or update is already in progress"))?;
             ensure!(
                 !state.runner.busy(),
-                "Stop VODKA before installing an update"
+                "Stop the game before installing an update"
+            );
+            let engine = Config::load(&state.base).map(|c| c.engine).unwrap_or_default();
+            ensure!(
+                engine == "vodka",
+                "This updater installs VODKA. LarpCity updates come from github.com/larpcity/larp/releases."
             );
             updater::install_and_restart(&app, &state.base, &larp_exe)
         })())
@@ -375,6 +422,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             bootstrap,
+            engine_defaults,
+            open_controls,
             hardware_info,
             check_path,
             save_config,

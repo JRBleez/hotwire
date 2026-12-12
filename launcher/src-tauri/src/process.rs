@@ -242,6 +242,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_XESS_PATH",
     "LARP_STREAMLINE_DIR",
     "LARP_MNK_BINDINGS",
+    "LARP_CONTROLS_INI",
     "LARP_OVERLAY_THEME",
     "LARP_XESS_FG",
     "LARP_MFG_UNLOCKER",
@@ -363,7 +364,21 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if let Some(ref dir) = streamline_dir {
         child.env("LARP_STREAMLINE_DIR", dir);
     }
-    let bindings_file = if !paths.bindings.as_os_str().is_empty() {
+    // LarpCity: its own controls.ini, passed as LARP_CONTROLS_INI. Never create or
+    // point it at a VODKA bindings.ini (the formats differ and overwrite each other).
+    if config.is_larpcity() {
+        let controls = if !paths.bindings.as_os_str().is_empty() {
+            Some(paths.bindings.clone())
+        } else {
+            root.parent().map(|p| p.join("controls.ini")).filter(|p| p.is_file())
+        };
+        if let Some(controls) = controls {
+            child.env("LARP_CONTROLS_INI", controls);
+        }
+    }
+    let bindings_file = if config.is_larpcity() {
+        None
+    } else if !paths.bindings.as_os_str().is_empty() {
         Some(paths.bindings.clone())
     } else {
         let candidate = paths.game_dir.join("bindings.ini");
@@ -403,7 +418,13 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     } else {
         None
     };
-    if let Some(mult) = xess_fg_mult {
+    if config.is_larpcity() {
+        // LarpCity turns its built-in unlocker on with LARP_MFG_UNLOCKER=1 and finds
+        // an mfg\ DLL by itself.
+        if launch.use_mfg_unlocker {
+            child.env("LARP_MFG_UNLOCKER", "1");
+        }
+    } else if let Some(mult) = xess_fg_mult {
         child.env("LARP_XESS_FG", mult);
     } else if let Some(mfg) =
         resolve_mfg_unlocker(root, &paths.game_dir, launch, streamline_dir.is_some())?

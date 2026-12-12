@@ -63,6 +63,7 @@ import type {
   PathCheckState,
   Paths,
   PresetId,
+  EngineId,
   ProcessKind,
   ProcessStatus,
   PromptStyle,
@@ -1062,9 +1063,9 @@ function renderFirstRunSetup(): string {
         <li class="setup-step ${step2Done ? 'done' : step1Done ? 'now' : ''}">
           <span class="step-num">${step2Done ? icons.check : '2'}</span>
           <div class="step-copy">
-            <strong>Locate vodka.exe</strong>
+            <strong>Locate ${esc(ENGINE_INFO[activeEngine()].exe)}</strong>
             <small class="${pathStates.larpExe.state === 'error' ? 'bad' : ''}">${esc(
-              step2Done ? config.paths.larpExe : pathStates.larpExe.state === 'error' ? pathStates.larpExe.detail : 'Found automatically when placed beside the launcher',
+              step2Done ? config.paths.larpExe : pathStates.larpExe.state === 'error' ? pathStates.larpExe.detail : activeEngine() === 'larpcity' ? 'Inside your Larp folder: bin\\larp.exe. Its data, cache and controls are filled in for you.' : 'Found automatically when placed beside the launcher',
             )}</small>
           </div>
           <button type="button" class="btn ${step2Done ? 'sm' : step1Done ? 'primary sm' : 'sm'}" data-pick="larpExe">
@@ -1267,6 +1268,7 @@ function renderPlay(): string {
   if (!ready) {
     return `
       <div class="play-stack">
+        ${renderEnginePicker()}
         ${renderFirstRunSetup()}
         <footer class="facts-bar" id="play-facts">${renderFactsBarInner()}</footer>
       </div>`
@@ -1274,6 +1276,7 @@ function renderPlay(): string {
 
   return `
     <div class="play-stack">
+      ${renderEnginePicker()}
       <section class="live-panel" id="hero-telemetry" aria-label="Live game stats" hidden>
         <div class="live-stat">
           <span class="live-stat-label">Frame rate</span>
@@ -1743,6 +1746,12 @@ function mouseButtonToToken(button: number): string | null {
 }
 
 async function refreshBindings(notify = false): Promise<void> {
+  if (activeEngine() === 'larpcity') {
+    bindingsState = undefined
+    bindingsLoading = false
+    if (tab === 'Settings' && settingsTab === 'keybinds') drawSettingsTabContent()
+    return
+  }
   bindingsLoading = true
   bindingsError = undefined
   try {
@@ -1913,6 +1922,13 @@ function renderAppearanceSection(): string {
 }
 
 function renderKeybindsTab(): string {
+  if (activeEngine() === 'larpcity') {
+    return `<div class="empty-state engine-keys-note">
+      <strong>LarpCity keeps its keys in controls.ini</strong>
+      <p>Change them in game with F10 &rarr; Controls (press a key to rebind), or open the file. This editor is for VODKA's bindings.ini, and the two formats can't share a file.</p>
+      <div style="margin-top:10px"><button type="button" class="btn sm" data-action="open-controls">${icons.folder}<span>Open controls.ini</span></button></div>
+    </div>`
+  }
   if (bindingsLoading && !bindingsState) {
     return `<div class="empty-state">Loading bindings.ini…</div>`
   }
@@ -2837,6 +2853,93 @@ function applyTokenColorChange(tokenKey: string, hexValue: string, fromCoreAccen
  * Main View Renderer
  * ============================================================================ */
 
+/* ============================================================================
+ * Hotwire — engines: LarpCity or VODKA starts the game. Each keeps its own
+ * folders and its own controls file; switching swaps the whole set.
+ * ============================================================================ */
+const ENGINE_INFO: Record<EngineId, { name: string; exe: string; tip: string }> = {
+  larpcity: {
+    name: 'LarpCity',
+    exe: "LarpCity's bin\\larp.exe",
+    tip: 'LarpCity: its PC keyboard and mouse layout (Shift sprints, Space jumps), the F9 performance panel and separate NVIDIA, AMD and Intel Arc builds. Keys live in its controls.ini.',
+  },
+  vodka: {
+    name: 'VODKA',
+    exe: 'vodka.exe',
+    tip: "VODKA: skuza's fast fork with live controller / keyboard button prompts, built-in ultrawide and MFG. Keys live in its bindings.ini.",
+  },
+}
+
+function activeEngine(): EngineId {
+  return config.engine === 'larpcity' ? 'larpcity' : 'vodka'
+}
+
+function emptyPaths(keepGameDir: string): Paths {
+  return { gameDir: keepGameDir, larpExe: '', dataDir: '', cacheDir: '', bindings: '', shaderReplace: '' }
+}
+
+function renderEnginePicker(): string {
+  const current = activeEngine()
+  const button = (id: EngineId) => `
+    <button type="button" class="engine-option" data-action="set-engine" data-engine="${id}" aria-pressed="${id === current}" title="${esc(ENGINE_INFO[id].tip)}">
+      <strong>${ENGINE_INFO[id].name}</strong>
+    </button>`
+  return `
+    <section class="engine-card" aria-label="Engine">
+      <div class="engine-copy">
+        <span class="engine-label">Engine</span>
+        <small>${esc(ENGINE_INFO[current].tip)}</small>
+      </div>
+      <div class="engine-seg" role="group" aria-label="Choose the engine">${button('larpcity')}${button('vodka')}</div>
+    </section>`
+}
+
+async function switchEngine(next: EngineId): Promise<void> {
+  const current = activeEngine()
+  if (next === current) return
+  if (process?.active) {
+    setNotice('Close the game before switching engines.', true)
+    return
+  }
+  await flushSettingWrites()
+  config.enginePaths = { ...(config.enginePaths ?? {}), [current]: structuredClone(config.paths) }
+  const saved = config.enginePaths[next]
+  config.engine = next
+  // The game folder is the same for both engines: carry it over the first time.
+  config.paths = saved ? structuredClone(saved) : emptyPaths(config.paths.gameDir)
+  await saveConfig(`Engine: ${ENGINE_INFO[next].name}`)
+  bindingsState = undefined
+  packages = []
+  runtimesChecked = false
+  runtimeRequest++
+  settingsRequest++
+  values = {}
+  setNotice(
+    saved
+      ? `Switched to ${ENGINE_INFO[next].name}.`
+      : `Switched to ${ENGINE_INFO[next].name}. Point Hotwire at ${ENGINE_INFO[next].exe} and it fills in the rest.`,
+  )
+  await refreshReady()
+  void refreshSettings()
+  void refreshBindings()
+  if (config.paths.larpExe) void refreshRuntimes(tab === 'Runtimes')
+  renderPane()
+  updateChrome()
+}
+
+/** After the engine program is picked, fill the folders it keeps beside it. */
+async function fillEngineDefaults(): Promise<void> {
+  if (!config.paths.larpExe) return
+  try {
+    const suggested = await invoke<Paths>('engine_defaults', { engine: activeEngine(), exe: config.paths.larpExe })
+    for (const key of ['gameDir', 'dataDir', 'cacheDir', 'bindings'] as (keyof Paths)[]) {
+      if (!config.paths[key] && suggested[key]) await changePath(key, suggested[key])
+    }
+  } catch {
+    /* suggestions are optional */
+  }
+}
+
 /* Hotwire: red and blue "wanted" lights around the window border. */
 function applyPoliceLights(): void {
   let layer = document.getElementById('police-lights')
@@ -3022,6 +3125,7 @@ async function changePath(key: keyof Paths | 'mfgUnlocker', value: string): Prom
       await refreshBindings()
     }
     if (key === 'larpExe') {
+      void fillEngineDefaults()
       packages = []
       runtimesChecked = false
       runtimeRequest++
@@ -3731,6 +3835,12 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       break
     case 'open-link':
       await invoke<void>('open_link', { name: triggerBtn?.dataset.link ?? '' })
+      break
+    case 'set-engine':
+      await switchEngine((triggerBtn?.dataset.engine as EngineId) ?? 'vodka')
+      break
+    case 'open-controls':
+      await invoke<void>('open_controls')
       break
     case 'credits-continue':
       hideWelcomeCredits()
@@ -4579,10 +4689,11 @@ async function main(): Promise<void> {
   if (config.paths.larpExe) {
     void refreshRuntimes(false)
   }
-  drawUpdateUi()
-  window.setTimeout(() => {
-    void checkForUpdates(false)
-  }, 1200)
+  // Hotwire: VODKA's self-updater compares VODKA releases with the launcher's own
+  // version and replaces files beside vodka.exe; it stays off until Hotwire has
+  // its own engine updater (LarpCity + VODKA).
+  const railUpdate = el('rail-update-btn')
+  if (railUpdate) railUpdate.hidden = true
 
   // First start: open PC Setup once so new users see the recommended fixes.
   let setupSeen = true
