@@ -4,6 +4,10 @@ src=open(__file__.replace('final.py','make2.py')).read()
 src=src[:src.index('out=[]')]  # helpers only
 exec(src)
 from PIL import Image, ImageDraw
+# Brighter tile than the other drafts so the black outlines stand out: graphite, stronger glow.
+BG=(46,46,52,255)
+def wanted(im):
+    im=glow(im,RED,(-150,450,900,1600),a=185,blur=160); im=glow(im,BLUE,(1150,450,2200,1600),a=185,blur=160); return im
 im=wanted(base()); d=ImageDraw.Draw(im)
 d.text((S/2+20,S/2-110),'H',font=F(1150),fill=WHITE,anchor='mm',stroke_width=44,stroke_fill=(0,0,0,255))
 n=6; R=92; gap=218; x0=S/2-gap*(n-1)/2
