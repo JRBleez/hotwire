@@ -451,11 +451,29 @@ pub fn validate_and_normalize(mut b: Bindings) -> Result<Bindings> {
                 out.push(norm);
             }
         }
+        // VODKA reads these as a single key; a list makes it reject the whole file and
+        // turn keyboard and mouse off. Keep the last key the user picked.
+        if SINGLE_KEY_ACTIONS.iter().any(|a| a.eq_ignore_ascii_case(canon)) && out.len() > 1 {
+            out = out.split_off(out.len() - 1);
+        }
         normalized_keys.insert(canon.to_owned(), out);
     }
     b.keys = normalized_keys;
     Ok(b)
 }
+
+/// Actions VODKA's `bindings.ini` parser accepts only one key for.
+const SINGLE_KEY_ACTIONS: &[&str] = &[
+    "Headlights",
+    "QuickThrow",
+    "SwitchShoulder",
+    "Dive",
+    "VehicleAim",
+    "Handbrake",
+    "AircraftYawLeft",
+    "AircraftYawRight",
+    "RightStickMouse",
+];
 
 pub fn format_ini(b: &Bindings) -> String {
     let mut out = String::new();
@@ -599,6 +617,9 @@ mod tests {
         assert_eq!(normalize_key("capslock").unwrap(), "CapsLock");
         assert_eq!(normalize_key("f8").unwrap(), "F8");
         assert_eq!(normalize_key("numpad4").unwrap(), "Num4");
+        for action in SINGLE_KEY_ACTIONS {
+            assert!(canonical_action(action).is_some(), "{action}");
+        }
         assert_eq!(normalize_key("0xa2").unwrap(), "0xA2");
         assert!(normalize_key("0x00").is_err());
         assert!(normalize_key("0xFF").is_err());

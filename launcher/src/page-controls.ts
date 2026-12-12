@@ -201,12 +201,17 @@ const VODKA_BINDS: Bind[] = [
 /** LarpCity's Classic PC layout, written as VODKA pad buttons. */
 const VODKA_LARP_STYLE: Record<string, string[]> = {
   Handbrake: ['Space'], Headlights: ['H'], QuickThrow: ['G'], SwitchShoulder: [], Dive: ['Ctrl'], VehicleAim: ['Mouse2'],
-  AircraftYawLeft: ['Q', 'Num7'], AircraftYawRight: ['E', 'Num9'], Focus: ['CapsLock'], RightStickMouse: ['Alt'],
+  AircraftYawLeft: ['Q'], AircraftYawRight: ['E'], Focus: ['CapsLock'], RightStickMouse: ['Alt'],
   MoveUp: ['W'], MoveDown: ['S'], MoveLeft: ['A'], MoveRight: ['D'], Sprint: [], RT: ['Mouse1', 'X'], LT: ['Mouse2', 'Z'],
   A: ['Space', 'Enter'], B: ['Ctrl', 'Backspace'], X: ['B'], Y: ['F', 'E'], LB: ['Tab'], RB: ['Q', 'Mouse3'], LS: ['Shift'],
   RS: ['C'], Menu: ['Esc', 'P'], View: ['V', 'M'], DpadUp: ['Up', 'T'], DpadDown: ['Down'], DpadLeft: ['Left'], DpadRight: ['Right'],
   LookUp: ['I'], LookDown: ['K'], LookLeft: ['J'], LookRight: ['L'],
 }
+
+/** VODKA reads these as one key only; a second key makes it reject the whole bindings.ini
+ *  and turn keyboard and mouse off for the session. */
+const VODKA_SINGLE = new Set(['Headlights', 'QuickThrow', 'SwitchShoulder', 'Dive', 'VehicleAim', 'Handbrake', 'AircraftYawLeft', 'AircraftYawRight', 'RightStickMouse'])
+const singleKey = (key: string): boolean => engine() !== 'larpcity' && VODKA_SINGLE.has(key)
 
 /* ---------- state ---------- */
 let group = 'foot'
@@ -342,7 +347,7 @@ function bindRow(b: Bind, clash?: string[]): string {
     <div class="caps">${caps}</div>
     <div class="row-ctl">
       <button class="btn sm" style="min-width:78px" data-action="ctl-change" data-key="${esc(key)}" data-tip="Then press the new key or mouse button">${capturing ? 'Cancel' : 'Change'}</button>
-      <button class="icon-btn" data-action="ctl-add" data-key="${esc(key)}" data-tip="Add a second key for this">${icons.plus}</button>
+      ${singleKey(key) ? '' : `<button class="icon-btn" data-action="ctl-add" data-key="${esc(key)}" data-tip="Add a second key for this">${icons.plus}</button>`}
       <button class="icon-btn" data-action="ctl-clear" data-key="${esc(key)}" data-tip="Remove every key from this"${cur.length ? '' : ' disabled'}>${icons.x}</button>
       <button class="icon-btn" data-action="ctl-default" data-key="${esc(key)}" data-tip="${esc(classic !== undefined ? `Back to the LarpCity Classic PC key: ${classic || 'none'}` : 'No default known')}"${classic !== undefined && norm(classic) !== norm(cur) ? '' : ' style="visibility:hidden"'}>${icons.undo}</button>
     </div></div>`
@@ -449,6 +454,7 @@ export function renderControls(): string {
 
 /* ---------- editing ---------- */
 function setBind(key: string, keys: string[]): void {
+  if (singleKey(key)) keys = keys.slice(-1)
   if (engine() === 'larpcity') larpEdit[key] = keys.length ? keys.join(', ') : 'none'
   else if (vodkaEdit) vodkaEdit.keys[key] = keys
 }
