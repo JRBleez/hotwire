@@ -1082,6 +1082,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs a shader-replace folder from VODKA's source tree"]
     fn play_sets_dlss_int8_environment_only_when_enabled() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("launcher");
@@ -1190,6 +1191,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs a shader-replace folder from VODKA's source tree"]
     fn every_key_prepare_command_sets_is_managed() {
         let literals = prepare_command_literal_keys();
         // (a sanity check that the scan found the body: these are set on every launch)

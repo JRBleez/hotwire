@@ -13,7 +13,7 @@ use std::{
     time::SystemTime,
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 
 use crate::{config::Config, process::command};
@@ -537,6 +537,17 @@ fn check_shader_replace(config: &Config, root: &Path) -> Check {
             "Missing shader-replace folder next to vodka.exe. Extract the full vodka-win64.zip archive (including shader-replace) into one folder.",
         );
     };
+    // Hotwire builds without VODKA's shader sources, so it has no list of the
+    // engine's own shader files. Without one every file would look "foreign":
+    // only report what is there, and never offer to delete anything.
+    if SHIPPED_SHADERS.is_empty() {
+        let count = fs::read_dir(&dir).map(|e| e.flatten().filter(|e| e.path().is_file()).count()).unwrap_or(0);
+        return if count == 0 {
+            Check::new("shaders", title, Status::Bad, "The shader-replace folder next to the engine is empty. Re-extract the engine's full release zip.")
+        } else {
+            Check::new("shaders", title, Status::Ok, format!("{count} shader replacement files found next to the engine."))
+        };
+    }
     let audit = audit_shader_replace(&dir);
     if !audit.foreign_files.is_empty() {
         let n = audit.foreign_files.len();
@@ -720,6 +731,7 @@ pub fn apply(id: &str, config: &Config, root: &Path) -> Result<String> {
             Ok("vodka.exe now runs on the High performance GPU.".into())
         }
         "shaders" => {
+            ensure!(!SHIPPED_SHADERS.is_empty(), "Hotwire does not clean shader-replace folders: it has no list of the engine's own shader files.");
             let dir = resolve_shader_replace_dir(config, root)
                 .context("Could not find the shader-replace folder to clean.")?;
             let audit = audit_shader_replace(&dir);
@@ -940,6 +952,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs VODKA's shaders/replace sources, which Hotwire does not vendor"]
     fn shader_replace_audit_flags_and_removes_foreign_packs() {
         assert!(!SHIPPED_SHADERS.is_empty(), "build.rs should populate SHIPPED_SHADERS");
         let temp = tempfile::tempdir().unwrap();
