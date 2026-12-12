@@ -1,0 +1,68 @@
+name: Build Hotwire
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: launcher
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: launcher/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher/src-tauri
+
+      - name: Install
+        run: npm ci
+
+      - name: Check the UI (TypeScript)
+        run: npm run build
+
+      - name: Rust tests
+        working-directory: launcher/src-tauri
+        run: cargo test --locked
+
+      - name: Build Hotwire.exe
+        run: npx tauri build --no-bundle
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = "$env:GITHUB_WORKSPACE\out\Hotwire"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item src-tauri\target\release\hotwire.exe "$out\Hotwire.exe"
+          Copy-Item ..\LICENSE, ..\README.md, ..\CREDITS.md $out
+          Compress-Archive -Path $out -DestinationPath "$env:GITHUB_WORKSPACE\out\Hotwire-windows-x64.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hotwire-windows-x64
+          path: out/Hotwire-windows-x64.zip
+
+      # A tag like v0.1.0 publishes a release. GitHub attaches the matching source
+      # archive to every release, which is the "corresponding source" GPL-3.0 asks for.
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/Hotwire-windows-x64.zip
+          generate_release_notes: true

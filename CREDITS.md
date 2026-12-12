@@ -1,0 +1,54 @@
+# Credits
+
+Hotwire is a launcher. Everything that actually runs the game was built by the people below,
+for free, and shared under open-source licenses. Hotwire is unofficial. It isn't made by, or
+affiliated with, any of them, Rockstar Games or Take-Two Interactive, and it contains no game files.
+
+The same list opens full-screen the first time Hotwire starts, and is always under **Credits**.
+It lives in `launcher/src/credits.ts`. Keep the two in step.
+
+## The engines
+
+- **LarpCity** by the LarpCity team and contributors (GPL-3.0-or-later): [github.com/larpcity/larp](https://github.com/larpcity/larp).
+  One of the two engines Hotwire runs. Hotwire takes its keyboard and mouse model, the F9 performance panel,
+  the in-game F10 menu and the NVIDIA / AMD / Intel Arc builds from LarpCity.
+- **VODKA** by skuza (GPL-3.0-or-later): [github.com/skuza-oss/vodka](https://github.com/skuza-oss/vodka).
+  The other engine Hotwire runs, and the base of Hotwire's launcher itself (the Tauri app in `launcher/`,
+  PC Setup, runtime downloads, live controller / keyboard button prompts and more).
+  [Support skuza on Ko-fi](https://ko-fi.com/skuza) · [VODKA community on Fluxer](https://fluxer.gg/KWtkSeP9)
+
+## Built on
+
+- **VIctory** by Marvisak and contributors (GPL-3.0-or-later): the original Xbox Series compatibility layer. [github.com/Marvisak/VIctory](https://github.com/Marvisak/VIctory)
+- **larp (CNF build)** by CNF and contributors (GPL-3.0-or-later): the direct source base of LarpCity and VODKA. [github.com/roystonfernz21/CNF-larp-GTA-6](https://github.com/roystonfernz21/CNF-larp-GTA-6)
+- **Darner** by TrustNo1 and contributors (GPL-3.0-or-later): mouse and keyboard bindings, 1:1 mouse look, DualSense, button prompts, HDR10, the NVIDIA shader-heap profile, AMD fixes and screen-effect toggles. [git.gtahub.st/TrustNo1/Darner](https://git.gtahub.st/TrustNo1/Darner) · [github.com/tyr0nsur/Darner](https://github.com/tyr0nsur/Darner)
+- **XCL** by ivall and contributors (GPL-2.0-only): a reference for title behavior; the fixes were written in VIctory. [github.com/ivall/xcl](https://github.com/ivall/xcl)
+- **Community Enhanced larp** by gamingwithhomie and contributors (GPL-3.0-or-later). [github.com/gamingwithhomie/larp](https://github.com/gamingwithhomie/larp)
+- **OceanDrive** by SpaYco and contributors (GPL-3.0). [oceanport.site/SpaYco/OceanDrive](https://oceanport.site/SpaYco/OceanDrive)
+- **GIMZZY** (GPL-3.0-or-later): audio crackling fixes, RAM / VRAM leak and hitch cures, GPU overlap and ray-tracing improvements.
+- **VI-Ultrawide** by outcome: ultrawide and any-resolution support. [github.com/outcome/VI-Ultrawide](https://github.com/outcome/VI-Ultrawide)
+- **MiniXS** (Androtim), **DropItLikeItsHot** (RicerBoy) and **Boxon** (CaullenOmdahl) (GPL-3.0-or-later).
+- **CNF-Mouse-Keyboard** and **NativeKeyboardandMouse** (Night6767) (GPL-3.0-or-later): native PC controls and the live F10 controls editor.
+- **Universal MFG-Unlocker** by dashdogy. [github.com/dashdogy/MFG-Unlocker](https://github.com/dashdogy/MFG-Unlocker)
+
+## Mods Hotwire can install
+
+- **Kerosene** by ACDevkit, built on the ViceHook SDK. Downloaded from [kerosene.gg](https://kerosene.gg/), never bundled.
+
+## LarpCity contributors (as LarpCity's README credits them)
+
+- **Core review, GPU, shaders, memory and stability:** vanya890, ZerefDragnee1l, Kal0s-design, weidana678-star, snakeed, erdtreefaithful, yyc160, kadiratesdev, ambrosia-works, Lakanya, smacket-dev, prikhi, SteamEngineAmur, ExzoTikStyle, unluckiestly, mikakod, az1111mb, HolyRoses, DriifterSelf, Logan1h, iws322112, rtho782, kirksw, talfour, Sans0001010, owsware, Bud-Open, Mitto
+- **AMD debugging and community forks:** Dyll-Dot, Skilletz-ttv, Spo7ty, iceboerg00, Bov3rs, Zelbrad, StormicK, MrStuffnStuff
+- **Linux, SteamOS and Proton:** cadae, r32601366
+- **Controls, input, ultrawide, UI and localisation:** greedtv92, IndianStalker, Kassadd, 860776819, Logard0, Lynat1k, Wraithstalker90, H-Bole, Magn-coder, SheppardX, Omnicrash, compl3xity1337
+- **Community moderators:** Xinsys, NotPecunia
+
+## Runtimes and libraries
+
+NVIDIA DLSS and Streamline, AMD FidelityFX (FSR), Intel XeSS, SDL3, D3D12 Memory Allocator, libdeflate, Opus,
+Tauri, and the Archivo typeface (SIL Open Font License, `launcher/src/fonts/OFL.txt`). Each keeps its own license.
+
+## Hotwire
+
+Put together by JRadBleez and friends, from the LarpCity Launcher we made first and VODKA's launcher.
+If you made something listed here and want it described differently, or added, open an issue.
