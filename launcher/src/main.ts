@@ -1880,6 +1880,20 @@ function renderAppearanceSection(): string {
         <div class="setting-row">
           <div class="setting-info">
             <div class="setting-label-row">
+              <label class="setting-label" for="police-lights-toggle">Wanted lights</label>
+            </div>
+            <p class="setting-desc">Red and blue police lights flash softly around the edge of the launcher, like when the cops are on you in GTA VI. Turn off for a still window. Default: on.</p>
+          </div>
+          <div class="setting-control-cell">
+            <label class="switch" title="Red and blue lights around the launcher's border">
+              <input id="police-lights-toggle" type="checkbox" data-hotwire-lights="1"${config.policeLights !== false ? ' checked' : ''}>
+              <span class="switch-track"></span>
+            </label>
+          </div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label-row">
               <span class="setting-label">${esc(t('Palette Studio'))}</span>
             </div>
             <p class="setting-desc">${esc(t('Fine-tune individual background, surface, text, and accent colors for both launcher and overlays.'))}</p>
@@ -2822,6 +2836,24 @@ function applyTokenColorChange(tokenKey: string, hexValue: string, fromCoreAccen
 /* ============================================================================
  * Main View Renderer
  * ============================================================================ */
+
+/* Hotwire: red and blue "wanted" lights around the window border. */
+function applyPoliceLights(): void {
+  let layer = document.getElementById('police-lights')
+  const on = config.policeLights !== false
+  if (!on) {
+    layer?.remove()
+    return
+  }
+  if (!layer) {
+    layer = document.createElement('div')
+    layer.id = 'police-lights'
+    layer.className = 'police-lights'
+    layer.setAttribute('aria-hidden', 'true')
+    layer.innerHTML = '<span class="pl-edge pl-left"></span><span class="pl-edge pl-right"></span><span class="pl-edge pl-top"></span><span class="pl-edge pl-bottom"></span>'
+    document.body.appendChild(layer)
+  }
+}
 
 /* Hotwire: the first start opens on the credits, over everything else, until acknowledged. */
 function showWelcomeCredits(): void {
@@ -4017,6 +4049,10 @@ function wireEvents(): void {
       renderPane()
       updateChrome()
       void saveConfig(t('Launcher Language')).catch(() => undefined)
+    } else if (target.dataset.hotwireLights) {
+      config.policeLights = (target as HTMLInputElement).checked
+      applyPoliceLights()
+      void saveConfig('Wanted lights').catch(() => undefined)
     } else if (target.dataset.path) {
       void changePath(target.dataset.path as keyof Paths | 'mfgUnlocker', target.value.trim())
     } else if (target.dataset.setting) {
@@ -4524,6 +4560,7 @@ async function main(): Promise<void> {
   applyThemeToDocument(config.theme)
   wireEvents()
   renderPane()
+  applyPoliceLights()
   if (!config.creditsSeen) showWelcomeCredits()
   void syncWindowMaxState()
   void applyUiScale()

@@ -1580,3 +1580,28 @@ select:disabled {
 }
 .credits-continue small { color: var(--fg-subtle); }
 .credits-continue .btn.lg { padding: 12px 26px; font-size: 15px; font-weight: 700; }
+
+/* ============================================================================
+ * Hotwire — "wanted" lights: red and blue glow pulsing on the window border,
+ * like the edge of the screen in GTA VI when the cops are after you.
+ * Purely decorative: never takes clicks. Off in Settings -> Appearance.
+ * ============================================================================ */
+.police-lights { position: fixed; inset: 0; pointer-events: none; z-index: 9500; }
+.pl-edge { position: absolute; opacity: 0; will-change: opacity; }
+.pl-left, .pl-right { top: 0; bottom: 0; width: 70px; }
+.pl-top, .pl-bottom { left: 0; right: 0; height: 46px; }
+.pl-left { left: 0; background: linear-gradient(90deg, rgba(255, 40, 55, 0.42), rgba(255, 40, 55, 0) ); animation: pl-red 1.6s infinite; }
+.pl-right { right: 0; background: linear-gradient(270deg, rgba(40, 110, 255, 0.45), rgba(40, 110, 255, 0)); animation: pl-blue 1.6s infinite; }
+.pl-top { top: 0; background: linear-gradient(180deg, rgba(255, 40, 55, 0.22), rgba(255, 40, 55, 0) 100%), linear-gradient(90deg, rgba(255, 40, 55, 0.5), transparent 45%, transparent 55%, rgba(40, 110, 255, 0.5)); -webkit-mask: linear-gradient(180deg, #000, transparent); mask: linear-gradient(180deg, #000, transparent); animation: pl-edge 1.6s infinite; }
+.pl-bottom { bottom: 0; background: linear-gradient(90deg, rgba(255, 40, 55, 0.5), transparent 45%, transparent 55%, rgba(40, 110, 255, 0.5)); -webkit-mask: linear-gradient(0deg, #000, transparent); mask: linear-gradient(0deg, #000, transparent); animation: pl-edge 1.6s infinite 0.8s; }
+/* Two quick flashes per colour, alternating sides, like a light bar. */
+@keyframes pl-red {
+  0%, 4% { opacity: 1; } 9%, 14% { opacity: 0.1; } 18%, 22% { opacity: 0.9; } 30%, 100% { opacity: 0; }
+}
+@keyframes pl-blue {
+  0%, 48% { opacity: 0; } 50%, 54% { opacity: 1; } 59%, 64% { opacity: 0.1; } 68%, 72% { opacity: 0.9; } 80%, 100% { opacity: 0; }
+}
+@keyframes pl-edge { 0%, 100% { opacity: 0.15; } 10% { opacity: 0.55; } 50% { opacity: 0.15; } 60% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) {
+  .pl-edge { animation: none; opacity: 0.35; }
+}

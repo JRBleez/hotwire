@@ -76,6 +76,8 @@ export interface Config {
   language: Language
   /** Hotwire: the first-start credits screen has been shown and acknowledged. */
   creditsSeen?: boolean
+  /** Hotwire: red and blue "wanted" lights around the window border (on unless turned off). */
+  policeLights?: boolean
 }
 
 export interface Definition {

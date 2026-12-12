@@ -149,6 +149,13 @@ pub struct Config {
     /// Hotwire: the first-start credits screen was acknowledged.
     #[serde(default, rename = "creditsSeen")]
     pub credits_seen: bool,
+    /// Hotwire: red and blue "wanted" lights around the window border.
+    #[serde(default = "default_true", rename = "policeLights")]
+    pub police_lights: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for Config {
@@ -159,6 +166,7 @@ impl Default for Config {
             theme: Theme::default(),
             language: default_language(),
             credits_seen: false,
+            police_lights: true,
         }
     }
 }
