@@ -223,3 +223,28 @@ export interface SaveSource {
   slots: number
   newest: number
 }
+
+export interface ModAddon {
+  name: string
+  enabled: boolean
+  bytes: number
+}
+
+export interface ModsStatus {
+  modsDir: string
+  loaderDir: string
+  kerosene: string | null
+  viceHook: boolean
+  loader: boolean
+  foreignLoader: boolean
+  addons: ModAddon[]
+}
+
+export interface KeroseneRelease {
+  version: string
+  source: string
+  zipName: string
+  zipUrl: string
+  zipBytes: number
+  sumsUrl: string
+}

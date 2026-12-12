@@ -4,6 +4,7 @@ mod bindings;
 mod config;
 mod controls;
 mod hardware;
+mod mods;
 mod pcsetup;
 mod process;
 mod runtimes;
@@ -142,6 +143,11 @@ fn open_folder(state: State<'_, Launcher>, config: Config, which: String) -> Rep
             "saves" => config.paths.data_dir.join(pcsetup::TITLE).join("saves"),
             "cache" => config.paths.cache_dir.clone(),
             "logs" => state.base.join("logs"),
+            "mods" => {
+                let dir = mods::Layout::for_config(&config)?.mods_dir;
+                fs::create_dir_all(&dir).with_context(|| format!("Creating {}", dir.display()))?;
+                dir
+            }
             _ => anyhow::bail!("Unknown folder"),
         };
         ensure!(dir.is_dir(), "That folder does not exist yet: {}", dir.display());
@@ -152,6 +158,66 @@ fn open_folder(state: State<'_, Launcher>, config: Config, which: String) -> Rep
         process::command(explorer).arg(&dir).spawn().context("Opening the folder")?;
         Ok(())
     })())
+}
+
+/* ---------------------------------------------------------------- Hotwire: mods */
+
+/// Runs a mod change: one at a time, and never while the game runs (it has the files open).
+fn mod_operation<T>(state: &Launcher, config: &Config, action: impl FnOnce(&mods::Layout) -> Result<T>) -> Result<T> {
+    let _operation = state
+        .operations
+        .try_lock()
+        .map_err(|_| anyhow::anyhow!("Another install is already running"))?;
+    ensure!(!state.runner.busy(), "Close the game first: it has the mod files open");
+    action(&mods::Layout::for_config(config)?)
+}
+
+#[tauri::command]
+fn mods_status(config: Config) -> Reply<mods::ModsStatus> {
+    reply(mods::Layout::for_config(&config).map(|layout| mods::status(&layout)))
+}
+
+#[tauri::command]
+async fn kerosene_latest() -> Reply<mods::Release> {
+    async_runtime::spawn_blocking(|| reply(mods::latest()))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn kerosene_install(app: AppHandle, state: State<'_, Launcher>, config: Config, replace_loader: bool) -> Reply<String> {
+    let state = state.inner().clone();
+    async_runtime::spawn_blocking(move || reply(mod_operation(&state, &config, |layout| mods::install_latest(&app, layout, replace_loader))))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn kerosene_uninstall(state: State<'_, Launcher>, config: Config) -> Reply<String> {
+    let state = state.inner().clone();
+    async_runtime::spawn_blocking(move || {
+        reply(mod_operation(&state, &config, |layout| mods::uninstall(layout).map(|p| p.display().to_string())))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn mods_import(state: State<'_, Launcher>, config: Config, files: Vec<PathBuf>, replace_loader: bool) -> Reply<Vec<String>> {
+    let state = state.inner().clone();
+    async_runtime::spawn_blocking(move || reply(mod_operation(&state, &config, |layout| mods::import(layout, &files, replace_loader))))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn mod_set_enabled(state: State<'_, Launcher>, config: Config, name: String, enabled: bool) -> Reply<()> {
+    reply(mod_operation(&state, &config, |layout| mods::set_enabled(layout, &name, enabled)))
+}
+
+#[tauri::command]
+fn mod_remove(state: State<'_, Launcher>, config: Config, name: String) -> Reply<()> {
+    reply(mod_operation(&state, &config, |layout| mods::remove(layout, &name)))
 }
 
 /// Hotwire: suggested paths for an engine, from where its program is.
@@ -269,7 +335,7 @@ fn runtime_operation(
         .map_err(|_| anyhow::anyhow!("An installation is already in progress"))?;
     ensure!(
         !state.runner.busy(),
-        "Stop the current LARP operation before installing runtimes"
+        "Close the game first, then install"
     );
     let root = process::runtime_dir(exe)?;
     action(&root)?;

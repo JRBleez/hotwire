@@ -5,6 +5,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open } from '@tauri-apps/plugin-dialog'
 import iconUrl from './assets/icon.png'
 import { renderCredits } from './credits'
@@ -16,6 +17,7 @@ import {
 } from './core'
 import { loadSettings, renderSettings, resetSettingsState, settingsDirty } from './page-settings'
 import { cancelCapture, captureKey, captureMouse, controlsDirty, forgetControls, loadControls, renderControls } from './page-controls'
+import { forgetMods, importFiles, refreshMods, renderModsSection, setDragOver } from './page-mods'
 import type { Bootstrap, EngineId, Hardware, LaunchOptions, LogLine, Package, Paths, ProcessStatus, RuntimeProgress, SaveSource, SetupCheck } from './types'
 import './ui.css'
 
@@ -111,7 +113,7 @@ async function goto(id: PageId): Promise<void> {
   if (id === 'settings') { await loadSettings(); render() }
   if (id === 'controls') { await loadControls(); render() }
   if (id === 'saves') { void findSaves() }
-  if (id === 'mods') { void refreshRuntimes() }
+  if (id === 'mods') { void refreshRuntimes(); void refreshMods() }
   if (id === 'tools' && !S.checks.length) { void runChecks() }
 }
 
@@ -208,6 +210,7 @@ async function switchEngine(next: EngineId): Promise<void> {
   await saveConfig()
   resetSettingsState()
   forgetControls()
+  forgetMods()
   S.packages = []
   S.checks = []
   await refreshReady()
@@ -323,9 +326,7 @@ function renderMods(): string {
     <div class="small" style="margin:-4px 0 10px">Downloaded from the official sources and checked before they are used. They go next to ${esc(ENGINE_INFO[engine()].exe)}.</div>
     ${pk || '<div class="card empty">Checking...</div>'}
     <div class="hstack" style="margin-top:10px"><button class="btn sm primary" data-action="rt-install-all"${runtimesBusy ? ' disabled' : ''}>${icons.download} Get everything missing</button><button class="btn sm ghost" data-action="rt-refresh">${icons.refresh} Check again</button></div>
-    <div class="section-h">Mods</div>
-    ${row('Kerosene mod menu', 'Free story-mode mod menu by ACDevkit (spawner, outfits, teleports, freecam...). One-click install is coming in the next Hotwire update; for now get it from kerosene.gg and run its install.bat.', `<button class="btn sm" data-action="link" data-link="credit-kerosene">kerosene.gg</button>`)}
-    <div class="small" style="margin-top:8px">Mods run with full access to your PC: only use ones you trust. Story mode only.</div>`
+    ${renderModsSection()}`
 }
 
 /* ============================================================================
@@ -722,6 +723,18 @@ async function main(): Promise<void> {
       if (S.page === 'mods') redraw()
     }),
   ])
+  void getCurrentWebview().onDragDropEvent(event => {
+    const p = event.payload
+    if (p.type === 'over' || p.type === 'enter') setDragOver(true)
+    else if (p.type === 'leave') setDragOver(false)
+    else if (p.type === 'drop') {
+      setDragOver(false)
+      const files = p.paths.filter(f => /\.(asi|zip)$/i.test(f))
+      if (!files.length || !S.ready) return
+      if (S.page !== 'mods') void goto('mods')
+      void importFiles(files)
+    }
+  }).catch(() => undefined)
   await refreshReady()
   render()
   if (!S.config.creditsSeen) showWelcomeCredits()
