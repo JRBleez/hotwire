@@ -1,0 +1,294 @@
+/* ============================================================================
+ * Hotwire — shared state and helpers for every page.
+ * ============================================================================ */
+import { invoke } from '@tauri-apps/api/core'
+import { resolveEffectiveTokens } from './palette'
+import type {
+  Bootstrap,
+  Config,
+  Definition,
+  EngineId,
+  Hardware,
+  LogLine,
+  Package,
+  Paths,
+  ProcessStatus,
+  RuntimeProgress,
+  SetupCheck,
+  Theme,
+  Values,
+} from './types'
+
+export type PageId = 'play' | 'settings' | 'controls' | 'saves' | 'mods' | 'updates' | 'tools' | 'credits'
+
+export interface PathState {
+  ok: boolean
+  detail: string
+}
+
+/** Everything the pages read. One object so modules share it without cycles. */
+export const S = {
+  boot: undefined as Bootstrap | undefined,
+  config: undefined as unknown as Config,
+  definitions: [] as Definition[],
+  /** settings.ini as the engine has it (key -> value). */
+  values: {} as Values,
+  hardware: undefined as Hardware | undefined,
+  page: 'play' as PageId,
+  process: undefined as ProcessStatus | undefined,
+  logs: [] as { text: string; err: boolean }[],
+  fps: null as number | null,
+  frameMs: null as number | null,
+  startedAt: null as number | null,
+  paths: {} as Partial<Record<keyof Paths, PathState>>,
+  ready: false,
+  packages: [] as Package[],
+  runtimeProgress: undefined as RuntimeProgress | undefined,
+  checks: [] as SetupCheck[],
+  checksLoading: false,
+  notice: undefined as { text: string; error: boolean } | undefined,
+}
+
+export const ENGINE_INFO: Record<EngineId, { name: string; exe: string; short: string; tip: string }> = {
+  larpcity: {
+    name: 'LarpCity',
+    exe: 'LarpCity\'s bin\\larp.exe',
+    short: 'PC keys that feel right (Shift sprints, Space jumps), the F9 performance panel, NVIDIA / AMD / Intel Arc builds.',
+    tip: 'LarpCity by the LarpCity team. Its keyboard and mouse keys live in controls.ini.',
+  },
+  vodka: {
+    name: 'VODKA',
+    exe: 'vodka.exe',
+    short: 'Fast, with live controller / keyboard button prompts, built-in ultrawide and frame-generation unlocker.',
+    tip: 'VODKA by skuza. Its keys live in bindings.ini.',
+  },
+}
+
+export function engine(): EngineId {
+  return S.config?.engine === 'larpcity' ? 'larpcity' : 'vodka'
+}
+
+export function esc(text: unknown): string {
+  return String(text ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!)
+}
+
+export function el<T extends HTMLElement = HTMLElement>(id: string): T | null {
+  return document.getElementById(id) as T | null
+}
+
+export function errorText(error: unknown): string {
+  if (error instanceof Error) return error.message
+  return String(error ?? 'Something went wrong')
+}
+
+/* ---------- re-rendering ---------- */
+let renderer: () => void = () => {}
+export function setRenderer(fn: () => void): void {
+  renderer = fn
+}
+export function rerender(): void {
+  renderer()
+}
+
+/* ---------- notice ---------- */
+let noticeTimer = 0
+export function notice(text?: unknown, error = false): void {
+  window.clearTimeout(noticeTimer)
+  S.notice = text == null || text === '' ? undefined : { text: errorText(text), error }
+  drawNotice()
+  if (S.notice && !error) noticeTimer = window.setTimeout(() => notice(), 7000)
+}
+export function drawNotice(): void {
+  const box = el('notice-slot')
+  if (!box) return
+  box.innerHTML = S.notice
+    ? `<div class="notice${S.notice.error ? ' error' : ''}" role="status"><span>${esc(S.notice.text)}</span><button class="x" data-action="notice-close" aria-label="Close">&times;</button></div>`
+    : ''
+}
+
+/* ---------- dialog ---------- */
+export function confirmDialog(title: string, text: string, ok = 'OK', cancel = 'Cancel'): Promise<boolean> {
+  return new Promise(resolve => {
+    const back = document.createElement('div')
+    back.className = 'dialog-back'
+    back.innerHTML = `<div class="dialog" role="dialog" aria-modal="true">
+      <h3>${esc(title)}</h3><p>${esc(text)}</p>
+      <div class="hstack">${cancel ? `<button class="btn" data-r="0">${esc(cancel)}</button>` : ''}<button class="btn primary" data-r="1">${esc(ok)}</button></div>
+    </div>`
+    const done = (value: boolean) => {
+      back.remove()
+      document.removeEventListener('keydown', onKey, true)
+      resolve(value)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); done(false) }
+      if (e.key === 'Enter') { e.preventDefault(); done(true) }
+    }
+    back.addEventListener('click', e => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-r]')
+      if (b) done(b.dataset.r === '1')
+      else if (e.target === back) done(false)
+    })
+    document.addEventListener('keydown', onKey, true)
+    document.body.appendChild(back)
+    back.querySelector<HTMLButtonElement>('button[data-r="1"]')?.focus()
+  })
+}
+
+/* ---------- config ---------- */
+let configQueue: Promise<unknown> = Promise.resolve()
+export function saveConfig(): Promise<void> {
+  const snapshot = structuredClone(S.config)
+  const write = configQueue.then(() => invoke<void>('save_config', { config: snapshot }))
+  configQueue = write.catch(() => undefined)
+  return write.catch(error => {
+    notice(error, true)
+    throw error
+  })
+}
+
+export function applyTheme(theme: Theme): void {
+  const tokens = resolveEffectiveTokens(theme)
+  const root = document.documentElement
+  for (const [key, value] of Object.entries(tokens)) root.style.setProperty('--' + key, value)
+}
+
+/* ---------- paths / readiness ---------- */
+export const REQUIRED: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir']
+export async function refreshReady(): Promise<void> {
+  const keys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'bindings', 'shaderReplace']
+  await Promise.all(
+    keys.map(async key => {
+      const value = S.config.paths[key]
+      if (!value && (key === 'bindings' || key === 'shaderReplace')) {
+        S.paths[key] = { ok: true, detail: 'Automatic' }
+        return
+      }
+      if (!value) {
+        S.paths[key] = { ok: false, detail: 'Not set' }
+        return
+      }
+      try {
+        await invoke<void>('check_path', { key, path: value })
+        S.paths[key] = { ok: true, detail: value }
+      } catch (error) {
+        S.paths[key] = { ok: false, detail: errorText(error) }
+      }
+    }),
+  )
+  S.ready = REQUIRED.every(k => S.paths[k]?.ok)
+}
+
+/* ---------- logs and live numbers ---------- */
+export function ingestLog(lines: LogLine[]): void {
+  for (const line of lines) {
+    const text = line.text
+    S.logs.push({ text, err: line.source === 'stderr' && /\b(error|panic|fail)/i.test(text) })
+    const m = text.match(/\b(\d+(?:\.\d+)?)\s*fps(?:,\s*(\d+(?:\.\d+)?)\s*ms\/frame)?/i)
+    if (m) {
+      S.fps = Number(m[1])
+      if (m[2]) S.frameMs = Number(m[2])
+    }
+  }
+  if (S.logs.length > 4000) S.logs.splice(0, S.logs.length - 4000)
+}
+
+export function formatDuration(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  const two = (n: number) => String(n).padStart(2, '0')
+  return h ? `${h}:${two(m)}:${two(s)}` : `${two(m)}:${two(s)}`
+}
+
+export function formatBytes(bytes: number | null | undefined): string {
+  if (!bytes) return ''
+  const gb = bytes / 1024 ** 3
+  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${(bytes / 1024 ** 2).toFixed(0)} MB`
+}
+
+/* ---------- small UI pieces ---------- */
+export function seg(name: string, value: string, options: [string, string][], attrs = ''): string {
+  return `<div class="seg" role="group" ${attrs}>${options
+    .map(([v, label]) => `<button type="button" data-seg="${esc(name)}" data-value="${esc(v)}" aria-pressed="${v === value}">${esc(label)}</button>`)
+    .join('')}</div>`
+}
+
+export function toggle(name: string, on: boolean, extra = ''): string {
+  return `<label class="switch"><input type="checkbox" data-toggle="${esc(name)}"${on ? ' checked' : ''} ${extra}><span></span></label>`
+}
+
+export function select(name: string, value: string, options: [string, string][]): string {
+  return `<div class="select"><select data-select="${esc(name)}">${options
+    .map(([v, label]) => `<option value="${esc(v)}"${v === value ? ' selected' : ''}>${esc(label)}</option>`)
+    .join('')}</select></div>`
+}
+
+export function row(title: string, desc: string, control: string, tags = '', extraClass = ''): string {
+  return `<div class="row ${extraClass}"><div class="row-info"><div class="row-title">${esc(title)}${tags}</div>${
+    desc ? `<div class="row-desc">${esc(desc)}</div>` : ''
+  }</div><div class="row-ctl">${control}</div></div>`
+}
+
+export const STAR = (lit: boolean) =>
+  `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17.1l-6.1 3.5 1.5-6.8L2.2 9.2l6.9-.7z" fill="${lit ? '#fff' : '#3a3a40'}" stroke="#000" stroke-width="1.6" stroke-linejoin="round"/></svg>`
+
+export function stars(lit = 5, total = 6): string {
+  return `<span class="stars" aria-label="${lit} of ${total} wanted stars">${Array.from({ length: total }, (_, i) => STAR(i < lit)).join('')}</span>`
+}
+
+/* ---------- icons (Lucide-style strokes, drawn here) ---------- */
+const svg = (d: string) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`
+export const icons = {
+  play: svg('<polygon points="6 3 20 12 6 21 6 3" fill="currentColor"/>'),
+  sliders: svg('<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>'),
+  keyboard: svg('<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>'),
+  save: svg('<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>'),
+  puzzle: svg('<path d="M19.4 13.6a2.3 2.3 0 1 0 0-3.2V7a1 1 0 0 0-1-1h-3.4a2.3 2.3 0 1 0-3.2 0H8.4a1 1 0 0 0-1 1v3.4a2.3 2.3 0 1 1 0 3.2V17a1 1 0 0 0 1 1h3.4a2.3 2.3 0 1 1 3.2 0h3.4a1 1 0 0 0 1-1z"/>'),
+  refresh: svg('<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/>'),
+  wrench: svg('<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/>'),
+  heart: svg('<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/>'),
+  folder: svg('<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>'),
+  search: svg('<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.6" y2="16.6"/>'),
+  undo: svg('<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/>'),
+  plus: svg('<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>'),
+  x: svg('<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'),
+  min: svg('<line x1="5" y1="12" x2="19" y2="12"/>'),
+  max: svg('<rect x="5" y="5" width="14" height="14" rx="1"/>'),
+  stop: svg('<rect x="6" y="6" width="12" height="12" rx="1" fill="currentColor"/>'),
+  download: svg('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>'),
+  shield: svg('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>'),
+  cube: svg('<path d="M21 16V8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.3 7 12 12 20.7 7"/><line x1="12" y1="22" x2="12" y2="12"/>'),
+}
+
+/* ---------- event handlers pages register (dispatched by app.ts) ----------
+ * data-action="name"                -> on.action[name](el)
+ * data-seg / data-toggle / data-select / data-input = "group:detail"
+ *                                   -> on.<kind>[group](el, value, detail)
+ */
+export type Handler = (target: HTMLElement, value: string, detail: string) => unknown
+export const on = {
+  action: {} as Record<string, Handler>,
+  seg: {} as Record<string, Handler>,
+  toggle: {} as Record<string, Handler>,
+  select: {} as Record<string, Handler>,
+  input: {} as Record<string, Handler>,
+}
+export function dispatch(kind: keyof typeof on, name: string, target: HTMLElement, value: string): unknown {
+  const i = name.indexOf(':')
+  const group = i < 0 ? name : name.slice(0, i)
+  const detail = i < 0 ? '' : name.slice(i + 1)
+  const fn = on[kind][group]
+  return fn ? fn(target, value, detail) : undefined
+}
+
+/** Re-render the page, keeping the scroll position. */
+export function redraw(): void {
+  const page = el('page')
+  const y = page?.scrollTop ?? 0
+  rerender()
+  const after = el('page')
+  if (after) after.scrollTop = y
+}

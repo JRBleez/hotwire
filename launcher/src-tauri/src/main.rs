@@ -2,6 +2,7 @@
 
 mod bindings;
 mod config;
+mod controls;
 mod hardware;
 mod pcsetup;
 mod process;
@@ -89,6 +90,66 @@ fn open_controls(state: State<'_, Launcher>) -> Reply<()> {
             .context("The Windows folder could not be located")?
             .join("explorer.exe");
         process::command(explorer).arg(&file).spawn().context("Opening controls.ini")?;
+        Ok(())
+    })())
+}
+
+/// Hotwire: where LarpCity's controls.ini is for the active config.
+fn controls_path(config: &Config) -> Result<PathBuf> {
+    ensure!(config.is_larpcity(), "Switch the engine to LarpCity first");
+    if !config.paths.bindings.as_os_str().is_empty() {
+        return Ok(config.paths.bindings.clone());
+    }
+    config
+        .paths
+        .larp_exe
+        .parent()
+        .and_then(Path::parent)
+        .map(|root| root.join("controls.ini"))
+        .context("Point Hotwire at LarpCity's bin\\larp.exe first")
+}
+
+/// Hotwire: LarpCity's keys (controls.ini), or its Classic PC layout when there is no file yet.
+#[tauri::command]
+fn load_controls(state: State<'_, Launcher>, config: Config) -> Reply<controls::ControlsPayload> {
+    let _lock = state.settings_io.lock().unwrap();
+    reply(controls_path(&config).and_then(|path| controls::load(&path)))
+}
+
+/// Hotwire: writes changed LarpCity keys into controls.ini (refused while the game runs:
+/// its F10 menu writes the same file).
+#[tauri::command]
+fn save_controls(
+    state: State<'_, Launcher>,
+    config: Config,
+    changes: std::collections::BTreeMap<String, String>,
+) -> Reply<controls::ControlsPayload> {
+    let _lock = state.settings_io.lock().unwrap();
+    reply((|| {
+        ensure!(!state.runner.busy(), "Close the game first: its F10 menu writes controls.ini while it runs");
+        controls::save(&controls_path(&config)?, &changes)
+    })())
+}
+
+/// Hotwire: opens one of the active engine's folders in Explorer.
+#[tauri::command]
+fn open_folder(state: State<'_, Launcher>, config: Config, which: String) -> Reply<()> {
+    reply((|| {
+        let dir = match which.as_str() {
+            "game" => config.paths.game_dir.clone(),
+            "engine" => config.paths.larp_exe.parent().map(Path::to_owned).unwrap_or_default(),
+            "data" => config.paths.data_dir.clone(),
+            "saves" => config.paths.data_dir.join(pcsetup::TITLE).join("saves"),
+            "cache" => config.paths.cache_dir.clone(),
+            "logs" => state.base.join("logs"),
+            _ => anyhow::bail!("Unknown folder"),
+        };
+        ensure!(dir.is_dir(), "That folder does not exist yet: {}", dir.display());
+        let explorer = std::env::var_os("WINDIR")
+            .map(PathBuf::from)
+            .context("The Windows folder could not be located")?
+            .join("explorer.exe");
+        process::command(explorer).arg(&dir).spawn().context("Opening the folder")?;
         Ok(())
     })())
 }
@@ -291,6 +352,7 @@ const COMMUNITY_LINKS: &[(&str, &str)] = &[
     ("fluxer", "https://fluxer.gg/KWtkSeP9"),
     ("kofi", "https://ko-fi.com/skuza"),
     ("larpcity-releases", "https://github.com/larpcity/larp/releases"),
+    ("vodka-releases", "https://github.com/skuza-oss/vodka/releases"),
     ("nvidia-driver", "https://www.nvidia.com/en-us/geforce/drivers/"),
     // Hotwire credits (src/credits.ts)
     ("credit-larpcity", "https://github.com/larpcity/larp"),
@@ -424,6 +486,9 @@ fn main() {
             bootstrap,
             engine_defaults,
             open_controls,
+            load_controls,
+            save_controls,
+            open_folder,
             hardware_info,
             check_path,
             save_config,

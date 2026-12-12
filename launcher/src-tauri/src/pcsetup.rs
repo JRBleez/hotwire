@@ -757,7 +757,7 @@ pub fn apply(id: &str, config: &Config, root: &Path) -> Result<String> {
 // Saves from LarpCity
 // ---------------------------------------------------------------------------
 
-const TITLE: &str = "7952987A";
+pub const TITLE: &str = "7952987A";
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

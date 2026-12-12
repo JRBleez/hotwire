@@ -1,0 +1,736 @@
+/* ============================================================================
+ * Hotwire — the app: window shell, pages, events, controller navigation.
+ * Backend commands come from the Tauri side (src-tauri/src/main.rs).
+ * ============================================================================ */
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { open } from '@tauri-apps/plugin-dialog'
+import iconUrl from './assets/icon.png'
+import { renderCredits } from './credits'
+import { PALETTE_PRESETS, buildThemeForPreset, detectActivePreset } from './palette'
+import {
+  ENGINE_INFO, S, applyTheme, confirmDialog, dispatch, drawNotice, el, engine, errorText, esc, formatBytes,
+  formatDuration, icons, ingestLog, notice, on, redraw, refreshReady, row, saveConfig, select, setRenderer, stars, toggle,
+  type PageId,
+} from './core'
+import { loadSettings, renderSettings, resetSettingsState, settingsDirty } from './page-settings'
+import { cancelCapture, captureKey, captureMouse, controlsDirty, forgetControls, loadControls, renderControls } from './page-controls'
+import type { Bootstrap, EngineId, Hardware, LaunchOptions, LogLine, Package, Paths, ProcessStatus, RuntimeProgress, SaveSource, SetupCheck } from './types'
+import './ui.css'
+
+const PAGES: { id: PageId; name: string; icon: string; sub: string }[] = [
+  { id: 'play', name: 'Play', icon: icons.play, sub: '' },
+  { id: 'settings', name: 'Game settings', icon: icons.sliders, sub: 'The game\'s graphics and picture options, saved to settings.ini.' },
+  { id: 'controls', name: 'Controls', icon: icons.keyboard, sub: 'Keyboard and mouse keys for the engine you play on.' },
+  { id: 'saves', name: 'Saves', icon: icons.save, sub: 'Bring your story saves over from other launchers.' },
+  { id: 'mods', name: 'Mods & DLLs', icon: icons.puzzle, sub: 'Upscaler and frame-generation files, and mods.' },
+  { id: 'updates', name: 'Updates', icon: icons.refresh, sub: 'Hotwire and the engines.' },
+  { id: 'tools', name: 'Tools', icon: icons.wrench, sub: 'PC checks, folders, launch options, look and logs.' },
+  { id: 'credits', name: 'Credits', icon: icons.heart, sub: 'Hotwire runs on other people\'s work. Here they are.' },
+]
+
+/* ============================================================================
+ * Shell
+ * ============================================================================ */
+function mountShell(): void {
+  el('app')!.innerHTML = `
+    <div class="app">
+      <aside class="side" data-tauri-drag-region>
+        <div class="brand" data-tauri-drag-region>
+          <img src="${iconUrl}" alt="" data-tauri-drag-region>
+          <div data-tauri-drag-region><div class="brand-name" data-tauri-drag-region>HOTWIRE</div><div class="brand-stars">${stars(5, 6)}</div></div>
+        </div>
+        <nav class="nav" id="nav"></nav>
+        <div class="side-foot">
+          <div class="side-engine" id="side-engine"></div>
+          <div class="side-ver" id="side-ver"></div>
+        </div>
+      </aside>
+      <main class="main">
+        <header class="topbar" data-tauri-drag-region>
+          <div data-tauri-drag-region><h1 id="page-title" data-tauri-drag-region></h1><div class="sub" id="page-sub" data-tauri-drag-region></div></div>
+          <div class="win">
+            <button data-action="win-min" aria-label="Minimize">${icons.min}</button>
+            <button data-action="win-max" aria-label="Maximize">${icons.max}</button>
+            <button class="close" data-action="win-close" aria-label="Close">${icons.x}</button>
+          </div>
+        </header>
+        <div id="notice-slot"></div>
+        <div class="page" id="page"></div>
+      </main>
+    </div>`
+}
+
+function drawChrome(): void {
+  const nav = el('nav')
+  if (nav) {
+    const dirtySet = settingsDirty()
+    const dirtyCtl = controlsDirty()
+    const bad = S.checks.filter(c => c.status === 'bad').length
+    nav.innerHTML = PAGES.map((p, i) => {
+      const badge = p.id === 'settings' && dirtySet ? dirtySet : p.id === 'controls' && dirtyCtl ? dirtyCtl : p.id === 'tools' && bad ? bad : 0
+      return `${i === 6 ? '<div class="nav-sep"></div>' : ''}<button class="nav-btn" data-action="page" data-page="${p.id}" aria-current="${p.id === S.page ? 'page' : 'false'}">${p.icon}<span>${esc(p.name)}</span>${badge ? `<span class="nav-badge">${badge}</span>` : ''}</button>`
+    }).join('')
+  }
+  const info = ENGINE_INFO[engine()]
+  const se = el('side-engine')
+  if (se) se.innerHTML = `<span class="dot ${S.process?.active ? 'live' : S.ready ? 'ok' : 'warn'}"></span><span>Engine <strong>${esc(info.name)}</strong></span>`
+  const sv = el('side-ver')
+  if (sv) sv.textContent = `Hotwire ${S.boot?.appVersion ?? ''}`
+  const page = PAGES.find(p => p.id === S.page)!
+  const title = el('page-title')
+  if (title) title.textContent = S.page === 'play' ? (S.process?.active ? 'Playing' : S.ready ? 'Ready to play' : 'Set up') : page.name
+  const sub = el('page-sub')
+  if (sub) sub.textContent = S.page === 'play' ? `On ${info.name}` : page.sub
+}
+
+function render(): void {
+  drawChrome()
+  drawNotice()
+  const page = el('page')
+  if (!page) return
+  const html: Record<PageId, () => string> = {
+    play: renderPlay,
+    settings: renderSettings,
+    controls: renderControls,
+    saves: renderSaves,
+    mods: renderMods,
+    updates: renderUpdates,
+    tools: renderTools,
+    credits: () => renderCredits(false),
+  }
+  page.innerHTML = html[S.page]()
+}
+
+async function goto(id: PageId): Promise<void> {
+  if (S.page === 'controls' && id !== 'controls') cancelCapture()
+  S.page = id
+  render()
+  el('page')?.scrollTo({ top: 0 })
+  if (id === 'settings') { await loadSettings(); render() }
+  if (id === 'controls') { await loadControls(); render() }
+  if (id === 'saves') { void findSaves() }
+  if (id === 'mods') { void refreshRuntimes() }
+  if (id === 'tools' && !S.checks.length) { void runChecks() }
+}
+
+/* ============================================================================
+ * Play
+ * ============================================================================ */
+function playButton(): string {
+  if (S.process?.active) {
+    const what = S.process.kind === 'shaders' ? 'Preparing shaders' : 'Running'
+    return `<button class="play-btn stop" data-action="stop">${icons.stop}<span>STOP</span></button>
+      <div><b>${what}</b><div class="small" id="run-line">${S.startedAt ? formatDuration(Date.now() - S.startedAt) : ''}${S.fps != null ? ` · ${S.fps.toFixed(0)} fps` : ''}</div></div>`
+  }
+  return `<button class="play-btn" data-action="play"${S.ready ? '' : ' disabled'} data-tip="${S.ready ? 'Start GTA VI on ' + esc(ENGINE_INFO[engine()].name) : 'Finish the setup steps first'}">${icons.play}<span>PLAY</span></button>
+    <button class="btn" data-action="shaders"${S.ready ? '' : ' disabled'} data-tip="Builds the shader cache ahead of time, so the first start stutters less. Optional.">Prepare shaders</button>`
+}
+
+function renderEngineCard(): string {
+  const cur = engine()
+  const opt = (id: EngineId) => `<button class="engine-opt" data-action="engine" data-engine="${id}" aria-pressed="${id === cur}" data-tip="${esc(ENGINE_INFO[id].tip)}">
+      <strong><span class="radio"></span>${esc(ENGINE_INFO[id].name)}</strong><small>${esc(ENGINE_INFO[id].short)}</small></button>`
+  return `<div class="section-h">Engine</div><div class="engine-pick">${opt('larpcity')}${opt('vodka')}</div>
+    <div class="small" style="margin-top:6px">Each engine keeps its own folders and its own key file. Switch any time; your game folder carries over.</div>`
+}
+
+function renderSetupSteps(): string {
+  const st = (key: keyof Paths) => S.paths[key]
+  const g = st('gameDir')
+  const x = st('larpExe')
+  const steps: [keyof Paths, string, string, string][] = [
+    ['gameDir', 'Choose your game folder', 'The folder with game_scarlett_master.exe in it', 'Choose folder'],
+    ['larpExe', `Find ${ENGINE_INFO[engine()].exe}`, engine() === 'larpcity' ? 'Inside your Larp folder: bin\\larp.exe. Its data, cache and controls are filled in for you.' : 'The vodka.exe in your VODKA folder. Its data and cache are filled in for you.', 'Browse'],
+    ['dataDir', 'Data folder (saves and settings)', 'Usually filled in for you from the engine\'s folder', 'Choose folder'],
+    ['cacheDir', 'Shader cache folder', 'Usually filled in for you from the engine\'s folder', 'Choose folder'],
+  ]
+  let nowSet = false
+  return `<div class="section-h">Setup</div><div class="steps">${steps
+    .map(([key, title, hint, btn], i) => {
+      const s = st(key)
+      const done = !!s?.ok
+      const now = !done && !nowSet
+      if (now) nowSet = true
+      const small = done ? S.config.paths[key] : S.config.paths[key] && s ? s.detail : hint
+      return `<div class="step${done ? ' done' : now ? ' now' : ''}"><span class="step-n">${done ? '✓' : i + 1}</span>
+        <div style="flex:1;min-width:0"><b>${esc(title)}</b><small class="${!done && S.config.paths[key] ? 'bad' : ''}">${esc(small)}</small></div>
+        <button class="btn ${now ? 'primary' : 'sm'}" data-action="pick" data-key="${key}">${icons.folder}<span>${done ? 'Change' : btn}</span></button></div>`
+    })
+    .join('')}</div>${g?.ok && !x?.ok ? '' : ''}`
+}
+
+function renderPlay(): string {
+  const l = S.config.launch
+  const gpu = S.hardware?.gpu
+  const quick = [
+    row('Console', 'Which Xbox the game thinks it runs on. Series X looks better; Series S uses less video memory.', `<div class="seg">${[['series-x', 'Series X'], ['series-s', 'Series S']].map(([v, n]) => `<button data-seg="launch:console" data-value="${v}" aria-pressed="${l.console === v}">${n}</button>`).join('')}</div>`),
+    row('Skip the intro videos', 'Goes straight to the game\'s menu.', toggle('launch:skipIntro', l.skipIntro)),
+    row('Performance panel at start', 'Shows the small F9 fps counter when the game starts. F9 changes it in game.', toggle('launch:perfOverlay', l.perfOverlay)),
+    row('Frame-generation unlocker', 'More generated frames on RTX cards (MFG). Needs the Streamline files from Mods & DLLs.', toggle('launch:useMfgUnlocker', l.useMfgUnlocker)),
+    row('V-Sync', 'Stops screen tearing; adds a little input delay.', toggle('launch:vsync', l.vsync)),
+    row('DualSense adaptive triggers', 'Trigger resistance on a PlayStation 5 controller.', toggle('launch:dsTriggers', l.dsTriggers)),
+  ]
+  return `
+    <section class="hero">
+      <div class="hero-name">HOTWIRE</div>
+      <div class="hero-tag">GTA VI on PC, the easy way. Running on ${esc(ENGINE_INFO[engine()].name)}.</div>
+      ${stars(5, 6)}
+      <div class="hero-chips">
+        <span class="chip ${S.ready ? 'ok' : 'warn'}"><span class="dot ${S.ready ? 'ok' : 'warn'}"></span>${S.ready ? 'Ready' : 'Setup needed'}</span>
+        <span class="chip">${esc(ENGINE_INFO[engine()].name)}</span>
+        ${gpu ? `<span class="chip">${esc(gpu)}${S.hardware?.vramBytes ? ` · ${formatBytes(S.hardware.vramBytes)}` : ''}</span>` : ''}
+        <span class="chip">${esc(l.console === 'series-s' ? 'Series S' : 'Series X')}</span>
+      </div>
+      <div class="play-row" id="play-row">${playButton()}</div>
+      ${S.process?.active && S.process.kind === 'play' ? `<div class="live" id="live"><div><span>Frame rate</span><b id="live-fps">${S.fps != null ? S.fps.toFixed(0) : '—'}</b></div><div><span>Frame time</span><b id="live-ms">${S.frameMs != null ? S.frameMs.toFixed(1) + ' ms' : '—'}</b></div><div><span>Session</span><b id="live-time">${S.startedAt ? formatDuration(Date.now() - S.startedAt) : '00:00'}</b></div></div>` : ''}
+      ${S.process?.active && S.process.kind === 'shaders' && S.process.total ? `<div class="small" style="margin-top:10px">Shaders: ${S.process.done ?? 0} of ${S.process.total}</div>` : ''}
+    </section>
+    ${S.ready ? '' : renderSetupSteps()}
+    ${renderEngineCard()}
+    <div class="section-h">Quick options</div>
+    <div class="grid2">${quick.join('')}</div>
+    <div class="small" style="margin-top:10px">More in <a href="#" data-action="page" data-page="settings" style="color:var(--fg)">Game settings</a> and <a href="#" data-action="page" data-page="tools" style="color:var(--fg)">Tools → Launch options</a>.</div>`
+}
+
+async function switchEngine(next: EngineId): Promise<void> {
+  const current = engine()
+  if (next === current) return
+  if (S.process?.active) { notice('Close the game before switching engines.', true); return }
+  if (settingsDirty() || controlsDirty()) {
+    if (!(await confirmDialog('Unsaved changes', 'Game settings or controls have changes that are not saved. Switch engines and lose them?', 'Switch anyway'))) return
+  }
+  S.config.enginePaths = { ...(S.config.enginePaths ?? {}), [current]: structuredClone(S.config.paths) }
+  const saved = S.config.enginePaths[next]
+  S.config.engine = next
+  S.config.paths = saved ? structuredClone(saved) : { gameDir: S.config.paths.gameDir, larpExe: '', dataDir: '', cacheDir: '', bindings: '', shaderReplace: '' }
+  await saveConfig()
+  resetSettingsState()
+  forgetControls()
+  S.packages = []
+  S.checks = []
+  await refreshReady()
+  notice(saved ? `Switched to ${ENGINE_INFO[next].name}.` : `Switched to ${ENGINE_INFO[next].name}. Point Hotwire at ${ENGINE_INFO[next].exe} and it fills in the rest.`)
+  render()
+}
+
+async function pickPath(key: keyof Paths): Promise<void> {
+  const isExe = key === 'larpExe'
+  const isIni = key === 'bindings'
+  const picked = await open({
+    directory: !isExe && !isIni,
+    multiple: false,
+    title: isExe ? `Select ${ENGINE_INFO[engine()].exe}` : isIni ? 'Select the key file' : 'Select a folder',
+    filters: isExe ? [{ name: 'Program', extensions: ['exe'] }] : isIni ? [{ name: 'Settings', extensions: ['ini'] }] : undefined,
+  })
+  if (typeof picked !== 'string' || !picked) return
+  await setPath(key, picked)
+}
+
+async function setPath(key: keyof Paths, value: string): Promise<boolean> {
+  try {
+    await invoke<void>('check_path', { key, path: value })
+  } catch (error) {
+    notice(error, true)
+    return false
+  }
+  S.config.paths[key] = value
+  if (key === 'larpExe') {
+    try {
+      const suggested = await invoke<Paths>('engine_defaults', { engine: engine(), exe: value })
+      for (const k of ['gameDir', 'dataDir', 'cacheDir', 'bindings'] as (keyof Paths)[]) {
+        if (!S.config.paths[k] && suggested[k]) {
+          try { await invoke<void>('check_path', { key: k, path: suggested[k] }); S.config.paths[k] = suggested[k] } catch { /* leave for the user */ }
+        }
+      }
+    } catch { /* optional */ }
+    S.packages = []
+  }
+  if (key === 'dataDir') resetSettingsState()
+  if (key === 'bindings' || key === 'gameDir' || key === 'larpExe') forgetControls()
+  await saveConfig()
+  await refreshReady()
+  notice(S.ready ? 'All set. Press Play.' : 'Saved.')
+  render()
+  return true
+}
+
+/* ============================================================================
+ * Saves
+ * ============================================================================ */
+let saveSources: SaveSource[] = []
+let savesLoading = false
+async function findSaves(extra?: string): Promise<void> {
+  if (!S.config.paths.dataDir) return
+  savesLoading = true
+  if (S.page === 'saves') render()
+  const found = new Map<string, SaveSource>()
+  const other = S.config.enginePaths?.[engine() === 'larpcity' ? 'vodka' : 'larpcity']?.dataDir
+  for (const ex of [undefined, other, extra].filter((v, i) => i === 0 || v)) {
+    try {
+      for (const s of await invoke<SaveSource[]>('find_saves', { dataDir: S.config.paths.dataDir, extra: ex ?? null })) {
+        const label = ex && ex === other ? `${ENGINE_INFO[engine() === 'larpcity' ? 'vodka' : 'larpcity'].name} (Hotwire)` : s.label
+        found.set(s.dataDir.toLowerCase(), { ...s, label })
+      }
+    } catch { /* ignore */ }
+  }
+  saveSources = [...found.values()].sort((a, b) => b.newest - a.newest)
+  savesLoading = false
+  if (S.page === 'saves') render()
+}
+
+function renderSaves(): string {
+  if (!S.config.paths.dataDir) return `<div class="card empty"><strong>Set up the engine first</strong>Saves live in the engine's data folder.</div>`
+  const when = (t: number) => (t ? new Date(t * 1000).toLocaleString() : '')
+  return `
+    <div class="card" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+      <div style="flex:1;min-width:240px"><b>${esc(ENGINE_INFO[engine()].name)}'s saves</b><div class="small" style="word-break:break-all">${esc(S.config.paths.dataDir)}\\7952987A\\saves</div></div>
+      <button class="btn sm" data-action="open-folder" data-which="saves">${icons.folder} Open saves folder</button>
+    </div>
+    <div class="section-h">Bring saves over</div>
+    <div class="small" style="margin:-4px 0 10px">Hotwire looks in the other engine's folder and the usual launcher folders. Importing backs up the saves here first, so nothing is lost.</div>
+    ${savesLoading ? '<div class="card empty">Looking for saves...</div>' : saveSources.length
+      ? saveSources.map(s => row(s.label, `${s.slots} story save slot(s) · newest ${when(s.newest)} · ${s.dataDir}`, `<button class="btn sm primary" data-action="import-saves" data-dir="${esc(s.dataDir)}">Import</button>`)).join('')
+      : '<div class="card empty"><strong>No other saves found</strong>Use the button below to look in another launcher\'s folder.</div>'}
+    <div class="hstack" style="margin-top:12px"><button class="btn sm" data-action="saves-browse">${icons.folder} Look in another folder...</button><button class="btn sm ghost" data-action="saves-refresh">${icons.refresh} Look again</button></div>`
+}
+
+/* ============================================================================
+ * Mods & DLLs
+ * ============================================================================ */
+let runtimesBusy = false
+async function refreshRuntimes(): Promise<void> {
+  if (!S.config.paths.larpExe) return
+  try {
+    S.packages = await invoke<Package[]>('runtime_status', { larpExe: S.config.paths.larpExe })
+  } catch (error) {
+    notice(`Could not check the runtime files: ${errorText(error)}`, true)
+  }
+  if (S.page === 'mods') render()
+}
+
+function renderMods(): string {
+  if (!S.ready) return `<div class="card empty"><strong>Set up the engine first</strong>These files go next to the engine.</div>`
+  const prog = S.runtimeProgress
+  const pk = S.packages.map(p => {
+    const chip = p.status === 'Verified' ? '<span class="chip ok">Ready</span>' : p.status === 'Installed' ? '<span class="chip warn">Installed, not verified</span>' : '<span class="chip warn">Missing</span>'
+    const busy = runtimesBusy && prog?.id === p.id
+    return row(p.title, `${p.detail}${busy ? ` · ${prog?.message ?? ''}` : ''}`, `${chip}<button class="btn sm" data-action="rt-install" data-id="${esc(p.id)}"${runtimesBusy ? ' disabled' : ''}>${p.status === 'Missing' ? icons.download + ' Get' : icons.refresh + ' Repair'}</button>`)
+  }).join('')
+  return `
+    <div class="section-h">Upscaler &amp; frame-generation files</div>
+    <div class="small" style="margin:-4px 0 10px">Downloaded from the official sources and checked before they are used. They go next to ${esc(ENGINE_INFO[engine()].exe)}.</div>
+    ${pk || '<div class="card empty">Checking...</div>'}
+    <div class="hstack" style="margin-top:10px"><button class="btn sm primary" data-action="rt-install-all"${runtimesBusy ? ' disabled' : ''}>${icons.download} Get everything missing</button><button class="btn sm ghost" data-action="rt-refresh">${icons.refresh} Check again</button></div>
+    <div class="section-h">Mods</div>
+    ${row('Kerosene mod menu', 'Free story-mode mod menu by ACDevkit (spawner, outfits, teleports, freecam...). One-click install is coming in the next Hotwire update; for now get it from kerosene.gg and run its install.bat.', `<button class="btn sm" data-action="link" data-link="credit-kerosene">kerosene.gg</button>`)}
+    <div class="small" style="margin-top:8px">Mods run with full access to your PC: only use ones you trust. Story mode only.</div>`
+}
+
+/* ============================================================================
+ * Updates
+ * ============================================================================ */
+function renderUpdates(): string {
+  return `
+    ${row(`Hotwire ${S.boot?.appVersion ?? ''}`, 'New versions are built on GitHub. Built-in updates for Hotwire itself are coming.', '<span class="chip">Up to date check coming soon</span>')}
+    <div class="section-h">Engines</div>
+    ${row('LarpCity', 'Official releases from the LarpCity team. Pick the build for your graphics card: NVIDIA, AMD or Intel Arc. A one-click updater that picks it for you is next on the list.', `<button class="btn sm" data-action="link" data-link="larpcity-releases">Releases</button>`)}
+    ${row('VODKA', 'Official releases by skuza.', `<button class="btn sm" data-action="link" data-link="vodka-releases">Releases</button>`)}`
+}
+
+/* ============================================================================
+ * Tools
+ * ============================================================================ */
+async function runChecks(): Promise<void> {
+  if (!S.ready) return
+  S.checksLoading = true
+  if (S.page === 'tools') redraw()
+  try {
+    S.checks = await invoke<SetupCheck[]>('pc_checks', { config: S.config, console: S.config.launch.console, texture: S.values.texture_detail ?? 'default' })
+  } catch (error) {
+    notice(error, true)
+  }
+  S.checksLoading = false
+  if (S.page === 'tools') redraw()
+  drawChrome()
+}
+
+const LAUNCH_FIELDS: [keyof LaunchOptions, 'bool' | 'num' | 'select', string, string, [string, string][]?, boolean?][] = [
+  ['autoMinimize', 'bool', 'Minimize Hotwire while playing', 'Hotwire gets out of the way when the game starts.'],
+  ['allowTearing', 'bool', 'Allow tearing (no V-Sync)', 'Lowest input delay on screens without G-Sync / FreeSync.'],
+  ['asyncCompute', 'bool', 'Async compute', 'Lets the GPU run some work in parallel. Turn off if you see flicker.'],
+  ['weatherFix', 'bool', 'Weather fix', 'Fixes the game\'s weather getting stuck.'],
+  ['ultrawide', 'bool', 'Ultrawide support', 'Any-resolution and ultrawide picture with a scaled HUD.', undefined, true],
+  ['hidePipelineBanner', 'bool', 'Hide the shader banner', 'Hides the "compiling pipelines" note in game.', undefined, true],
+  ['lazyPipelines', 'bool', 'Lazy pipelines', 'Builds shaders only when first needed: faster start, more stutter.', undefined, true],
+  ['dsHaptics', 'bool', 'DualSense haptics', 'Rumble through the PS5 controller\'s haptic motors.'],
+  ['dsTriggerStrength', 'select', 'DualSense trigger strength', '', [['weak', 'Weak'], ['medium', 'Medium'], ['strong', 'Strong']]],
+  ['dsLightbar', 'select', 'DualSense light bar', '', [['dynamic', 'Dynamic'], ['static', 'Static'], ['off', 'Off']]],
+  ['rt', 'select', 'Ray tracing', 'Hardware ray tracing (needs a DXR card).', [['hardware', 'Hardware']], true],
+  ['dlssPreset', 'select', 'DLSS model preset', 'Which DLSS model the upscaler uses.', [['default', 'Default'], ['j', 'J'], ['k', 'K'], ['l', 'L'], ['m', 'M']], true],
+  ['subrenderWorkers', 'num', 'Render worker threads', 'How many CPU threads build the frame (5–8).', undefined, true],
+  ['streamBudget', 'num', 'Streaming budget (MB)', 'Memory for streamed textures and geometry. Empty is the console\'s own. Lower it for a card with little video memory.'],
+  ['cardBudget', 'num', 'Video memory budget (MB)', 'How much of the card the engine plans for. Empty is what Windows reports.'],
+]
+
+function renderTools(): string {
+  const l = S.config.launch as unknown as Record<string, unknown>
+  const vodkaOnly = '<span class="tag engine" data-tip="Used by VODKA; LarpCity ignores it">VODKA</span>'
+  const checks = S.checksLoading
+    ? '<div class="card empty">Checking your PC...</div>'
+    : S.checks.length
+      ? S.checks.map(c => row(c.title, c.detail, `<span class="chip ${c.status === 'ok' ? 'ok' : c.status === 'info' ? 'info' : c.status === 'bad' ? 'bad' : 'warn'}"><span class="dot ${c.status === 'ok' ? 'ok' : c.status === 'bad' ? 'bad' : 'warn'}"></span>${c.status === 'ok' ? 'OK' : c.status === 'bad' ? 'Fix this' : c.status === 'info' ? 'Info' : 'Check'}</span>${c.fix ? `<button class="btn sm" data-action="fix" data-id="${esc(c.id)}">${esc(c.fix)}${c.admin ? ' (admin)' : ''}</button>` : ''}`)).join('')
+      : `<div class="card empty">${S.ready ? 'Not checked yet.' : 'Finish setup on the Play page first.'}</div>`
+  const paths: [keyof Paths, string, string][] = [
+    ['gameDir', 'Game folder', 'The folder with game_scarlett_master.exe.'],
+    ['larpExe', 'Engine program', ENGINE_INFO[engine()].exe],
+    ['dataDir', 'Data folder', 'Saves and settings.ini.'],
+    ['cacheDir', 'Shader cache', 'Compiled shaders. Safe to delete; it rebuilds.'],
+    ['bindings', engine() === 'larpcity' ? 'Key file (controls.ini)' : 'Key file (bindings.ini)', 'Empty: found automatically.'],
+  ]
+  const launch = LAUNCH_FIELDS.map(([key, kind, title, desc, opts, vOnly]) => {
+    const tag = vOnly ? vodkaOnly : ''
+    if (kind === 'bool') return row(title, desc, toggle(`launch:${key}`, !!l[key]), tag)
+    if (kind === 'select') return row(title, desc, select(`launch:${key}`, String(l[key] ?? ''), opts!.some(o => o[0] === String(l[key])) ? opts! : [...opts!, [String(l[key]), String(l[key])]]), tag)
+    return row(title, desc, `<input class="text" style="width:110px" type="number" data-input="launchnum:${key}" value="${l[key] == null ? '' : esc(l[key])}" placeholder="Auto">`, tag)
+  }).join('')
+  const active = detectActivePreset(S.config.theme)
+  const themes = PALETTE_PRESETS.map(p => `<button class="pill" data-action="theme" data-theme="${p.id}" aria-pressed="${p.id === active}" data-tip="${esc(p.tagline)}"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${p.tokens.accent};margin-right:6px;vertical-align:-1px"></span>${esc(p.name)}</button>`).join('')
+  const logTail = S.logs.slice(-300).map(lg => `<div${lg.err ? ' class="err"' : ''}>${esc(lg.text)}</div>`).join('')
+  return `
+    <div class="section-h">PC check</div>
+    <div class="small" style="margin:-4px 0 10px">The usual causes of crashes and low frame rates, with one-click fixes.</div>
+    ${checks}
+    <div class="hstack" style="margin-top:10px"><button class="btn sm" data-action="checks"${S.ready ? '' : ' disabled'}>${icons.refresh} Check again</button></div>
+
+    <div class="section-h">Look</div>
+    ${row('Theme', 'Colours for Hotwire and the in-game overlays.', `<div class="hstack">${themes}</div>`)}
+    ${row('Wanted lights', 'Red and blue police lights flash softly around the edge of Hotwire. Turn off for a still window.', toggle('lights', S.config.policeLights !== false))}
+
+    <div class="section-h">Folders</div>
+    ${paths.map(([key, title, hint]) => row(title, S.config.paths[key] || hint, `${S.paths[key] && !S.paths[key]!.ok && S.config.paths[key] ? '<span class="chip warn">Problem</span>' : ''}<button class="btn sm" data-action="pick" data-key="${key}">${icons.folder} Change</button>${key === 'bindings' && S.config.paths[key] ? `<button class="btn sm ghost" data-action="clear-path" data-key="bindings">Auto</button>` : ''}`)).join('')}
+    <div class="hstack" style="margin-top:10px">
+      <button class="btn sm ghost" data-action="open-folder" data-which="game">${icons.folder} Game</button>
+      <button class="btn sm ghost" data-action="open-folder" data-which="engine">${icons.folder} Engine</button>
+      <button class="btn sm ghost" data-action="open-folder" data-which="data">${icons.folder} Data</button>
+      <button class="btn sm ghost" data-action="open-folder" data-which="cache">${icons.folder} Shader cache</button>
+    </div>
+
+    <div class="section-h">Launch options</div>
+    ${launch}
+
+    <div class="section-h">Log</div>
+    <div class="log" id="log">${logTail || '<span class="muted">The game\'s log shows up here while it runs.</span>'}</div>
+    <div class="hstack" style="margin-top:10px"><button class="btn sm ghost" data-action="open-folder" data-which="logs">${icons.folder} Open logs folder</button><button class="btn sm ghost" data-action="clear-log">Clear</button><button class="btn sm ghost" data-action="credits-again">Show the welcome credits again</button></div>`
+}
+
+/* ============================================================================
+ * Credits overlay and wanted lights
+ * ============================================================================ */
+function showWelcomeCredits(): void {
+  if (el('welcome-credits')) return
+  const layer = document.createElement('div')
+  layer.id = 'welcome-credits'
+  layer.className = 'welcome-credits'
+  layer.setAttribute('role', 'dialog')
+  layer.innerHTML = `<div class="welcome-credits-scroll">${renderCredits(true)}</div>`
+  el('app')!.appendChild(layer)
+  layer.querySelector<HTMLButtonElement>('[data-action="credits-continue"]')?.focus({ preventScroll: true })
+}
+
+function applyLights(): void {
+  let layer = el('police-lights')
+  if (S.config.policeLights === false) { layer?.remove(); return }
+  if (!layer) {
+    layer = document.createElement('div')
+    layer.id = 'police-lights'
+    layer.className = 'police-lights'
+    layer.setAttribute('aria-hidden', 'true')
+    layer.innerHTML = '<span class="pl-edge pl-left"></span><span class="pl-edge pl-right"></span><span class="pl-edge pl-top"></span><span class="pl-edge pl-bottom"></span>'
+    document.body.appendChild(layer)
+  }
+}
+
+/* ============================================================================
+ * Actions
+ * ============================================================================ */
+on.action['notice-close'] = () => notice()
+on.action.page = t => goto((t.dataset.page as PageId) ?? 'play')
+on.action['win-min'] = () => getCurrentWindow().minimize()
+on.action['win-max'] = () => getCurrentWindow().toggleMaximize()
+on.action['win-close'] = async () => {
+  if ((settingsDirty() || controlsDirty()) && !(await confirmDialog('Unsaved changes', 'Some game settings or controls are changed but not saved. Close anyway and lose them?', 'Close anyway'))) return
+  await getCurrentWindow().close()
+}
+on.action.engine = t => switchEngine((t.dataset.engine as EngineId) ?? 'vodka')
+on.action.pick = t => pickPath(t.dataset.key as keyof Paths)
+on.action['clear-path'] = async t => { S.config.paths[t.dataset.key as keyof Paths] = ''; forgetControls(); await saveConfig(); await refreshReady(); render() }
+on.action.play = () => startProcess('play')
+on.action.shaders = () => startProcess('shaders')
+on.action.stop = async () => { try { await invoke('stop_process') } catch (error) { notice(error, true) } }
+on.action.link = async t => { try { await invoke('open_link', { name: t.dataset.link ?? '' }) } catch (error) { notice(error, true) } }
+on.action['open-link'] = on.action.link
+on.action['open-folder'] = async t => { try { await invoke('open_folder', { config: S.config, which: t.dataset.which ?? '' }) } catch (error) { notice(error, true) } }
+on.action['credits-continue'] = async () => {
+  const layer = el('welcome-credits')
+  if (layer) { layer.classList.add('is-leaving'); window.setTimeout(() => layer.remove(), 260) }
+  S.config.creditsSeen = true
+  await saveConfig()
+}
+on.action['credits-again'] = () => showWelcomeCredits()
+on.action.checks = () => runChecks()
+on.action.fix = async t => {
+  try {
+    const msg = await invoke<string>('pc_fix', { config: S.config, id: t.dataset.id ?? '' })
+    notice(msg)
+  } catch (error) {
+    notice(error, true)
+  }
+  await runChecks()
+}
+on.action['clear-log'] = () => { S.logs = []; redraw() }
+on.action.theme = async t => {
+  S.config.theme = buildThemeForPreset((t.dataset.theme ?? 'ember') as Parameters<typeof buildThemeForPreset>[0])
+  applyTheme(S.config.theme)
+  await saveConfig()
+  redraw()
+}
+on.toggle.lights = async t => { S.config.policeLights = (t as HTMLInputElement).checked; applyLights(); await saveConfig() }
+on.toggle.launch = async (t, _v, key) => {
+  ;(S.config.launch as unknown as Record<string, unknown>)[key] = (t as HTMLInputElement).checked
+  await saveConfig()
+}
+on.seg.launch = async (_t, value, key) => {
+  ;(S.config.launch as unknown as Record<string, unknown>)[key] = value
+  await saveConfig()
+  redraw()
+}
+on.select.launch = async (_t, value, key) => {
+  ;(S.config.launch as unknown as Record<string, unknown>)[key] = value
+  await saveConfig()
+}
+on.input.launchnum = async (_t, value, key) => {
+  const n = value.trim() === '' ? null : Number(value)
+  if (n !== null && !Number.isFinite(n)) return
+  ;(S.config.launch as unknown as Record<string, unknown>)[key] = key === 'subrenderWorkers' ? Math.min(8, Math.max(5, n ?? 8)) : n
+  try { await saveConfig() } catch { /* shown */ }
+}
+on.action['import-saves'] = async t => {
+  const dir = t.dataset.dir ?? ''
+  if (!(await confirmDialog('Import saves', `Copy the story saves from\n${dir}\ninto ${ENGINE_INFO[engine()].name}'s data folder? The saves there now are backed up first.`, 'Import'))) return
+  try {
+    notice(await invoke<string>('import_saves', { source: dir, dataDir: S.config.paths.dataDir }))
+  } catch (error) {
+    notice(error, true)
+  }
+  void findSaves()
+}
+on.action['saves-browse'] = async () => {
+  const picked = await open({ directory: true, multiple: false, title: 'Select another launcher\'s folder (or its data folder)' })
+  if (typeof picked === 'string' && picked) await findSaves(picked)
+}
+on.action['saves-refresh'] = () => findSaves()
+on.action['rt-refresh'] = () => refreshRuntimes()
+async function installRuntimes(id: string | null): Promise<void> {
+  runtimesBusy = true
+  redraw()
+  try {
+    S.packages = await invoke<Package[]>('install_runtimes', { larpExe: S.config.paths.larpExe, id })
+    notice('Files downloaded and checked.')
+  } catch (error) {
+    notice(error, true)
+  }
+  runtimesBusy = false
+  S.runtimeProgress = undefined
+  redraw()
+}
+on.action['rt-install'] = t => installRuntimes(t.dataset.id ?? null)
+on.action['rt-install-all'] = () => installRuntimes(null)
+
+async function startProcess(kind: 'play' | 'shaders'): Promise<void> {
+  if (!S.ready) { notice('Finish the setup steps first.', true); return }
+  if (settingsDirty() && !(await confirmDialog('Unsaved game settings', 'Some game settings are changed but not saved. Start without them?', 'Start anyway'))) return
+  try {
+    S.fps = null
+    S.frameMs = null
+    await invoke<void>('start_process', { config: S.config, kind, changes: {} })
+  } catch (error) {
+    notice(error, true)
+  }
+}
+
+/* ============================================================================
+ * Events
+ * ============================================================================ */
+function wireEvents(): void {
+  const app = el('app')!
+  app.addEventListener('click', async event => {
+    const target = event.target as HTMLElement
+    const button = target.closest<HTMLElement>('[data-action],[data-seg]')
+    if (!button) return
+    if (button.tagName === 'A') event.preventDefault()
+    try {
+      if (button.dataset.seg) await dispatch('seg', button.dataset.seg, button, button.dataset.value ?? '')
+      else await dispatch('action', button.dataset.action!, button, button.dataset.value ?? '')
+    } catch (error) {
+      notice(error, true)
+    }
+  })
+  app.addEventListener('change', async event => {
+    const t = event.target as HTMLInputElement
+    try {
+      if (t.dataset.toggle) await dispatch('toggle', t.dataset.toggle, t, t.checked ? '1' : '0')
+      else if (t.dataset.select) await dispatch('select', t.dataset.select, t, t.value)
+      else if (t.dataset.input && t.type !== 'range' && t.type !== 'text' && t.type !== 'search') await dispatch('input', t.dataset.input, t, t.value)
+    } catch (error) {
+      notice(error, true)
+    }
+  })
+  app.addEventListener('input', async event => {
+    const t = event.target as HTMLInputElement
+    if (!t.dataset.input || t.type === 'number') return
+    try { await dispatch('input', t.dataset.input, t, t.value) } catch (error) { notice(error, true) }
+  })
+  // Controls page: keys and mouse buttons go to a waiting Change first.
+  window.addEventListener('keydown', e => { if (captureKey(e)) return; padUsed(false) }, true)
+  window.addEventListener('mousedown', e => { captureMouse(e) }, true)
+  window.addEventListener('auxclick', e => { if (e.button === 3 || e.button === 4) e.preventDefault() }, true)
+  window.addEventListener('mousemove', () => padUsed(false))
+}
+
+/* ============================================================================
+ * Controller navigation: D-pad / left stick move, A presses, B goes back,
+ * LB / RB switch pages.
+ * ============================================================================ */
+function padUsed(on: boolean): void {
+  document.body.classList.toggle('pad', on)
+}
+function focusables(): HTMLElement[] {
+  const root = el('welcome-credits') ?? document.querySelector('.dialog-back') ?? document
+  return [...root.querySelectorAll<HTMLElement>('button:not([disabled]),select,input:not([type=hidden]),[tabindex="0"]')].filter(e => e.offsetParent !== null)
+}
+function moveFocus(dx: number, dy: number): void {
+  const items = focusables()
+  const cur = document.activeElement as HTMLElement | null
+  if (!cur || !items.includes(cur)) { items[0]?.focus(); return }
+  const r = cur.getBoundingClientRect()
+  const cx = r.left + r.width / 2
+  const cy = r.top + r.height / 2
+  let best: HTMLElement | null = null
+  let bestScore = Infinity
+  for (const it of items) {
+    if (it === cur) continue
+    const b = it.getBoundingClientRect()
+    const x = b.left + b.width / 2 - cx
+    const y = b.top + b.height / 2 - cy
+    const along = dx ? x * dx : y * dy
+    if (along <= 4) continue
+    const across = dx ? Math.abs(y) : Math.abs(x)
+    const score = along + across * 2.5
+    if (score < bestScore) { bestScore = score; best = it }
+  }
+  if (best) { best.focus(); best.scrollIntoView({ block: 'nearest' }) }
+}
+function pollPad(): void {
+  const prev = new Map<number, boolean>()
+  let lastMove = 0
+  const tick = () => {
+    const pad = [...(navigator.getGamepads?.() ?? [])].find(p => p && p.connected)
+    if (pad && document.hasFocus()) {
+      const pressed = (i: number) => !!pad.buttons[i]?.pressed
+      const edge = (i: number) => { const now = pressed(i); const was = prev.get(i) ?? false; prev.set(i, now); return now && !was }
+      const ax = pad.axes[0] ?? 0
+      const ay = pad.axes[1] ?? 0
+      const now = performance.now()
+      let dx = 0
+      let dy = 0
+      if (pressed(14) || ax < -0.6) dx = -1
+      else if (pressed(15) || ax > 0.6) dx = 1
+      else if (pressed(12) || ay < -0.6) dy = -1
+      else if (pressed(13) || ay > 0.6) dy = 1
+      if ((dx || dy) && now - lastMove > 170) { lastMove = now; padUsed(true); moveFocus(dx, dy) }
+      if (!dx && !dy) lastMove = 0
+      if (edge(0)) { padUsed(true); (document.activeElement as HTMLElement | null)?.click() }
+      if (edge(1)) {
+        padUsed(true)
+        const back = document.querySelector<HTMLButtonElement>('.dialog-back button[data-r="0"]')
+        if (back) back.click()
+        else if (S.page !== 'play') void goto('play')
+      }
+      const order = PAGES.map(p => p.id)
+      if (edge(4)) { padUsed(true); void goto(order[(order.indexOf(S.page) + order.length - 1) % order.length]) }
+      if (edge(5)) { padUsed(true); void goto(order[(order.indexOf(S.page) + 1) % order.length]) }
+    }
+    requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+}
+
+/* ============================================================================
+ * Start
+ * ============================================================================ */
+function liveTick(): void {
+  if (!S.process?.active) return
+  const line = el('run-line')
+  if (line) line.textContent = `${S.startedAt ? formatDuration(Date.now() - S.startedAt) : ''}${S.fps != null ? ` · ${S.fps.toFixed(0)} fps` : ''}`
+  const t = el('live-time')
+  if (t && S.startedAt) t.textContent = formatDuration(Date.now() - S.startedAt)
+  const f = el('live-fps')
+  if (f) f.textContent = S.fps != null ? S.fps.toFixed(0) : '—'
+  const m = el('live-ms')
+  if (m) m.textContent = S.frameMs != null ? `${S.frameMs.toFixed(1)} ms` : '—'
+}
+
+async function main(): Promise<void> {
+  mountShell()
+  setRenderer(render)
+  const boot = await invoke<Bootstrap>('bootstrap')
+  S.boot = boot
+  S.config = boot.config
+  S.definitions = boot.definitions
+  applyTheme(S.config.theme)
+  applyLights()
+  wireEvents()
+  if (boot.notice) notice(boot.notice, true)
+  await Promise.all([
+    listen<ProcessStatus>('process-status', ({ payload }) => {
+      const was = !!S.process?.active
+      S.process = payload
+      if (payload.active && !was) { S.startedAt = Date.now(); S.fps = null; S.frameMs = null }
+      if (!payload.active) {
+        S.startedAt = null
+        if (payload.message) notice(payload.message, payload.failed)
+        if (was) { resetSettingsState(); forgetControls(); if (S.page === 'settings') void loadSettings(true).then(render) }
+      }
+      render()
+    }),
+    listen<LogLine[]>('process-log', ({ payload }) => {
+      ingestLog(payload)
+      const log = el('log')
+      if (log && S.page === 'tools') {
+        for (const l of payload) {
+          const d = document.createElement('div')
+          d.textContent = l.text
+          log.appendChild(d)
+        }
+        log.scrollTop = log.scrollHeight
+      }
+    }),
+    listen<RuntimeProgress>('runtime-progress', ({ payload }) => {
+      S.runtimeProgress = payload
+      if (S.page === 'mods') redraw()
+    }),
+  ])
+  await refreshReady()
+  render()
+  if (!S.config.creditsSeen) showWelcomeCredits()
+  invoke<Hardware>('hardware_info').then(h => { S.hardware = h; if (S.page === 'play') render() }).catch(() => undefined)
+  if (S.config.paths.dataDir) void loadSettings()
+  window.setInterval(liveTick, 1000)
+  pollPad()
+}
+
+void main().catch(error => {
+  document.body.innerHTML = `<div style="padding:30px;font-family:system-ui;color:#fff;background:#111;height:100%"><h2>Hotwire couldn't start</h2><pre style="white-space:pre-wrap">${esc(errorText(error))}</pre></div>`
+})
