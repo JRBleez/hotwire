@@ -512,5 +512,5 @@ fn main() {
             import_saves,
         ])
         .run(tauri::generate_context!())
-        .expect("LARP Launcher failed to start");
+        .expect("Hotwire failed to start");
 }
