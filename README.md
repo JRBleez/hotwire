@@ -9,7 +9,7 @@ features from **LarpCity** ported in; see [ENGINE.md](ENGINE.md)), and keeps pla
 
 **Hotwire runs on other people's work.** See [CREDITS.md](CREDITS.md). The same credits open the first time Hotwire starts.
 
-## What it does (v0.5, in progress)
+## What it does (v0.6, in progress)
 
 - Plays on **Hotwire's own engine** (`engine\hotwire-core.exe`, shipped in the same zip), with plain **VODKA** as a
   backup you can download, update and roll back from its official releases (checksum-verified).
@@ -18,14 +18,15 @@ features from **LarpCity** ported in; see [ENGINE.md](ENGINE.md)), and keeps pla
   add-ons, save import and backup (including from LarpCity and other launchers).
 - An FPS counter on F9 (`FPS 30 | FG 120 | ms 33.3 | 1% 29`) you can drag anywhere on the screen, with its own
   colours for numbers, labels, dividers and background, opacity and size (launcher and in-game F10 menu).
+- **Separate keys for each situation**: on foot, driving, flying, menus & map and everywhere each get their own
+  binds (walk forward and gas can be different keys), LarpCity's natural PC feel by default, any key or mouse button
+  (F13-F24 for extra mouse buttons). The Controls page shows your keyboard and mouse for each situation.
 - Live controller / keyboard button prompts, a pink in-game menu (or a colour you pick), Kerosene on its VODKA keys.
 - Clean look by default, with optional themes (including *Neon Coast*), and a first-start credits screen.
 
 ### Planned (one at a time)
 
-- A Controls page with a picture of your keyboard and mouse showing what every key and button does.
-- Separate binds for each situation: on foot, driving, flying and menus each get their own keys (walk forward and
-  gas can be different keys), with LarpCity's natural PC feel by default.
+- Separate keys in the in-game F10 menu too, and mouse map controls (click waypoints, drag and zoom the map).
 - A mouse that feels native: no cursor in gameplay, one cursor on the map, Hotwire's own cursor in menus.
 - Built-in Hotwire updates.
 

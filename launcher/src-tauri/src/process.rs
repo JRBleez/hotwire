@@ -367,20 +367,13 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if let Some(ref dir) = streamline_dir {
         child.env("LARP_STREAMLINE_DIR", dir);
     }
-    // controls.ini (LarpCity's format), passed as LARP_CONTROLS_INI. Never create or
-    // point it at a VODKA bindings.ini (the formats differ and overwrite each other).
-    if config.uses_controls_ini() {
-        let controls = if !paths.bindings.as_os_str().is_empty() {
-            Some(paths.bindings.clone())
-        } else {
-            Some(root.join("controls.ini")).filter(|p| p.is_file())
-        };
-        if let Some(controls) = controls {
-            child.env("LARP_CONTROLS_INI", controls);
-        }
-    }
-    let bindings_file = if config.uses_controls_ini() {
-        None
+    // Hotwire's engine reads hotwire-controls.ini (separate keys per situation) through the
+    // same variable; it is never pointed at a VODKA bindings.ini (the formats differ).
+    let bindings_file = if config.uses_hotwire_controls() {
+        // (If the default can't be written here, the engine writes it itself at start.)
+        config.hotwire_controls_path().inspect(|file| {
+            let _ = crate::controls::ensure_file(file);
+        })
     } else if !paths.bindings.as_os_str().is_empty() {
         Some(paths.bindings.clone())
     } else {

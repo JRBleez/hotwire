@@ -11,7 +11,7 @@ import iconUrl from './assets/icon.png'
 import { renderCredits } from './credits'
 import { PALETTE_PRESETS, buildThemeForPreset, detectActivePreset } from './palette'
 import {
-  ENGINE_INFO, S, applyTheme, confirmDialog, dispatch, drawNotice, el, engine, errorText, esc, formatBytes, usesControlsIni,
+  ENGINE_INFO, S, applyTheme, confirmDialog, dispatch, drawNotice, el, engine, errorText, esc, formatBytes, usesHotwireControls,
   formatDuration, icons, ingestLog, notice, on, redraw, refreshReady, row, saveConfig, select, setRenderer, stars, toggle,
   type PageId,
 } from './core'
@@ -395,7 +395,7 @@ function renderTools(): string {
     ['larpExe', 'Engine program', ENGINE_INFO[engine()].exe],
     ['dataDir', 'Data folder', 'Saves and settings.ini.'],
     ['cacheDir', 'Shader cache', 'Compiled shaders. Safe to delete; it rebuilds.'],
-    ['bindings', usesControlsIni() ? 'Key file (controls.ini)' : 'Key file (bindings.ini)', 'Empty: found automatically.'],
+    ['bindings', usesHotwireControls() ? 'Key file (hotwire-controls.ini)' : 'Key file (bindings.ini)', usesHotwireControls() ? 'Empty: beside the game.' : 'Empty: found automatically.'],
   ]
   // Both engines are VODKA-based now, so every launch option applies to both.
   const launch = LAUNCH_FIELDS.map(([key, kind, title, desc, opts]) => {

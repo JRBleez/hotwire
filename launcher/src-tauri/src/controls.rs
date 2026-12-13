@@ -1,6 +1,10 @@
-//! Hotwire: LarpCity's `controls.ini` (its keyboard and mouse keys), read and
-//! written the way LarpCity's own F10 -> Controls page does: `key = value`
-//! lines, comments and unknown keys kept, missing keys appended.
+//! Hotwire: the engine's own key file, `hotwire-controls.ini`: separate keys for
+//! each situation (on foot, driving, flying, menus & map, everywhere).
+//!
+//! The list of actions is the engine's own (`hotwire_controls.rs`, compiled here
+//! too), so the Controls page always matches what the engine reads. Edits keep
+//! comments and lines Hotwire doesn't know. The engine reloads the file while the
+//! game runs.
 //!
 //! This never touches VODKA's `bindings.ini` (another format; see `bindings.rs`).
 
@@ -10,155 +14,201 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 
-/// The Classic PC layout LarpCity's F10 -> Controls -> Classic PC writes.
-pub const CLASSIC: &[(&str, &str)] = &[
-    ("profile", "classic"),
-    ("keyboard_driving", "1"),
-    ("vehicle_auto_center", "auto"),
-    ("enabled", "1"),
-    ("move_up", "W"),
-    ("move_down", "S"),
-    ("move_left", "A"),
-    ("move_right", "D"),
-    ("walk", "G"),
-    ("sprint", "SPACE"),
-    ("jump", "B"),
-    ("crouch", "SHIFT"),
-    ("reload", "CTRL"),
-    ("enter_vehicle", "F, E"),
-    ("interact", "none"),
-    ("weapon_wheel", "TAB"),
-    ("cover", "Q, MOUSE3"),
-    ("look_behind", "C"),
-    ("focus", "CAPSLOCK"),
-    ("confirm", "ENTER"),
-    ("cancel", "BACKSPACE"),
-    ("view", "V, M"),
-    ("menu", "ESC"),
-    ("pause", "P"),
-    ("map", "none"),
-    ("dpad_up", "UP, T"),
-    ("dpad_down", "DOWN"),
-    ("dpad_left", "LEFT"),
-    ("dpad_right", "RIGHT"),
-    ("aim_key", "Z"),
-    ("shoot_key", "X"),
-    ("handbrake", "SPACE"),
-    ("right_stick_mouse", "ALT"),
-    ("horn", "G"),
-    ("radio_wheel", "Q"),
-    ("headlights", "H"),
-    ("left_stick_drag", "MOUSE4"),
-    ("right_stick_drag", "R, MOUSE5"),
-    ("flight_throttle_up", "W, NUMADD"),
-    ("flight_throttle_down", "S, NUMSUBTRACT"),
-    ("flight_yaw_left", "A, NUM7"),
-    ("flight_yaw_right", "D, NUM9"),
-    ("flight_pitch_down", "NUM8, I"),
-    ("flight_pitch_up", "NUM5, K"),
-    ("flight_roll_left", "NUM4, J"),
-    ("flight_roll_right", "NUM6, L"),
-    ("flight_fire", "SPACE, NUM0"),
-    ("flight_gear", "G"),
-];
+#[path = "../../../engine/crates/larp-hle/src/modules/gameinput/hotwire_controls.rs"]
+mod table;
+
+pub use table::FILE_NAME;
+use table::{Out, Section};
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SectionInfo {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub about: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActionInfo {
+    /// `section.id`, e.g. `driving.gas`.
+    pub key: String,
+    pub section: &'static str,
+    pub label: &'static str,
+    pub short: &'static str,
+    pub about: &'static str,
+    pub default: Vec<String>,
+    pub single: bool,
+    /// The controller input it presses, by VODKA's name (`A`, `MoveUp`, `Horn`...).
+    pub pad: &'static str,
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ControlsPayload {
     pub path: PathBuf,
     pub exists: bool,
-    /// Every `key = value` in the file (or the Classic PC layout when there is no file yet).
-    pub values: BTreeMap<String, String>,
+    pub sections: Vec<SectionInfo>,
+    pub actions: Vec<ActionInfo>,
+    /// Every action's keys by `section.id` (defaults where the file has none).
+    pub keys: BTreeMap<String, Vec<String>>,
+    /// Every setting's value (defaults where the file has none).
+    pub settings: BTreeMap<String, String>,
+    /// Lines in the file Hotwire doesn't know.
+    pub ignored: Vec<String>,
 }
 
 fn ensure_controls_file(path: &Path) -> Result<()> {
     ensure!(
-        path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("controls.ini")),
-        "LarpCity's keys are in a file called controls.ini"
+        path.file_name().is_some_and(|n| n.eq_ignore_ascii_case(FILE_NAME)),
+        "Hotwire's keys are in a file called {FILE_NAME}"
     );
     Ok(())
 }
 
-fn parse_line(line: &str) -> Option<(String, String)> {
-    let trimmed = line.trim_start();
-    if trimmed.starts_with(';') || trimmed.starts_with('#') || trimmed.starts_with('[') {
-        return None;
-    }
-    let (key, rest) = trimmed.split_once('=')?;
-    let key = key.trim();
-    if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-        return None;
-    }
-    let value = rest.split([';', '#']).next().unwrap_or("").trim();
-    Some((key.to_ascii_lowercase(), value.to_owned()))
+fn split_key(key: &str) -> Result<(Section, &str)> {
+    let (section, id) = key.split_once('.').with_context(|| format!("Not an action: {key}"))?;
+    let section = Section::from_id(section).with_context(|| format!("No situation called {section}"))?;
+    ensure!(table::action(section, id).is_some(), "{} has no action called {id}", section.title());
+    Ok((section, id))
 }
 
+fn payload(path: &Path, exists: bool, text: &str) -> ControlsPayload {
+    let controls = table::parse(text);
+    let mut keys = BTreeMap::new();
+    let actions = table::ACTIONS
+        .iter()
+        .map(|a| {
+            let key = format!("{}.{}", a.section.id(), a.id);
+            keys.insert(key.clone(), controls.keys(a.section, a.id).to_vec());
+            ActionInfo {
+                key,
+                section: a.section.id(),
+                label: a.label,
+                short: a.short,
+                about: a.about,
+                default: table::split_keys(a.default),
+                single: a.single,
+                pad: match a.out {
+                    Out::Pad(name) => name,
+                    Out::MouseOr { mouse, .. } => mouse,
+                },
+            }
+        })
+        .collect();
+    let settings = table::SETTINGS
+        .iter()
+        .map(|(name, _)| ((*name).to_owned(), controls.setting(name).unwrap_or_default().to_owned()))
+        .collect();
+    ControlsPayload {
+        path: path.to_owned(),
+        exists,
+        sections: Section::ALL
+            .into_iter()
+            .map(|s| SectionInfo { id: s.id(), title: s.title(), about: s.about() })
+            .collect(),
+        actions,
+        keys,
+        settings,
+        ignored: controls.ignored,
+    }
+}
+
+/// The file's keys, or the defaults when there is no file yet.
 pub fn load(path: &Path) -> Result<ControlsPayload> {
     ensure_controls_file(path)?;
     if !path.is_file() {
-        return Ok(ControlsPayload {
-            path: path.to_owned(),
-            exists: false,
-            values: CLASSIC.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(),
-        });
+        return Ok(payload(path, false, &table::default_text()));
     }
     let text = fs::read_to_string(path).with_context(|| format!("Reading {}", path.display()))?;
-    let values = text.lines().filter_map(parse_line).collect();
-    Ok(ControlsPayload { path: path.to_owned(), exists: true, values })
+    Ok(payload(path, true, &text))
 }
 
-/// Writes `changes` into the file: each existing `key = value` line is replaced in
-/// place (comments and every other line kept), keys the file lacks are appended.
-/// A missing file starts as the Classic PC layout.
-pub fn save(path: &Path, changes: &BTreeMap<String, String>) -> Result<ControlsPayload> {
+/// Writes Hotwire's default file if there is none yet (the engine reads it at start).
+pub fn ensure_file(path: &Path) -> Result<()> {
     ensure_controls_file(path)?;
-    for (key, value) in changes {
-        ensure!(
-            !key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'),
-            "Not a controls key: {key}"
-        );
-        ensure!(!value.contains(['\n', '\r']), "A key value cannot span lines");
+    if !path.is_file() {
+        write(path, &table::default_text())?;
     }
-    let text = if path.is_file() {
-        fs::read_to_string(path).with_context(|| format!("Reading {}", path.display()))?
-    } else {
-        let mut start = String::from("# Mouse & Keyboard controls for larp (editable live via F10 -> Controls)\n");
-        for (k, v) in CLASSIC {
-            start.push_str(&format!("{k} = {v}\n"));
-        }
-        start
+    Ok(())
+}
+
+/// A setting value the engine accepts.
+fn check_setting(name: &str, value: &str) -> Result<()> {
+    let v = value.trim();
+    let ok = match name {
+        "AimSensitivity" | "Sensitivity" => v.parse::<f32>().is_ok_and(|n| n.is_finite() && n > 0.0),
+        "Prompts" => matches!(v, "auto" | "keys" | "xbox" | "playstation"),
+        "VehicleAutoCenter" => matches!(v, "auto" | "on" | "off"),
+        "SprintMode" => matches!(v, "tap" | "holda" | "click" | "hold"),
+        _ => matches!(v, "0" | "1"),
     };
-    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let mut left: BTreeMap<String, String> = changes
-        .iter()
-        .map(|(k, v)| (k.to_ascii_lowercase(), v.clone()))
-        .collect();
-    let mut out: Vec<String> = Vec::new();
-    for line in text.lines() {
-        if let Some((key, _)) = parse_line(line)
-            && let Some(value) = left.remove(&key)
-        {
-            let indent: String = line.chars().take_while(|c| c.is_whitespace()).collect();
-            let original_key = line.trim_start().split('=').next().unwrap_or(&key).trim().to_owned();
-            out.push(format!("{indent}{original_key} = {value}"));
-            continue;
-        }
-        out.push(line.to_owned());
-    }
-    for (key, value) in left {
-        out.push(format!("{key} = {value}"));
-    }
-    let mut body = out.join(newline);
-    body.push_str(newline);
+    ensure!(ok, "{name} can't be {value}");
+    Ok(())
+}
+
+fn write(path: &Path, text: &str) -> Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).ok();
     }
     let temp = path.with_extension("ini.hotwire-tmp");
-    fs::write(&temp, body).with_context(|| format!("Writing {}", temp.display()))?;
-    fs::rename(&temp, path).with_context(|| format!("Saving {}", path.display()))?;
+    fs::write(&temp, text).with_context(|| format!("Writing {}", temp.display()))?;
+    fs::rename(&temp, path).with_context(|| format!("Saving {}", path.display()))
+}
+
+/// Writes changed actions (`section.id` -> keys) and settings into the file,
+/// starting from the defaults if there is none yet.
+pub fn save(
+    path: &Path,
+    keys: &BTreeMap<String, Vec<String>>,
+    settings: &BTreeMap<String, String>,
+) -> Result<ControlsPayload> {
+    ensure_controls_file(path)?;
+    let mut text = if path.is_file() {
+        fs::read_to_string(path).with_context(|| format!("Reading {}", path.display()))?
+    } else {
+        table::default_text()
+    };
+    for (key, list) in keys {
+        let (section, id) = split_key(key)?;
+        let mut names = Vec::new();
+        for k in list {
+            let Some(name) = table::canonical_key(k) else { bail!("The engine doesn't know the key {k}") };
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        text = table::set_keys(&text, section, id, &names).map_err(anyhow::Error::msg)?;
+    }
+    for (name, value) in settings {
+        let (canonical, _) = table::SETTINGS
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .with_context(|| format!("Not a setting: {name}"))?;
+        check_setting(canonical, value)?;
+        ensure!(!value.contains(['\n', '\r']), "A setting can't span lines");
+        text = table::set_setting(&text, canonical, value).map_err(anyhow::Error::msg)?;
+    }
+    write(path, &text)?;
+    load(path)
+}
+
+/// Every key back to Hotwire's defaults; the mouse settings stay.
+pub fn reset_keys(path: &Path) -> Result<ControlsPayload> {
+    ensure_controls_file(path)?;
+    let mut text = table::default_text();
+    if path.is_file() {
+        let old = table::parse(&fs::read_to_string(path).with_context(|| format!("Reading {}", path.display()))?);
+        for (name, _) in table::SETTINGS {
+            if let Some(value) = old.setting(name) {
+                text = table::set_setting(&text, name, value).map_err(anyhow::Error::msg)?;
+            }
+        }
+    }
+    write(path, &text)?;
     load(path)
 }
 
@@ -167,33 +217,59 @@ mod tests {
     use super::*;
 
     #[test]
-    fn save_keeps_comments_and_appends_missing_keys() {
+    fn missing_file_reads_as_the_defaults_with_every_situation() {
         let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join("controls.ini");
-        fs::write(&file, "# header\r\nprofile = classic\r\n; note\r\nsprint = SPACE ; space jumps\r\n").unwrap();
-        let mut changes = BTreeMap::new();
-        changes.insert("sprint".to_owned(), "SPACE, MOUSE4".to_owned());
-        changes.insert("sensitivity".to_owned(), "1.25".to_owned());
-        let payload = save(&file, &changes).unwrap();
-        let text = fs::read_to_string(&file).unwrap();
-        assert!(text.starts_with("# header\r\n"));
-        assert!(text.contains("; note\r\n"));
-        assert!(text.contains("sprint = SPACE, MOUSE4\r\n"));
-        assert!(text.contains("sensitivity = 1.25\r\n"));
-        assert_eq!(payload.values["profile"], "classic");
-    }
-
-    #[test]
-    fn refuses_other_files() {
-        assert!(load(Path::new("C:/Game/bindings.ini")).is_err());
-        assert!(save(Path::new("C:/Game/bindings.ini"), &BTreeMap::new()).is_err());
-    }
-
-    #[test]
-    fn missing_file_reads_as_classic() {
-        let temp = tempfile::tempdir().unwrap();
-        let payload = load(&temp.path().join("controls.ini")).unwrap();
+        let payload = load(&temp.path().join(FILE_NAME)).unwrap();
         assert!(!payload.exists);
-        assert_eq!(payload.values["crouch"], "SHIFT");
+        assert_eq!(payload.sections.len(), 5);
+        assert_eq!(payload.keys["foot.sprint"], ["Shift"]);
+        assert_eq!(payload.keys["driving.gas"], ["W"]);
+        assert_eq!(payload.settings["AimSensitivity"], "0.0015");
+        assert!(payload.actions.iter().any(|a| a.key == "driving.horn" && a.single && a.pad == "Horn"));
+    }
+
+    #[test]
+    fn save_writes_one_situation_and_keeps_the_rest() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join(FILE_NAME);
+        ensure_file(&file).unwrap();
+        fs::write(&file, format!("# mine\r\n{}", fs::read_to_string(&file).unwrap().replace('\n', "\r\n"))).unwrap();
+        let mut keys = BTreeMap::new();
+        keys.insert("driving.gas".to_owned(), vec!["up".to_owned(), "mouse1".to_owned()]);
+        keys.insert("driving.horn".to_owned(), vec!["n".to_owned()]);
+        let mut settings = BTreeMap::new();
+        settings.insert("invertY".to_owned(), "1".to_owned());
+        let payload = save(&file, &keys, &settings).unwrap();
+        assert_eq!(payload.keys["driving.gas"], ["Up", "Mouse1"]);
+        assert_eq!(payload.keys["foot.walk_forward"], ["W"]);
+        assert_eq!(payload.keys["driving.horn"], ["N"]);
+        assert_eq!(payload.settings["InvertY"], "1");
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.starts_with("# mine\r\n"));
+        assert!(text.contains("gas = Up, Mouse1\r\n"));
+    }
+
+    #[test]
+    fn refuses_unknown_keys_settings_actions_and_other_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join(FILE_NAME);
+        let one = |k: &str, v: &str| BTreeMap::from([(k.to_owned(), vec![v.to_owned()])]);
+        assert!(save(&file, &one("foot.jump", "Banana"), &BTreeMap::new()).is_err());
+        assert!(save(&file, &one("foot.fly", "W"), &BTreeMap::new()).is_err());
+        assert!(save(&file, &BTreeMap::new(), &BTreeMap::from([("Prompts".to_owned(), "maybe".to_owned())])).is_err());
+        assert!(load(Path::new("C:/Game/bindings.ini")).is_err());
+        assert!(!file.exists(), "nothing written by a refused save");
+    }
+
+    #[test]
+    fn reset_keeps_the_mouse_settings() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join(FILE_NAME);
+        let keys = BTreeMap::from([("foot.jump".to_owned(), vec!["J".to_owned()])]);
+        let settings = BTreeMap::from([("AimSensitivity".to_owned(), "0.003".to_owned())]);
+        save(&file, &keys, &settings).unwrap();
+        let payload = reset_keys(&file).unwrap();
+        assert_eq!(payload.keys["foot.jump"], ["Space"]);
+        assert_eq!(payload.settings["AimSensitivity"], "0.003");
     }
 }

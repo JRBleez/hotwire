@@ -1,14 +1,15 @@
 /* ============================================================================
- * Hotwire — Controls. One page, two key-file formats:
- *   controls.ini (LarpCity's format: action names like sprint = SPACE), which Hotwire's engine
- *     reads once the keyboard and mouse port lands (bootstrap hotwireControlsIni)
- *   bindings.ini (VODKA's format: pad buttons like A = Space), read by VODKA and, until then,
- *     by Hotwire's engine
+ * Hotwire — Controls. One page, two key files:
+ *   hotwire-controls.ini (Hotwire's engine): separate keys for each situation (On foot,
+ *     Driving, Flying, Menus & map, Everywhere), every action named for what it does. The list
+ *     of actions comes from the engine's own table (engine/.../hotwire_controls.rs), so the page
+ *     always matches the engine.
+ *   bindings.ini (VODKA, the backup): pad buttons like A = Space.
  * Press Change, then a key or mouse button. Esc cancels, Delete clears.
  * The two files are never mixed up: each engine's backend refuses the other's.
  * ============================================================================ */
 import { invoke } from '@tauri-apps/api/core'
-import { ENGINE_INFO, S, engine, esc, icons, notice, on, redraw, errorText, confirmDialog, usesControlsIni } from './core'
+import { ENGINE_INFO, S, engine, esc, icons, notice, on, redraw, errorText, confirmDialog, usesHotwireControls } from './core'
 import type { Bindings, BindingsPayload } from './types'
 import { renderLegend, renderMap, renderPick, type Category, type Layout, type OnKey } from './controls-map'
 
@@ -35,40 +36,41 @@ function keyLabel(k: string): string {
   return u.length === 1 ? u : k
 }
 
-const PUNCT_LARP: Record<string, string> = {
-  Comma: 'COMMA', Period: 'PERIOD', Minus: 'MINUS', Equal: 'EQUALS', Slash: 'SLASH', Backslash: 'BACKSLASH',
-  Semicolon: 'SEMICOLON', Backquote: 'GRAVE', Quote: 'QUOTE', BracketLeft: 'LBRACKET', BracketRight: 'RBRACKET',
-  NumpadAdd: 'NUMADD', NumpadSubtract: 'NUMSUBTRACT', NumpadMultiply: 'NUMMULTIPLY', NumpadDivide: 'NUMDIVIDE', NumpadDecimal: 'NUMDECIMAL',
+/** Punctuation and numpad operators: Hotwire's engine reads names, VODKA hex codes. */
+const PUNCT_HOTWIRE: Record<string, string> = {
+  Comma: 'Comma', Period: 'Period', Minus: 'Minus', Equal: 'Equals', Slash: 'Slash', Backslash: 'Backslash',
+  Semicolon: 'Semicolon', Backquote: 'Grave', Quote: 'Quote', BracketLeft: 'LBracket', BracketRight: 'RBracket',
+  NumpadAdd: 'NumAdd', NumpadSubtract: 'NumSubtract', NumpadMultiply: 'NumMultiply', NumpadDivide: 'NumDivide', NumpadDecimal: 'NumDecimal',
 }
 const PUNCT_VK: Record<string, string> = {
   Comma: '0xBC', Period: '0xBE', Minus: '0xBD', Equal: '0xBB', Slash: '0xBF', Backslash: '0xDC', Semicolon: '0xBA',
   Backquote: '0xC0', Quote: '0xDE', BracketLeft: '0xDB', BracketRight: '0xDD',
   NumpadAdd: '0x6B', NumpadSubtract: '0x6D', NumpadMultiply: '0x6A', NumpadDivide: '0x6F', NumpadDecimal: '0x6E',
 }
+const NAMED: Record<string, string> = {
+  Space: 'Space', Enter: 'Enter', NumpadEnter: 'Enter', Backspace: 'Backspace', Tab: 'Tab', CapsLock: 'CapsLock',
+  ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl', AltLeft: 'Alt', AltRight: 'Alt',
+  ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Home: 'Home', End: 'End',
+  PageUp: 'PageUp', PageDown: 'PageDown', Insert: 'Insert',
+  // (Not through Change, where Esc cancels and Delete clears; the keyboard picture can bind them.)
+  Escape: 'Esc', Delete: 'Delete',
+}
 /** A keyboard key as the active engine's file names it, or '' when it has no name for it. */
 function keyName(code: string): string {
-  const larp = usesControlsIni()
+  const hw = usesHotwireControls()
   let m = code.match(/^Key([A-Z])$/)
   if (m) return m[1]
   m = code.match(/^Digit(\d)$/)
   if (m) return m[1]
+  // F13-F24: what G Hub and similar software give extra mouse buttons (Hotwire's engine reads them).
   m = code.match(/^F(\d{1,2})$/)
-  if (m && Number(m[1]) <= 12) return `F${m[1]}`
+  if (m && Number(m[1]) <= (hw ? 24 : 12)) return `F${m[1]}`
   m = code.match(/^Numpad(\d)$/)
-  if (m) return larp ? `NUM${m[1]}` : `Num${m[1]}`
-  const both: Record<string, [string, string]> = {
-    Space: ['SPACE', 'Space'], Enter: ['ENTER', 'Enter'], NumpadEnter: ['ENTER', 'Enter'], Backspace: ['BACKSPACE', 'Backspace'],
-    Tab: ['TAB', 'Tab'], CapsLock: ['CAPSLOCK', 'CapsLock'], ShiftLeft: ['SHIFT', 'Shift'], ShiftRight: ['SHIFT', 'Shift'],
-    ControlLeft: ['CTRL', 'Ctrl'], ControlRight: ['CTRL', 'Ctrl'], AltLeft: ['ALT', 'Alt'], AltRight: ['ALT', 'Alt'],
-    ArrowUp: ['UP', 'Up'], ArrowDown: ['DOWN', 'Down'], ArrowLeft: ['LEFT', 'Left'], ArrowRight: ['RIGHT', 'Right'],
-    Home: ['HOME', 'Home'], End: ['END', 'End'], PageUp: ['PGUP', 'PageUp'], PageDown: ['PGDN', 'PageDown'], Insert: ['INSERT', 'Insert'],
-    // (Not through Change, where Esc cancels and Delete clears; the keyboard picture can bind them.)
-    Escape: ['ESC', 'Esc'], Delete: ['DELETE', 'Delete'],
-  }
-  if (both[code]) return larp ? both[code][0] : both[code][1]
-  return (larp ? PUNCT_LARP : PUNCT_VK)[code] ?? ''
+  if (m) return `Num${m[1]}`
+  if (NAMED[code]) return NAMED[code]
+  return (hw ? PUNCT_HOTWIRE : PUNCT_VK)[code] ?? ''
 }
-const mouseName = (n: 3 | 4 | 5) => (usesControlsIni() ? `MOUSE${n}` : `Mouse${n}`)
+const mouseName = (n: 3 | 4 | 5) => `Mouse${n}`
 
 function list(v: string | string[] | undefined): string[] {
   const parts = Array.isArray(v) ? v : String(v ?? '').split(',')
@@ -80,92 +82,57 @@ function list(v: string | string[] | undefined): string[] {
   return out
 }
 const norm = (v: string | string[] | undefined) => (list(v).length ? list(v).map(k => k.toUpperCase()).join(', ') : 'NONE')
+const same = (a: string, b: string) => a.toUpperCase() === b.toUpperCase()
 
-/* ---------- what each engine's keys mean ---------- */
+/* ---------- binds: [key, group, title, desc] ---------- */
 type Bind = [key: string, group: string, title: string, desc: string]
+
+/* ---------- Hotwire's engine: hotwire-controls.ini ---------- */
+interface HwSection { id: string; title: string; about: string }
+interface HwAction { key: string; section: string; label: string; short: string; about: string; default: string[]; single: boolean; pad: string }
+interface HwPayload { path: string; exists: boolean; sections: HwSection[]; actions: HwAction[]; keys: Record<string, string[]>; settings: Record<string, string>; ignored: string[] }
+
+/** The controller input behind each action, in words (VODKA's names in the engine's table). */
+const PAD_WORDS: Record<string, string> = {
+  A: 'A', B: 'B', X: 'X', Y: 'Y', LB: 'LB', RB: 'RB', LT: 'LT', RT: 'RT', LS: 'LS', RS: 'RS', Menu: 'Start', View: 'View',
+  DpadUp: 'D-pad up', DpadDown: 'D-pad down', DpadLeft: 'D-pad left', DpadRight: 'D-pad right',
+  MoveUp: 'Left stick', MoveDown: 'Left stick', MoveLeft: 'Left stick', MoveRight: 'Left stick',
+  LookUp: 'Right stick', LookDown: 'Right stick', LookLeft: 'Right stick', LookRight: 'Right stick',
+  Focus: 'LS + RS', Horn: 'LS', Handbrake: 'A', LeanForward: 'Left stick', LeanBack: 'Left stick',
+  AircraftYawLeft: 'X', AircraftYawRight: 'B', AircraftPitchForward: 'Left stick', AircraftPitchBack: 'Left stick', AircraftGear: 'LS',
+}
+/** At the wheel and in the pilot's seat VODKA turns these into triggers (drive-by fire into RB). */
+const PAD_AT_THE_WHEEL: Record<string, string> = {
+  'driving.gas': 'RT', 'driving.brake': 'LT', 'driving.shoot': 'RB', 'flying.throttle_up': 'RT', 'flying.throttle_down': 'LT',
+}
+/** The kind of action each Hotwire action is, for the picture's colours. */
+function hwCategory(key: string): Category {
+  const [section, id] = key.split('.')
+  if (section === 'menus') return 'menus'
+  if (section === 'everywhere') return id === 'look_behind' ? 'combat' : id === 'interact' ? 'vehicle' : id === 'mouse_stick' ? 'special' : 'menus'
+  if (/^(walk_|sprint|jump|crouch|dive|auto_sprint|gas|brake|steer_|handbrake|lean_|throttle_|yaw_|pitch_|roll_)/.test(id)) return 'move'
+  if (/^(aim|shoot|fire|reload|cover|weapon_wheel|wheel|focus|quick_throw|switch_shoulder)$/.test(id)) return 'combat'
+  if (/^stick_/.test(id)) return 'special'
+  return 'vehicle'
+}
+/** Same-key pairs that are fine (one works under water, the other on land). */
+const HW_SHARED = [['foot.crouch', 'foot.dive']]
+/** The four movement binds share one name on the forward key in the picture. */
+const HW_MOVE: Record<string, [string[], string]> = {
+  foot: [['foot.walk_forward', 'foot.walk_back', 'foot.walk_left', 'foot.walk_right'], 'Move'],
+  driving: [['driving.gas', 'driving.brake', 'driving.steer_left', 'driving.steer_right'], 'Drive'],
+  menus: [['menus.up', 'menus.down', 'menus.left', 'menus.right'], 'Navigate'],
+}
+
+/* ---------- VODKA: bindings.ini ---------- */
 const GROUPS: [string, string, string][] = [
   ['options', 'Mouse & options', ''],
   ['foot', 'On foot', 'The (A), (X), (LS)... after a name is the controller button that key presses.'],
   ['driving', 'Driving', 'At the wheel these replace the key\'s on-foot action.'],
   ['menus', 'Menus & phone', 'The arrow keys are the D-pad by default.'],
   ['puzzle', 'Camera & puzzles', 'For minigames and puzzles that use the sticks.'],
-  ['flying', 'Flying', 'Pilot seat only. Numpad keys need Num Lock on.'],
-  ['other', 'Other', 'Keys in your file that Hotwire has no description for.'],
+  ['flying', 'Flying', 'Pilot seat only.'],
 ]
-const LARP_BINDS: Bind[] = [
-  ['move_up', 'foot', 'Move forward / Gas', 'Forward on foot. Gas in a vehicle with Keyboard driving on; otherwise left click.'],
-  ['move_down', 'foot', 'Move backward / Brake', 'Backward on foot. Brake / reverse with Keyboard driving on.'],
-  ['move_left', 'foot', 'Move left / Steer left', 'Strafe left on foot, steer left in a vehicle.'],
-  ['move_right', 'foot', 'Move right / Steer right', 'Strafe right on foot, steer right in a vehicle.'],
-  ['sprint', 'foot', 'Jump / Confirm  (A)', 'Pad A: jump on foot, confirm in menus, handbrake in vehicles.'],
-  ['crouch', 'foot', 'Sprint / Horn  (LS)', 'Left stick click: sprint on foot, horn in vehicles.'],
-  ['jump', 'foot', 'Melee  (X)', 'Pad X: melee on foot and contextual actions.'],
-  ['reload', 'foot', 'Reload / Crouch / Back  (B)', 'Pad B: reload, crouch on foot, back in menus.'],
-  ['walk', 'foot', 'Walk (hold)', 'Hold to walk slowly.'],
-  ['enter_vehicle', 'foot', 'Enter / Hijack  (Y)', 'Enter, hijack or exit vehicles.'],
-  ['interact', 'foot', 'Interact  (D-pad Right)', 'Context interact action.'],
-  ['weapon_wheel', 'foot', 'Weapon wheel  (LB)', 'Hold to open the weapon / item wheel.'],
-  ['cover', 'foot', 'Cover / Next inventory  (RB)', 'Take cover, switch inventory panels while holding the wheel key.'],
-  ['look_behind', 'foot', 'Look behind  (RS)', 'Right stick click.'],
-  ['focus', 'foot', 'Focus / Special  (LS+RS)', 'Presses both sticks together.'],
-  ['shoot_key', 'foot', 'Shoot, extra key  (RT)', 'Left click always shoots / accelerates.'],
-  ['aim_key', 'foot', 'Aim, extra key  (LT)', 'Right click always aims / brakes.'],
-  ['handbrake', 'driving', 'Handbrake  (A)', 'Needs Keyboard driving on.'],
-  ['horn', 'driving', 'Horn', 'Hold to sound the horn while driving.'],
-  ['radio_wheel', 'driving', 'Radio / vehicle menu', 'Radio, indicators and the vehicle menu.'],
-  ['headlights', 'driving', 'Headlights', 'Toggles the headlights.'],
-  ['confirm', 'menus', 'Confirm (menus)', 'Accept in menus.'],
-  ['cancel', 'menus', 'Back (menus)', 'Go back in menus.'],
-  ['menu', 'menus', 'Pause / Menu  (Start)', 'Open the pause menu.'],
-  ['pause', 'menus', 'Pause', 'Pause the game.'],
-  ['view', 'menus', 'Camera / View  (Back)', 'Cycle the camera distance or view.'],
-  ['map', 'menus', 'Map', 'Open the map.'],
-  ['dpad_up', 'menus', 'D-pad Up (Phone)', 'Phone / menu up.'],
-  ['dpad_down', 'menus', 'D-pad Down', 'Character switch / menu down.'],
-  ['dpad_left', 'menus', 'D-pad Left', 'Context action / menu left.'],
-  ['dpad_right', 'menus', 'D-pad Right', 'Interact / menu right.'],
-  ['right_stick_mouse', 'puzzle', 'Mouse as right stick (hold)', 'Steer the right stick with the mouse (minigames).'],
-  ['right_stick_up', 'puzzle', 'Right stick up', 'While the mouse is still.'],
-  ['right_stick_down', 'puzzle', 'Right stick down', 'While the mouse is still.'],
-  ['right_stick_left', 'puzzle', 'Right stick left', 'While the mouse is still.'],
-  ['right_stick_right', 'puzzle', 'Right stick right', 'While the mouse is still.'],
-  ['left_stick_drag', 'puzzle', 'Puzzle drag: left stick (hold)', 'Hold and move the mouse; letting go centers the stick.'],
-  ['right_stick_drag', 'puzzle', 'Puzzle drag: right stick (hold)', 'When a puzzle shows the R stick icon.'],
-  ['flight_throttle_up', 'flying', 'Throttle up / climb', 'Plane throttle, helicopter climb.'],
-  ['flight_throttle_down', 'flying', 'Throttle down / descend', 'Brake / reverse, helicopter descend.'],
-  ['flight_yaw_left', 'flying', 'Yaw left', 'Rudder left.'],
-  ['flight_yaw_right', 'flying', 'Yaw right', 'Rudder right.'],
-  ['flight_pitch_down', 'flying', 'Nose down', 'Pitch forward.'],
-  ['flight_pitch_up', 'flying', 'Nose up', 'Pitch back.'],
-  ['flight_roll_left', 'flying', 'Roll left', ''],
-  ['flight_roll_right', 'flying', 'Roll right', ''],
-  ['flight_fire', 'flying', 'Fire aircraft weapons', ''],
-  ['flight_gear', 'flying', 'Landing gear', ''],
-]
-const LARP_CLASSIC: Record<string, string> = {
-  move_up: 'W', move_down: 'S', move_left: 'A', move_right: 'D', walk: 'G', sprint: 'SPACE', jump: 'B', crouch: 'SHIFT',
-  reload: 'CTRL', enter_vehicle: 'F, E', interact: 'none', weapon_wheel: 'TAB', cover: 'Q, MOUSE3', look_behind: 'C',
-  focus: 'CAPSLOCK', confirm: 'ENTER', cancel: 'BACKSPACE', view: 'V, M', menu: 'ESC', pause: 'P', map: 'none',
-  dpad_up: 'UP, T', dpad_down: 'DOWN', dpad_left: 'LEFT', dpad_right: 'RIGHT', aim_key: 'Z', shoot_key: 'X',
-  handbrake: 'SPACE', right_stick_mouse: 'ALT', horn: 'G', radio_wheel: 'Q', headlights: 'H',
-  left_stick_drag: 'MOUSE4', right_stick_drag: 'R, MOUSE5', flight_throttle_up: 'W, NUMADD', flight_throttle_down: 'S, NUMSUBTRACT',
-  flight_yaw_left: 'A, NUM7', flight_yaw_right: 'D, NUM9', flight_pitch_down: 'NUM8, I', flight_pitch_up: 'NUM5, K',
-  flight_roll_left: 'NUM4, J', flight_roll_right: 'NUM6, L', flight_fire: 'SPACE, NUM0', flight_gear: 'G',
-}
-type Opt = [key: string, kind: 'switch' | 'slider' | 'seg', title: string, desc: string, def: string, min?: number, max?: number]
-const LARP_OPTS: Opt[] = [
-  ['enabled', 'switch', 'Mouse & keyboard', 'Play with mouse and keyboard. Controllers work either way.', '1'],
-  ['sensitivity', 'slider', 'Mouse sensitivity', 'How fast the camera turns with the mouse. 1 is normal. In game, [ and ] change it too.', '1', 0.1, 3],
-  ['ads_sensitivity', 'slider', 'Aiming sensitivity', 'Mouse speed while aiming, on top of the one above. 1 is no change.', '1', 0.1, 2],
-  ['invert_y', 'switch', 'Invert mouse up / down', 'Moving the mouse forward looks down.', '0'],
-  ['wheel_invert', 'switch', 'Invert mouse wheel', 'The wheel scrolls weapons and radio the other way.', '0'],
-  ['keyboard_driving', 'switch', 'Keyboard driving', 'W / S are gas and brake in cars, boats and bikes, Space is the handbrake. Off: left / right click are gas and brake.', '1'],
-  ['vehicle_auto_center', 'seg', 'Driving camera re-centers', 'On: the game\'s own. Auto: after the mouse has been still a moment. Off: stays where you leave it. F8 switches it in game.', '1'],
-  ['walk_scale', 'slider', 'Walk speed', 'How fast you go while holding the Walk key (0.4 is normal).', '0.4', 0.1, 1],
-  ['lmb_melee', 'switch', 'Punch with left click', 'With no weapon out, left click also punches.', '0'],
-  ['flight_mouse', 'switch', 'Fly with the mouse', 'In the pilot\'s seat the mouse flies instead of turning the camera.', '0'],
-]
-
 const VODKA_BINDS: Bind[] = [
   ['MoveUp', 'foot', 'Move forward / Gas', 'Forward on foot, gas with Keyboard driving on.'],
   ['MoveDown', 'foot', 'Move back / Brake', 'Back on foot, brake / reverse with Keyboard driving on.'],
@@ -203,9 +170,8 @@ const VODKA_BINDS: Bind[] = [
   ['AircraftYawLeft', 'flying', 'Yaw left', ''],
   ['AircraftYawRight', 'flying', 'Yaw right', ''],
 ]
-/** What a VODKA bind does in each situation, short, for the keyboard picture (from the
- *  descriptions above). VODKA sends one controller button per key, so the same key does the
- *  button's job in every situation; a bind shows in the situations listed here. */
+/** What a VODKA bind does in each situation, short, for the keyboard picture. VODKA sends one
+ *  controller button per key, so the same key does the button's job in every situation. */
 const VODKA_SHORT: Record<string, Partial<Record<string, string>>> = {
   MoveUp: { foot: 'Forward', driving: 'Gas' }, MoveDown: { foot: 'Back', driving: 'Brake' },
   MoveLeft: { foot: 'Left', driving: 'Steer left' }, MoveRight: { foot: 'Right', driving: 'Steer right' },
@@ -222,8 +188,6 @@ const VODKA_SHORT: Record<string, Partial<Record<string, string>>> = {
   LookLeft: { puzzle: 'Stick left' }, LookRight: { puzzle: 'Stick right' },
   AircraftYawLeft: { flying: 'Yaw left' }, AircraftYawRight: { flying: 'Yaw right' },
 }
-
-/** The kind of action each VODKA bind is, for the picture's colours. */
 const VODKA_CAT: Record<string, Category> = {
   MoveUp: 'move', MoveDown: 'move', MoveLeft: 'move', MoveRight: 'move', A: 'move', LS: 'move', Sprint: 'move', Dive: 'move',
   RT: 'combat', LT: 'combat', X: 'combat', B: 'combat', LB: 'combat', RB: 'combat', RS: 'combat', Focus: 'combat', QuickThrow: 'combat', SwitchShoulder: 'combat',
@@ -231,19 +195,6 @@ const VODKA_CAT: Record<string, Category> = {
   Menu: 'menus', View: 'menus', DpadUp: 'menus', DpadDown: 'menus', DpadLeft: 'menus',
   RightStickMouse: 'special', LookUp: 'special', LookDown: 'special', LookLeft: 'special', LookRight: 'special', AircraftYawLeft: 'special', AircraftYawRight: 'special',
 }
-/** The kind of action a bind is, in situation `sit`. */
-function categoryOf(b: Bind, sit: string): Category {
-  if (!usesControlsIni() && VODKA_CAT[b[0]]) {
-    // At the wheel the movement and trigger keys drive.
-    if (sit === 'driving' && ['RT', 'LT', 'LS'].includes(b[0])) return 'move'
-    return VODKA_CAT[b[0]]
-  }
-  if (b[1] === 'driving') return 'vehicle'
-  if (b[1] === 'menus') return 'menus'
-  if (b[1] === 'flying' || b[1] === 'puzzle') return 'special'
-  return /^move|walk|sprint|jump|crouch/i.test(b[0]) ? 'move' : 'combat'
-}
-
 /** LarpCity's Classic PC layout, written as VODKA pad buttons. */
 const VODKA_LARP_STYLE: Record<string, string[]> = {
   Handbrake: ['Space'], Headlights: ['H'], QuickThrow: ['G'], SwitchShoulder: [], Dive: ['Ctrl'], VehicleAim: ['Mouse2'],
@@ -253,22 +204,18 @@ const VODKA_LARP_STYLE: Record<string, string[]> = {
   RS: ['C'], Menu: ['Esc', 'P'], View: ['V', 'M'], DpadUp: ['Up', 'T'], DpadDown: ['Down'], DpadLeft: ['Left'], DpadRight: ['Right'],
   LookUp: ['I'], LookDown: ['K'], LookLeft: ['J'], LookRight: ['L'],
 }
-
-/** VODKA reads these as one key only; a second key makes it reject the whole bindings.ini
- *  and turn keyboard and mouse off for the session. */
+/** VODKA reads these as one key only; a second key makes it reject the whole bindings.ini. */
 const VODKA_SINGLE = new Set(['Headlights', 'QuickThrow', 'SwitchShoulder', 'Dive', 'VehicleAim', 'Handbrake', 'AircraftYawLeft', 'AircraftYawRight', 'RightStickMouse'])
-const singleKey = (key: string): boolean => !usesControlsIni() && VODKA_SINGLE.has(key)
 
 /* ---------- state ---------- */
 let group = 'foot'
 let capture: { key: string; add: boolean } | null = null
 let cancelledAt = 0
 let cancelledKey = ''
-// LarpCity
-let larpSaved: Record<string, string> | null = null
-let larpEdit: Record<string, string> = {}
-let larpExists = false
-let larpProfileNew: string | null = null
+// Hotwire
+let hwSaved: HwPayload | null = null
+let hwKeys: Record<string, string[]> = {}
+let hwSettings: Record<string, string> = {}
 // VODKA
 let vodkaSaved: Bindings | null = null
 let vodkaEdit: Bindings | null = null
@@ -282,7 +229,13 @@ let mapAll = (() => { try { return localStorage.getItem('hotwire.keyboardNames')
 let mapShown = (() => { try { return localStorage.getItem('hotwire.keyboardMap') !== 'hidden' } catch { return true } })()
 
 function loadKey(): string {
-  return `${engine()}|${S.config.paths.larpExe}|${S.config.paths.bindings}|${S.config.paths.gameDir}`
+  return `${engine()}|${S.config.paths.larpExe}|${S.config.paths.bindings}|${S.config.paths.gameDir}|${S.config.paths.dataDir}`
+}
+
+function takeHotwire(payload: HwPayload): void {
+  hwSaved = payload
+  hwKeys = structuredClone(payload.keys)
+  hwSettings = { ...payload.settings }
 }
 
 export async function loadControls(force = false): Promise<void> {
@@ -293,12 +246,8 @@ export async function loadControls(force = false): Promise<void> {
   capture = null
   loading = true
   try {
-    if (usesControlsIni()) {
-      const payload = await invoke<{ path: string; exists: boolean; values: Record<string, string> }>('load_controls', { config: S.config })
-      larpSaved = payload.values
-      larpEdit = { ...payload.values }
-      larpExists = payload.exists
-      larpProfileNew = null
+    if (usesHotwireControls()) {
+      takeHotwire(await invoke<HwPayload>('load_controls', { config: S.config }))
     } else {
       const payload = await invoke<BindingsPayload>('load_bindings', { bindingsPath: S.config.paths.bindings, gameDir: S.config.paths.gameDir })
       vodkaSaved = payload.bindings
@@ -312,35 +261,19 @@ export async function loadControls(force = false): Promise<void> {
 }
 export function forgetControls(): void {
   loadedKey = ''
-  larpSaved = null
+  hwSaved = null
   vodkaSaved = null
 }
 
-/* ---------- LarpCity helpers ---------- */
-function larpChanges(): Record<string, string> {
-  const out: Record<string, string> = {}
-  if (!larpSaved) return out
-  let binds = false
-  for (const [k, v] of Object.entries(larpEdit)) {
-    const before = larpSaved[k]
-    const isBind = LARP_BINDS.some(b => b[0] === k) || (k in larpSaved && !LARP_OPTS.some(o => o[0] === k) && k !== 'profile')
-    const same = isBind ? norm(v) === norm(before) : String(v) === String(before ?? '')
-    if (!same && !(before === undefined && v === (LARP_OPTS.find(o => o[0] === k)?.[4] ?? ''))) {
-      out[k] = isBind ? (list(v).length ? list(v).join(', ') : 'none') : v
-      if (isBind) binds = true
-    }
-  }
-  // F10's rule: a preset (classic / modern) replaces every key; your own keys are "custom".
-  let profile = larpSaved.profile ?? 'classic'
-  if (larpProfileNew) {
-    profile = larpProfileNew
-    if (LARP_BINDS.some(([k]) => k in larpEdit && norm(larpEdit[k]) !== norm(LARP_CLASSIC[k] ?? larpEdit[k]))) profile = 'custom'
-  } else if (binds) profile = 'custom'
-  if (profile !== (larpSaved.profile ?? 'classic') || (!larpExists && Object.keys(out).length)) out.profile = profile
-  return out
+/* ---------- changes ---------- */
+function hwChanges(): { keys: Record<string, string[]>; settings: Record<string, string> } {
+  const keys: Record<string, string[]> = {}
+  const settings: Record<string, string> = {}
+  if (!hwSaved) return { keys, settings }
+  for (const [k, v] of Object.entries(hwKeys)) if (norm(v) !== norm(hwSaved.keys[k])) keys[k] = list(v)
+  for (const [k, v] of Object.entries(hwSettings)) if (String(v) !== String(hwSaved.settings[k] ?? '')) settings[k] = v
+  return { keys, settings }
 }
-
-/* ---------- VODKA helpers ---------- */
 function vodkaChanges(): number {
   if (!vodkaSaved || !vodkaEdit) return 0
   let n = 0
@@ -354,16 +287,36 @@ function vodkaChanges(): number {
 }
 
 export function controlsDirty(): number {
-  if (usesControlsIni()) return Object.keys(larpChanges()).filter(k => k !== 'profile').length || (larpChanges().profile ? 1 : 0)
+  if (usesHotwireControls()) {
+    const c = hwChanges()
+    return Object.keys(c.keys).length + Object.keys(c.settings).length
+  }
   return vodkaChanges()
 }
 
-/* ---------- rendering ---------- */
+/* ---------- binds ---------- */
+function hwAction(key: string): HwAction | undefined {
+  return hwSaved?.actions.find(a => a.key === key)
+}
+function singleKey(key: string): boolean {
+  return usesHotwireControls() ? !!hwAction(key)?.single : VODKA_SINGLE.has(key)
+}
 function bindValue(key: string): string[] {
-  return usesControlsIni() ? list(larpEdit[key]) : list(vodkaEdit?.keys[key])
+  return usesHotwireControls() ? list(hwKeys[key]) : list(vodkaEdit?.keys[key])
 }
 function bindSaved(key: string): string[] {
-  return usesControlsIni() ? list(larpSaved?.[key]) : list(vodkaSaved?.keys[key])
+  return usesHotwireControls() ? list(hwSaved?.keys[key]) : list(vodkaSaved?.keys[key])
+}
+function bindDefault(key: string): string[] | undefined {
+  return usesHotwireControls() ? hwAction(key)?.default : VODKA_LARP_STYLE[key]
+}
+function allBinds(): Bind[] {
+  if (!usesHotwireControls()) return VODKA_BINDS
+  return (hwSaved?.actions ?? []).map(a => [a.key, a.section, a.label, a.about] as Bind)
+}
+function groupsShown(): [string, string, string][] {
+  if (!usesHotwireControls()) return GROUPS
+  return [['options', 'Mouse & options', ''], ...(hwSaved?.sections ?? []).map(s => [s.id, s.title, s.about] as [string, string, string])]
 }
 
 function clashes(binds: Bind[]): Map<string, string[]> {
@@ -372,15 +325,17 @@ function clashes(binds: Bind[]): Map<string, string[]> {
     const id = `${b[1]}|${k.toUpperCase()}`
     byKey.set(id, [...(byKey.get(id) ?? []), b])
   }
+  const fine = (a: string, b: string) => usesHotwireControls() && HW_SHARED.some(([x, y]) => (x === a && y === b) || (x === b && y === a))
   const out = new Map<string, string[]>()
   for (const b of binds) {
     const others = new Set<string>()
-    for (const k of bindValue(b[0])) for (const o of byKey.get(`${b[1]}|${k.toUpperCase()}`) ?? []) if (o !== b) others.add(o[2].replace(/\s+\(.*$/, ''))
+    for (const k of bindValue(b[0])) for (const o of byKey.get(`${b[1]}|${k.toUpperCase()}`) ?? []) if (o !== b && !fine(o[0], b[0])) others.add(o[2].replace(/\s+\(.*$/, ''))
     if (others.size) out.set(b[0], [...others])
   }
   return out
 }
 
+/* ---------- rendering ---------- */
 function bindRow(b: Bind, clash?: string[]): string {
   const [key, , title, desc] = b
   const cur = bindValue(key)
@@ -391,16 +346,18 @@ function bindRow(b: Bind, clash?: string[]): string {
     : cur.length
       ? cur.map(k => `<span class="cap" data-tip="${esc(k)}">${esc(keyLabel(k))}</span>`).join('')
       : '<span class="cap none">No key</span>'
-  const classic = usesControlsIni() ? LARP_CLASSIC[key] : VODKA_LARP_STYLE[key]?.join(', ')
-  const tags = `${dirty ? '<span class="tag unsaved">Not saved</span>' : ''}${clash ? `<span class="tag clash">Same key as ${esc(clash.join(', '))}</span>` : ''}`
+  const def = bindDefault(key)
+  const pad = usesHotwireControls() ? PAD_AT_THE_WHEEL[key] ?? PAD_WORDS[hwAction(key)?.pad ?? ''] : undefined
+  const tags = `${pad ? `<span class="tag engine" data-tip="The controller button this presses">${esc(pad)}</span>` : ''}${dirty ? '<span class="tag unsaved">Not saved</span>' : ''}${clash ? `<span class="tag clash">Same key as ${esc(clash.join(', '))}</span>` : ''}`
+  const defName = usesHotwireControls() ? 'Hotwire\'s default key' : 'the LarpCity Classic PC key'
   return `<div class="row${dirty ? ' dirty' : ''}${capturing ? ' capturing' : ''}">
     <div class="row-info"><div class="row-title">${esc(title)}${tags}</div>${desc ? `<div class="row-desc">${esc(desc)}</div>` : ''}</div>
     <div class="caps">${caps}</div>
     <div class="row-ctl">
       <button class="btn sm" style="min-width:78px" data-action="ctl-change" data-key="${esc(key)}" data-tip="Then press the new key or mouse button">${capturing ? 'Cancel' : 'Change'}</button>
-      ${singleKey(key) ? '' : `<button class="icon-btn" data-action="ctl-add" data-key="${esc(key)}" data-tip="Add a second key for this">${icons.plus}</button>`}
+      ${singleKey(key) ? `<button class="icon-btn" style="visibility:hidden" tabindex="-1" aria-hidden="true">${icons.plus}</button>` : `<button class="icon-btn" data-action="ctl-add" data-key="${esc(key)}" data-tip="Add a second key for this">${icons.plus}</button>`}
       <button class="icon-btn" data-action="ctl-clear" data-key="${esc(key)}" data-tip="Remove every key from this"${cur.length ? '' : ' disabled'}>${icons.x}</button>
-      <button class="icon-btn" data-action="ctl-default" data-key="${esc(key)}" data-tip="${esc(classic !== undefined ? `Back to the LarpCity Classic PC key: ${classic || 'none'}` : 'No default known')}"${classic !== undefined && norm(classic) !== norm(cur) ? '' : ' style="visibility:hidden"'}>${icons.undo}</button>
+      <button class="icon-btn" data-action="ctl-default" data-key="${esc(key)}" data-tip="${esc(def !== undefined ? `Back to ${defName}: ${def.map(keyLabel).join(', ') || 'none'}` : 'No default known')}"${def !== undefined && norm(def) !== norm(cur) ? '' : ' style="visibility:hidden"'}>${icons.undo}</button>
     </div></div>`
 }
 
@@ -408,84 +365,80 @@ function sliderRow(id: string, title: string, desc: string, value: number, min: 
   return `<div class="row${dirty ? ' dirty' : ''}"><div class="row-info"><div class="row-title">${esc(title)}${dirty ? '<span class="tag unsaved">Not saved</span>' : ''}</div><div class="row-desc">${esc(desc)}</div></div>
     <div class="row-ctl slider"><input type="range" min="${min}" max="${max}" step="${step}" value="${value}" data-input="${esc(id)}"><output>${esc(shown)}</output></div></div>`
 }
+const switchRow = (id: string, on: boolean, title: string, desc: string, dirty: boolean) =>
+  `<div class="row${dirty ? ' dirty' : ''}"><div class="row-info"><div class="row-title">${esc(title)}${dirty ? '<span class="tag unsaved">Not saved</span>' : ''}</div><div class="row-desc">${esc(desc)}</div></div>
+    <div class="row-ctl"><label class="switch"><input type="checkbox" data-toggle="${esc(id)}"${on ? ' checked' : ''}><span></span></label></div></div>`
+const segRow = (id: string, cur: string, title: string, desc: string, opts: [string, string][], dirty: boolean) =>
+  `<div class="row${dirty ? ' dirty' : ''}"><div class="row-info"><div class="row-title">${esc(title)}${dirty ? '<span class="tag unsaved">Not saved</span>' : ''}</div><div class="row-desc">${esc(desc)}</div></div>
+    <div class="row-ctl"><div class="seg">${opts.map(([v, l]) => `<button data-seg="${esc(id)}" data-value="${v}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div></div></div>`
 
-function renderLarpOptions(): string {
-  return LARP_OPTS.map(o => {
-    const [key, kind, title, desc, def, min, max] = o
-    const cur = larpEdit[key] ?? def
-    const savedV = larpSaved?.[key] ?? def
-    const dirty = kind === 'slider' ? Number(cur) !== Number(savedV) : String(cur) !== String(savedV)
-    if (kind === 'slider') {
-      const v = Math.min(max!, Math.max(min!, Number(cur) || Number(def)))
-      return sliderRow(`ctl-lopt:${key}`, title, desc, v, min!, max!, 0.05, key === 'walk_scale' ? `${Math.round(v * 100)}%` : `${v.toFixed(2)}x`, dirty)
-    }
-    if (kind === 'seg') {
-      const n = cur === 'on' || cur === 'true' ? '1' : cur === 'off' || cur === 'false' ? '0' : cur
-      return `<div class="row${dirty ? ' dirty' : ''}"><div class="row-info"><div class="row-title">${esc(title)}${dirty ? '<span class="tag unsaved">Not saved</span>' : ''}</div><div class="row-desc">${esc(desc)}</div></div>
-        <div class="row-ctl"><div class="seg">${[['1', 'On'], ['auto', 'Auto'], ['0', 'Off']].map(([v, l]) => `<button data-seg="ctl-lopt:${key}" data-value="${v}" aria-pressed="${v === n}">${l}</button>`).join('')}</div></div></div>`
-    }
-    const onNow = /^(1|on|true|yes)$/i.test(cur)
-    return `<div class="row${dirty ? ' dirty' : ''}"><div class="row-info"><div class="row-title">${esc(title)}${dirty ? '<span class="tag unsaved">Not saved</span>' : ''}</div><div class="row-desc">${esc(desc)}</div></div>
-      <div class="row-ctl"><label class="switch"><input type="checkbox" data-toggle="ctl-lopt:${key}"${onNow ? ' checked' : ''}><span></span></label></div></div>`
-  }).join('')
-}
-
-function renderVodkaOptions(): string {
-  const e = vodkaEdit!
-  const s = vodkaSaved!
-  const sw = (k: keyof Bindings, title: string, desc: string) => {
-    const dirty = e[k] !== s[k]
-    return `<div class="row${dirty ? ' dirty' : ''}"><div class="row-info"><div class="row-title">${esc(title)}${dirty ? '<span class="tag unsaved">Not saved</span>' : ''}</div><div class="row-desc">${esc(desc)}</div></div>
-      <div class="row-ctl"><label class="switch"><input type="checkbox" data-toggle="ctl-vopt:${k}"${e[k] ? ' checked' : ''}><span></span></label></div></div>`
-  }
-  const sg = (k: keyof Bindings, title: string, desc: string, opts: [string, string][]) => {
-    const dirty = e[k] !== s[k]
-    return `<div class="row${dirty ? ' dirty' : ''}"><div class="row-info"><div class="row-title">${esc(title)}${dirty ? '<span class="tag unsaved">Not saved</span>' : ''}</div><div class="row-desc">${esc(desc)}</div></div>
-      <div class="row-ctl"><div class="seg">${opts.map(([v, l]) => `<button data-seg="ctl-vopt:${k}" data-value="${v}" aria-pressed="${e[k] === v}">${l}</button>`).join('')}</div></div></div>`
-  }
-  const aimX = e.aimSensitivity / 0.0015
-  const stickX = e.sensitivity / 0.135
+/** The mouse and option rows: the same settings for both engines (both read VODKA's). */
+interface Opts { aim: number; stick: number; nativeAim: boolean; invertY: boolean; keyboardDriving: boolean; autoCenter: string; prompts: string; sprintMode: string; nativeActions: boolean; wheelWeapons: boolean; menuMouse: boolean }
+function renderOptions(e: Opts, s: Opts, prefix: string): string {
+  const aimX = e.aim / 0.0015
+  const stickX = e.stick / 0.135
   return [
-    sliderRow('ctl-vopt:aimSensitivity', 'Mouse sensitivity', 'How fast the camera turns with the mouse (1:1 aiming). 1x is VODKA\'s normal. In game, [ and ] change it too.', Number(aimX.toFixed(2)), 0.1, 5, 0.05, `${aimX.toFixed(2)}x`, e.aimSensitivity !== s.aimSensitivity),
-    sw('nativeAim', 'Native 1:1 mouse aiming', 'The mouse moves the camera directly, like a PC game. Off: the mouse moves a virtual right stick. Needs a restart.'),
-    sliderRow('ctl-vopt:sensitivity', 'Stick sensitivity', 'Used when native aiming is off. 1x is normal.', Number(stickX.toFixed(2)), 0.1, 5, 0.05, `${stickX.toFixed(2)}x`, e.sensitivity !== s.sensitivity),
-    sw('invertY', 'Invert mouse up / down', 'Moving the mouse forward looks down.'),
-    sw('keyboardDriving', 'Keyboard driving', 'W / S are gas and brake, A / D steer.'),
-    sg('vehicleAutoCenter', 'Driving camera re-centers', 'On: the game\'s own. Auto: after the mouse has been still a moment. Off: stays where you leave it.', [['on', 'On'], ['auto', 'Auto'], ['off', 'Off']]),
-    sg('prompts', 'Button icons', 'Auto switches between controller and keyboard icons as you change input. Needs a restart.', [['auto', 'Auto'], ['keys', 'Keyboard'], ['xbox', 'Xbox'], ['playstation', 'PlayStation']]),
-    sg('sprintMode', 'Sprint mode', 'How the optional Auto-sprint key sprints: tap A repeatedly, hold A, click LS once, or hold LS.', [['tap', 'Tap'], ['holda', 'Hold'], ['click', 'Click LS'], ['hold', 'Hold LS']]),
-    sw('nativeActions', 'VODKA extra actions', 'Headlights, quick throw, shoulder swap, underwater dive and drive-by aiming keys.'),
-    sw('wheelWeaponSwitch', 'Mouse wheel switches weapons', ''),
-    sw('menuMouse', 'Mouse in menus', 'Use the mouse pointer in the game\'s menus. Needs a restart.'),
+    sliderRow(`${prefix}:aimSensitivity`, 'Mouse sensitivity', 'How fast the camera turns with the mouse (1:1 aiming). 1x is normal. In game, [ and ] change it too.', Number(aimX.toFixed(2)), 0.1, 5, 0.05, `${aimX.toFixed(2)}x`, e.aim !== s.aim),
+    switchRow(`${prefix}:nativeAim`, e.nativeAim, 'Native 1:1 mouse aiming', 'The mouse moves the camera directly, like a PC game. Off: the mouse moves a virtual right stick. Needs a restart.', e.nativeAim !== s.nativeAim),
+    sliderRow(`${prefix}:sensitivity`, 'Stick sensitivity', 'Used when native aiming is off. 1x is normal.', Number(stickX.toFixed(2)), 0.1, 5, 0.05, `${stickX.toFixed(2)}x`, e.stick !== s.stick),
+    switchRow(`${prefix}:invertY`, e.invertY, 'Invert mouse up / down', 'Moving the mouse forward looks down.', e.invertY !== s.invertY),
+    switchRow(`${prefix}:keyboardDriving`, e.keyboardDriving, 'Keyboard driving', usesHotwireControls() ? 'The Driving and Flying keys work at the wheel. Off: the on-foot keys drive (W is the left stick).' : 'W / S are gas and brake, A / D steer.', e.keyboardDriving !== s.keyboardDriving),
+    segRow(`${prefix}:vehicleAutoCenter`, e.autoCenter, 'Driving camera re-centers', 'On: the game\'s own. Auto: after the mouse has been still a moment. Off: stays where you leave it.', [['on', 'On'], ['auto', 'Auto'], ['off', 'Off']], e.autoCenter !== s.autoCenter),
+    segRow(`${prefix}:prompts`, e.prompts, 'Button icons', 'Auto switches between controller and keyboard icons as you change input. Needs a restart.', [['auto', 'Auto'], ['keys', 'Keyboard'], ['xbox', 'Xbox'], ['playstation', 'PlayStation']], e.prompts !== s.prompts),
+    segRow(`${prefix}:sprintMode`, e.sprintMode, 'Sprint mode', 'How the optional Auto-sprint key sprints: tap A repeatedly, hold A, click LS once, or hold LS.', [['tap', 'Tap'], ['holda', 'Hold'], ['click', 'Click LS'], ['hold', 'Hold LS']], e.sprintMode !== s.sprintMode),
+    switchRow(`${prefix}:nativeActions`, e.nativeActions, 'Game\'s own PC actions', 'Headlights, quick throw, shoulder swap, underwater dive and drive-by aiming keys.', e.nativeActions !== s.nativeActions),
+    switchRow(`${prefix}:wheelWeaponSwitch`, e.wheelWeapons, 'Mouse wheel switches weapons', '', e.wheelWeapons !== s.wheelWeapons),
+    switchRow(`${prefix}:menuMouse`, e.menuMouse, 'Mouse in menus', 'Use the mouse pointer in the game\'s menus. Needs a restart.', e.menuMouse !== s.menuMouse),
   ].join('')
+}
+function hwOpts(v: Record<string, string>): Opts {
+  const on = (k: string) => v[k] === '1'
+  return {
+    aim: Number(v.AimSensitivity) || 0.0015, stick: Number(v.Sensitivity) || 0.135, nativeAim: on('NativeAim'), invertY: on('InvertY'),
+    keyboardDriving: on('KeyboardDriving'), autoCenter: v.VehicleAutoCenter || 'auto', prompts: v.Prompts || 'auto', sprintMode: v.SprintMode || 'tap',
+    nativeActions: on('NativeActions'), wheelWeapons: on('WheelWeaponSwitch'), menuMouse: on('MenuMouse'),
+  }
+}
+function vodkaOpts(b: Bindings): Opts {
+  return {
+    aim: b.aimSensitivity, stick: b.sensitivity, nativeAim: b.nativeAim, invertY: b.invertY, keyboardDriving: b.keyboardDriving,
+    autoCenter: b.vehicleAutoCenter, prompts: b.prompts, sprintMode: b.sprintMode, nativeActions: b.nativeActions, wheelWeapons: b.wheelWeaponSwitch, menuMouse: b.menuMouse,
+  }
 }
 
 /* ---------- the keyboard and mouse picture ---------- */
-const RESERVED_F = () => (usesControlsIni() ? [7, 8, 9, 10] : [5, 6, 7, 8, 9, 10])
+const RESERVED_F = [5, 6, 7, 8, 9, 10]
 /** The situation the picture shows: the chosen tab's, On foot for the others. */
 function situation(): string {
-  return ['options', 'all', 'other'].includes(group) ? 'foot' : group
+  return ['options', 'all', 'puzzle'].includes(group) ? (group === 'puzzle' ? 'puzzle' : 'foot') : group
 }
 /** Whether bind `b` works in situation `sit`, and what to call it there. */
 function inSituation(b: Bind, sit: string): string | null {
-  if (!usesControlsIni() && VODKA_SHORT[b[0]]) return VODKA_SHORT[b[0]][sit] ?? null
-  if (b[1] !== sit) return null
-  const t = b[2].replace(/\s+\(.*$/, '').split(' / ')[0]
-  return t.length > 14 ? `${t.slice(0, 13)}…` : t
+  if (!usesHotwireControls()) return VODKA_SHORT[b[0]]?.[sit] ?? null
+  if (b[1] === sit || (b[1] === 'everywhere' && sit !== 'everywhere')) return hwAction(b[0])?.short ?? b[2]
+  return null
 }
-/** The four movement binds share one name in the picture, on the forward key. */
-const MOVE_GROUP: Record<string, string[]> = { vodka: ['MoveUp', 'MoveDown', 'MoveLeft', 'MoveRight'], larp: ['move_up', 'move_down', 'move_left', 'move_right'] }
+function categoryOf(b: Bind, sit: string): Category {
+  if (usesHotwireControls()) return hwCategory(b[0])
+  // At the wheel the movement and trigger keys drive.
+  if (sit === 'driving' && ['RT', 'LT', 'LS'].includes(b[0])) return 'move'
+  return VODKA_CAT[b[0]] ?? 'special'
+}
 function onKey(binds: Bind[], name: string, sit: string): OnKey[] {
   const out: OnKey[] = []
-  const move = MOVE_GROUP[usesControlsIni() ? 'larp' : 'vodka']
+  const hw = usesHotwireControls()
+  const [move, moveName] = hw ? (HW_MOVE[sit] ?? [[], '']) : [['MoveUp', 'MoveDown', 'MoveLeft', 'MoveRight'], sit === 'driving' ? 'Drive' : 'Move']
+  // An Everywhere key steps aside where the situation uses the same key.
+  const takenHere = hw && binds.some(b => b[1] === sit && bindValue(b[0]).some(k => same(k, name)))
   for (const b of binds) {
     let shortName = inSituation(b, sit)
     const keys = bindValue(b[0])
-    if (!shortName || !keys.some(k => k.toUpperCase() === name.toUpperCase())) continue
-    let primary = keys[0].toUpperCase() === name.toUpperCase()
+    if (!shortName || !keys.some(k => same(k, name))) continue
+    if (hw && b[1] === 'everywhere' && sit !== 'everywhere' && takenHere) continue
+    let primary = same(keys[0], name)
     if (move.includes(b[0])) {
       primary = primary && b[0] === move[0]
-      if (b[0] === move[0]) shortName = sit === 'driving' ? 'Drive' : 'Move'
+      if (b[0] === move[0]) shortName = moveName
     }
     out.push({ key: b[0], short: shortName, title: b[2].replace(/\s+\(.*$/, ''), cat: categoryOf(b, sit), primary })
   }
@@ -493,16 +446,16 @@ function onKey(binds: Bind[], name: string, sit: string): OnKey[] {
 }
 function renderKeyboardMap(binds: Bind[]): string {
   const sit = situation()
-  const sitName = GROUPS.find(g => g[0] === sit)?.[1] ?? 'On foot'
-  const larp = usesControlsIni()
+  const sitName = groupsShown().find(g => g[0] === sit)?.[1] ?? 'On foot'
+  const hw = usesHotwireControls()
   const map = renderMap({
     layout: mapLayout,
     keyName,
-    mouseName: part => (larp ? part[2] : part[1]),
+    mouseName: part => part[1],
     on: name => onKey(binds, name, sit),
     blocked: code => {
       const f = code.match(/^F(\d{1,2})$/)
-      return f && RESERVED_F().includes(Number(f[1])) ? `${code} is one of the engine's own hotkeys` : ''
+      return f && RESERVED_F.includes(Number(f[1])) ? `${code} is one of the engine's own hotkeys` : ''
     },
     selected: mapPick,
     all: mapAll,
@@ -510,14 +463,18 @@ function renderKeyboardMap(binds: Bind[]): string {
   let pick = ''
   if (mapPick) {
     const acts = onKey(binds, mapPick, sit)
+    // Assign to this situation's own actions (Everywhere ones from the Everywhere tab).
     const choices = binds
-      .filter(b => inSituation(b, sit) && !bindValue(b[0]).some(k => k.toUpperCase() === mapPick.toUpperCase()))
+      .filter(b => (hw ? b[1] === sit : inSituation(b, sit)) && !bindValue(b[0]).some(k => same(k, mapPick)))
       .map(b => [b[0], b[2].replace(/\s+\(.*$/, '')] as [string, string])
     pick = renderPick(keyLabel(mapPick), sitName, acts, choices)
   }
+  const note = hw
+    ? sit === 'everywhere' ? 'These work in every situation, unless that situation uses the key for something else.' : 'Everywhere keys show here too; where this situation uses the same key, its own action wins.'
+    : 'Each key presses one controller button, so it does that button\'s job in every situation.'
   return `<div class="card kbm-card">
     <div class="hstack" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
-      <div><b>${esc(sitName)}</b> <span class="small">Click a key, mouse button or name to change it.${larp ? '' : ' Each key presses one controller button, so it does that button\'s job in every situation.'}</span></div>
+      <div><b>${esc(sitName)}</b> <span class="small">Click a key, mouse button or name to change it. ${esc(note)}</span></div>
       <div class="hstack">
         <div class="seg">${([['full', 'Full size'], ['tkl', 'Tenkeyless']] as [Layout, string][]).map(([v, l]) => `<button data-seg="ctl-maplayout" data-value="${v}" aria-pressed="${mapLayout === v}">${l}</button>`).join('')}</div>
         <label class="hstack small" style="gap:6px" data-tip="Name every key, not only each action's main key"><span>All names</span><span class="switch"><input type="checkbox" data-toggle="ctl-mapall"${mapAll ? ' checked' : ''}><span></span></span></label>
@@ -533,40 +490,44 @@ export function renderControls(): string {
   if (!S.ready) return `<div class="card empty"><strong>Set up the engine first</strong>Point Hotwire at the game and the engine on the Play page.</div>`
   if (loading) return `<div class="card empty">Loading your keys...</div>`
   if (loadError) return `<div class="card empty"><strong>Couldn't read your keys</strong>${esc(loadError)}<div style="margin-top:12px"><button class="btn sm" data-action="ctl-reload">${icons.refresh} Try again</button></div></div>`
-  const larp = usesControlsIni()
-  if (larp ? !larpSaved : !vodkaEdit) return `<div class="card empty">Loading your keys...</div>`
-  const binds = larp ? [...LARP_BINDS.filter(b => b[0] in larpEdit || b[0] in (larpSaved ?? {}))] : VODKA_BINDS
-  if (larp) for (const k of Object.keys(larpEdit)) if (!LARP_BINDS.some(b => b[0] === k) && !LARP_OPTS.some(o => o[0] === k) && k !== 'profile' && k !== 'stick_drag_range') binds.push([k, 'other', k.replace(/_/g, ' '), ''])
-  const groups = GROUPS.filter(([id]) => id === 'options' || binds.some(b => b[1] === id))
+  const hw = usesHotwireControls()
+  if (hw ? !hwSaved : !vodkaEdit) return `<div class="card empty">Loading your keys...</div>`
+  const binds = allBinds()
+  const groups = groupsShown().filter(([id]) => id === 'options' || binds.some(b => b[1] === id))
   if (!groups.some(([id]) => id === group) && group !== 'all') group = 'foot'
   const clash = clashes(binds)
   const dirty = controlsDirty()
-  const profile = larp ? (larpChanges().profile ?? larpSaved?.profile ?? 'classic') : ''
   const body = (id: string) => {
-    const [, name, sub] = GROUPS.find(g => g[0] === id)!
-    const inner = id === 'options' ? (larp ? renderLarpOptions() : renderVodkaOptions()) : binds.filter(b => b[1] === id).map(b => bindRow(b, clash.get(b[0]))).join('')
+    const [, name, sub] = groups.find(g => g[0] === id)!
+    const inner = id === 'options'
+      ? hw ? renderOptions(hwOpts(hwSettings), hwOpts(hwSaved!.settings), 'ctl-hopt') : renderOptions(vodkaOpts(vodkaEdit!), vodkaOpts(vodkaSaved!), 'ctl-vopt')
+      : binds.filter(b => b[1] === id).map(b => bindRow(b, clash.get(b[0]))).join('')
     return `<div class="section-h">${esc(name)}</div>${sub ? `<div class="small" style="margin:-4px 0 10px">${esc(sub)}</div>` : ''}${inner}`
   }
+  const ignored = hw && hwSaved!.ignored.length
+    ? `<div class="small" style="margin-top:6px;color:var(--warn)">${hwSaved!.ignored.length} line${hwSaved!.ignored.length === 1 ? '' : 's'} in the file Hotwire doesn't know (kept, not used): ${esc(hwSaved!.ignored.slice(0, 3).join(' · '))}${hwSaved!.ignored.length > 3 ? '…' : ''}</div>`
+    : ''
   return `
     <div class="card" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
       <div style="flex:1;min-width:260px">
         <b>${esc(ENGINE_INFO[engine()].name)} keys</b>
-        ${larp ? `<span class="chip ${profile === 'custom' ? 'hot' : ''}" style="margin-left:8px">${profile === 'custom' ? 'Your own keys' : profile === 'modern' ? 'Modern PC' : 'Classic PC'}</span>` : ''}
-        <div class="small">Press Change, then the key or mouse button you want. ${larp ? 'Saved to controls.ini; the game picks it up at the next start (F10 in game edits the same file live).' : 'Saved to bindings.ini; the engine reloads it even while you play.'}</div>
+        ${hw ? '<span class="chip" style="margin-left:8px">Separate keys for each situation</span>' : ''}
+        <div class="small">Press Change, then the key or mouse button you want. ${hw ? 'Walking and driving have their own binds, so W can walk and Up can be the gas. Saved to hotwire-controls.ini; the engine picks it up even while you play.' : 'Saved to bindings.ini; the engine reloads it even while you play.'}</div>
+        ${ignored}
       </div>
       <div class="hstack">
-        ${larp
-          ? `<button class="btn sm" data-action="ctl-preset" data-preset="classic" data-tip="Every key back to LarpCity's Classic PC layout, mouse settings back to normal">Classic PC keys</button>`
+        ${hw
+          ? `<button class="btn sm" data-action="ctl-preset" data-preset="hotwire" data-tip="Every key back to Hotwire's defaults (LarpCity's Classic PC feel). Mouse settings stay.">Hotwire defaults</button>
+             <button class="btn sm ghost" data-action="ctl-open" data-tip="Open hotwire-controls.ini in Notepad">${icons.folder} File</button>`
           : `<button class="btn sm" data-action="ctl-preset" data-preset="larpstyle" data-tip="LarpCity's Classic PC keys for VODKA: Shift sprints, Space jumps, Ctrl crouches">LarpCity-style keys</button>
              <button class="btn sm" data-action="ctl-preset" data-preset="vodka" data-tip="VODKA's own default keys">VODKA defaults</button>`}
-        ${larp ? `<button class="btn sm ghost" data-action="ctl-open" data-tip="Open controls.ini in Notepad">${icons.folder} File</button>` : ''}
       </div>
     </div>
     <div class="pills">${groups.map(([id, name]) => `<button class="pill" data-action="ctl-group" data-group="${id}" aria-pressed="${id === group}">${esc(name)}</button>`).join('')}<button class="pill" data-action="ctl-group" data-group="all" aria-pressed="${group === 'all'}">All keys</button>${mapShown ? '' : '<button class="pill" data-action="ctl-maptoggle" data-tip="Show the keyboard and mouse picture">Show keyboard</button>'}</div>
     ${mapShown && group !== 'options' ? renderKeyboardMap(binds) : ''}
     ${group === 'all' ? groups.filter(([id]) => id !== 'options').map(([id]) => body(id)).join('') : body(group)}
     <div class="footer"><div class="footer-inner">
-      <div class="footer-state${dirty ? ' dirty' : ''}"><span class="dot ${dirty ? 'bad' : 'ok'}"></span>${dirty ? `${dirty} change${dirty === 1 ? '' : 's'} not saved yet` : larp && !larpExists ? 'Using the Classic PC keys (no controls.ini yet)' : 'Everything is saved'}</div>
+      <div class="footer-state${dirty ? ' dirty' : ''}"><span class="dot ${dirty ? 'bad' : 'ok'}"></span>${dirty ? `${dirty} change${dirty === 1 ? '' : 's'} not saved yet` : hw && !hwSaved!.exists ? 'Using Hotwire\'s default keys (no hotwire-controls.ini yet)' : 'Everything is saved'}</div>
       <span class="spacer"></span>
       <button class="btn" data-action="ctl-undo"${dirty ? '' : ' disabled'}>Undo changes</button>
       <button class="btn primary" data-action="ctl-save" style="min-width:110px"${dirty ? '' : ' disabled'}>Save</button>
@@ -576,7 +537,7 @@ export function renderControls(): string {
 /* ---------- editing ---------- */
 function setBind(key: string, keys: string[]): void {
   if (singleKey(key)) keys = keys.slice(-1)
-  if (usesControlsIni()) larpEdit[key] = keys.length ? keys.join(', ') : 'none'
+  if (usesHotwireControls()) hwKeys[key] = keys
   else if (vodkaEdit) vodkaEdit.keys[key] = keys
 }
 
@@ -591,7 +552,7 @@ function startCapture(key: string, add: boolean): void {
 function finish(name: string): void {
   if (!capture) return
   const { key, add } = capture
-  const keys = add ? [...bindValue(key).filter(k => k.toUpperCase() !== name.toUpperCase()), name] : [name]
+  const keys = add ? [...bindValue(key).filter(k => !same(k, name)), name] : [name]
   setBind(key, keys)
   capture = null
   notice(`Set to ${keys.map(keyLabel).join(' or ')}. Press Save to keep it.`)
@@ -606,8 +567,7 @@ export function captureKey(e: KeyboardEvent): boolean {
   if (e.code === 'Escape') { capture = null; notice('Not changed.'); redraw(); return true }
   if (e.code === 'Delete') { setBind(capture.key, []); capture = null; notice('Key removed. Press Save to keep it.'); redraw(); return true }
   const fkey = e.code.match(/^F(\d{1,2})$/)
-  const reserved = usesControlsIni() ? [7, 8, 9, 10] : [5, 6, 7, 8, 9, 10]
-  if (fkey && reserved.includes(Number(fkey[1]))) {
+  if (fkey && RESERVED_F.includes(Number(fkey[1]))) {
     notice(`${e.code} is one of the engine's own hotkeys. Pick another key.`, true)
     return true
   }
@@ -638,8 +598,8 @@ export function cancelCapture(): void {
   capture = null
 }
 
-on.action['ctl-group'] = t => { group = t.dataset.group ?? 'foot'; capture = null; redraw() }
-on.action['ctl-mapkey'] = t => { const n = t.dataset.name ?? ''; mapPick = mapPick.toUpperCase() === n.toUpperCase() ? '' : n; redraw() }
+on.action['ctl-group'] = t => { group = t.dataset.group ?? 'foot'; capture = null; mapPick = ''; redraw() }
+on.action['ctl-mapkey'] = t => { const n = t.dataset.name ?? ''; mapPick = same(mapPick, n) ? '' : n; redraw() }
 on.action['ctl-maptoggle'] = () => {
   mapShown = !mapShown
   try { localStorage.setItem('hotwire.keyboardMap', mapShown ? 'shown' : 'hidden') } catch { /* only a convenience */ }
@@ -657,7 +617,7 @@ on.seg['ctl-maplayout'] = (_t, value) => {
 }
 on.action['ctl-mapunbind'] = t => {
   const key = t.dataset.key ?? ''
-  setBind(key, bindValue(key).filter(k => k.toUpperCase() !== mapPick.toUpperCase()))
+  setBind(key, bindValue(key).filter(k => !same(k, mapPick)))
   notice(`${keyLabel(mapPick)} taken off. Press Save to keep it.`)
   redraw()
 }
@@ -672,29 +632,31 @@ on.action['ctl-add'] = t => startCapture(t.dataset.key ?? '', true)
 on.action['ctl-clear'] = t => { setBind(t.dataset.key ?? '', []); redraw() }
 on.action['ctl-default'] = t => {
   const key = t.dataset.key ?? ''
-  const def = usesControlsIni() ? list(LARP_CLASSIC[key]) : VODKA_LARP_STYLE[key] ?? []
-  setBind(key, def)
+  setBind(key, [...(bindDefault(key) ?? [])])
   redraw()
 }
 on.action['ctl-reload'] = async () => { await loadControls(true); redraw() }
 on.action['ctl-open'] = async () => { try { await invoke('open_controls') } catch (error) { notice(error, true) } }
 on.action['ctl-undo'] = () => {
-  if (usesControlsIni()) { larpEdit = { ...(larpSaved ?? {}) }; larpProfileNew = null } else if (vodkaSaved) vodkaEdit = structuredClone(vodkaSaved)
+  if (usesHotwireControls()) { if (hwSaved) takeHotwire(hwSaved) } else if (vodkaSaved) vodkaEdit = structuredClone(vodkaSaved)
   capture = null
   notice('Changes undone.')
   redraw()
 }
 on.action['ctl-preset'] = async t => {
   const which = t.dataset.preset
-  if (which === 'classic') {
-    if (!(await confirmDialog('Classic PC keys', 'Put every key back to LarpCity\'s Classic PC layout and the mouse settings back to normal? Nothing is kept until you press Save.', 'Reset keys'))) return
-    for (const [k, v] of Object.entries(LARP_CLASSIC)) if (k in larpEdit || LARP_BINDS.some(b => b[0] === k)) larpEdit[k] = v
-    larpEdit.sensitivity = '1'
-    larpEdit.ads_sensitivity = larpSaved?.ads_sensitivity !== undefined ? '1' : larpEdit.ads_sensitivity ?? '1'
-    larpEdit.invert_y = '0'
-    larpEdit.wheel_invert = '0'
-    larpProfileNew = 'classic'
-  } else if (which === 'larpstyle' && vodkaEdit) {
+  if (which === 'hotwire') {
+    if (!(await confirmDialog('Hotwire defaults', 'Put every key in every situation back to Hotwire\'s defaults? Your mouse settings stay. This saves straight away.', 'Reset keys'))) return
+    try {
+      takeHotwire(await invoke<HwPayload>('reset_controls', { config: S.config }))
+      notice('Hotwire\'s default keys saved.')
+    } catch (error) {
+      notice(error, true)
+    }
+    redraw()
+    return
+  }
+  if (which === 'larpstyle' && vodkaEdit) {
     for (const [k, v] of Object.entries(VODKA_LARP_STYLE)) vodkaEdit.keys[k] = [...v]
     vodkaEdit.prompts = vodkaEdit.prompts || 'auto'
   } else if (which === 'vodka') {
@@ -713,15 +675,27 @@ on.action['ctl-preset'] = async t => {
   notice('Filled in. Press Save to keep it.')
   redraw()
 }
-on.toggle['ctl-lopt'] = (t, _v, key) => { larpEdit[key] = (t as HTMLInputElement).checked ? '1' : '0'; redraw() }
-on.seg['ctl-lopt'] = (_t, value, key) => { larpEdit[key] = value; redraw() }
-on.input['ctl-lopt'] = (t, value, key) => {
-  larpEdit[key] = String(Number(Number(value).toFixed(2)))
-  const out = t.parentElement?.querySelector('output')
-  if (out) out.textContent = key === 'walk_scale' ? `${Math.round(Number(value) * 100)}%` : `${Number(value).toFixed(2)}x`
+/** Hotwire's settings, by the option rows' names. */
+const HW_SETTING: Record<string, string> = {
+  aimSensitivity: 'AimSensitivity', sensitivity: 'Sensitivity', nativeAim: 'NativeAim', invertY: 'InvertY', keyboardDriving: 'KeyboardDriving',
+  vehicleAutoCenter: 'VehicleAutoCenter', prompts: 'Prompts', sprintMode: 'SprintMode', nativeActions: 'NativeActions', wheelWeaponSwitch: 'WheelWeaponSwitch', menuMouse: 'MenuMouse',
 }
-on.toggle['ctl-vopt'] = (t, _v, key) => { if (vodkaEdit) (vodkaEdit as unknown as Record<string, unknown>)[key] = (t as HTMLInputElement).checked; redraw() }
-on.seg['ctl-vopt'] = (_t, value, key) => { if (vodkaEdit) (vodkaEdit as unknown as Record<string, unknown>)[key] = value; redraw() }
+on.toggle['ctl-hopt'] = (t, _v, key) => { hwSettings[HW_SETTING[key]] = (t as HTMLInputElement).checked ? '1' : '0'; redraw() }
+on.seg['ctl-hopt'] = (_t, value, key) => { hwSettings[HW_SETTING[key]] = value; redraw() }
+on.input['ctl-hopt'] = (t, value, key) => {
+  const x = Number(value)
+  if (key === 'aimSensitivity') hwSettings.AimSensitivity = String(Number((x * 0.0015).toFixed(6)))
+  if (key === 'sensitivity') hwSettings.Sensitivity = String(Number((x * 0.135).toFixed(4)))
+  const out = t.parentElement?.querySelector('output')
+  if (out) out.textContent = `${x.toFixed(2)}x`
+}
+/** VODKA's settings, by the option rows' names. */
+const VODKA_SETTING: Record<string, keyof Bindings> = {
+  aimSensitivity: 'aimSensitivity', sensitivity: 'sensitivity', nativeAim: 'nativeAim', invertY: 'invertY', keyboardDriving: 'keyboardDriving',
+  vehicleAutoCenter: 'vehicleAutoCenter', prompts: 'prompts', sprintMode: 'sprintMode', nativeActions: 'nativeActions', wheelWeaponSwitch: 'wheelWeaponSwitch', menuMouse: 'menuMouse',
+}
+on.toggle['ctl-vopt'] = (t, _v, key) => { if (vodkaEdit) (vodkaEdit as unknown as Record<string, unknown>)[VODKA_SETTING[key]] = (t as HTMLInputElement).checked; redraw() }
+on.seg['ctl-vopt'] = (_t, value, key) => { if (vodkaEdit) (vodkaEdit as unknown as Record<string, unknown>)[VODKA_SETTING[key]] = value; redraw() }
 on.input['ctl-vopt'] = (t, value, key) => {
   if (!vodkaEdit) return
   const x = Number(value)
@@ -732,15 +706,11 @@ on.input['ctl-vopt'] = (t, value, key) => {
 }
 on.action['ctl-save'] = async () => {
   try {
-    if (usesControlsIni()) {
-      if (S.process?.active) { notice('Close the game first: its F10 menu writes controls.ini while it runs.', true); return }
-      const changes = larpChanges()
-      const payload = await invoke<{ values: Record<string, string>; exists: boolean }>('save_controls', { config: S.config, changes })
-      larpSaved = payload.values
-      larpEdit = { ...payload.values }
-      larpExists = payload.exists
-      larpProfileNew = null
-      notice(`Controls saved: ${Object.keys(changes).length} changed. They work at the next start.`)
+    if (usesHotwireControls()) {
+      const { keys, settings } = hwChanges()
+      const n = Object.keys(keys).length + Object.keys(settings).length
+      takeHotwire(await invoke<HwPayload>('save_controls', { config: S.config, keys, settings }))
+      notice(`Keys saved: ${n} changed. The engine picks them up even mid-game.`)
     } else if (vodkaEdit) {
       const payload = await invoke<BindingsPayload>('save_bindings', { bindingsPath: S.config.paths.bindings, gameDir: S.config.paths.gameDir, bindings: vodkaEdit })
       vodkaSaved = payload.bindings

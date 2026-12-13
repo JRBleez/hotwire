@@ -68,9 +68,10 @@ export function engine(): EngineId {
   return S.config?.engine === 'vodka' ? 'vodka' : 'hotwire'
 }
 
-/** The active engine reads controls.ini (LarpCity's format) instead of VODKA's bindings.ini. */
-export function usesControlsIni(): boolean {
-  return engine() === 'hotwire' && !!S.boot?.hotwireControlsIni
+/** The active engine reads Hotwire's hotwire-controls.ini (separate keys per situation)
+ *  instead of VODKA's bindings.ini. */
+export function usesHotwireControls(): boolean {
+  return engine() === 'hotwire'
 }
 
 export function esc(text: unknown): string {

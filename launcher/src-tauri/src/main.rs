@@ -50,8 +50,6 @@ struct Bootstrap {
     default_launch: LaunchOptions,
     definitions: Vec<settings::Definition>,
     notice: Option<String>,
-    /// Hotwire's engine reads controls.ini (LarpCity's format) instead of bindings.ini.
-    hotwire_controls_ini: bool,
 }
 
 #[tauri::command]
@@ -67,65 +65,57 @@ fn bootstrap(state: State<'_, Launcher>) -> Bootstrap {
         default_launch: LaunchOptions::default(),
         definitions: settings::definitions(),
         notice,
-        hotwire_controls_ini: config::HOTWIRE_USES_CONTROLS_INI,
     }
 }
 
-/// Hotwire: opens the engine's controls.ini (in Notepad or whatever opens .ini files).
+/// Hotwire: opens hotwire-controls.ini (in Notepad or whatever opens .ini files),
+/// writing the defaults first if there is none yet.
 #[tauri::command]
 fn open_controls(state: State<'_, Launcher>) -> Reply<()> {
     reply((|| {
         let config = Config::load(&state.base)?;
         let file = controls_path(&config)?;
-        ensure!(file.is_file(), "No controls.ini yet: start the game once, or open F10 -> Controls in game");
-        ensure!(
-            file.extension().is_some_and(|e| e.eq_ignore_ascii_case("ini")),
-            "The controls path is not an .ini file"
-        );
+        controls::ensure_file(&file)?;
         let explorer = std::env::var_os("WINDIR")
             .map(PathBuf::from)
             .context("The Windows folder could not be located")?
             .join("explorer.exe");
-        process::command(explorer).arg(&file).spawn().context("Opening controls.ini")?;
+        process::command(explorer).arg(&file).spawn().context("Opening the key file")?;
         Ok(())
     })())
 }
 
-/// Hotwire: where the engine's controls.ini (LarpCity's format) is for the active config: the
-/// Bindings path when set, else beside the engine program.
+/// Hotwire: where the engine's hotwire-controls.ini is for this config.
 fn controls_path(config: &Config) -> Result<PathBuf> {
-    ensure!(config.uses_controls_ini(), "This engine reads its keys from bindings.ini");
-    if !config.paths.bindings.as_os_str().is_empty() {
-        return Ok(config.paths.bindings.clone());
-    }
-    config
-        .paths
-        .larp_exe
-        .parent()
-        .map(|root| root.join("controls.ini"))
-        .context("Set up the engine first")
+    ensure!(config.uses_hotwire_controls(), "This engine reads its keys from bindings.ini");
+    config.hotwire_controls_path().context("Set the game folder first")
 }
 
-/// Hotwire: the engine's keys (controls.ini), or the Classic PC layout when there is no file yet.
+/// Hotwire: the engine's keys per situation, or the defaults when there is no file yet.
 #[tauri::command]
 fn load_controls(state: State<'_, Launcher>, config: Config) -> Reply<controls::ControlsPayload> {
     let _lock = state.settings_io.lock().unwrap();
     reply(controls_path(&config).and_then(|path| controls::load(&path)))
 }
 
-/// Hotwire: writes changed keys into controls.ini (refused while the game runs:
-/// its F10 menu writes the same file).
+/// Hotwire: writes changed keys (`section.id` -> keys) and settings into hotwire-controls.ini.
+/// Fine while the game runs: the engine reloads the file.
 #[tauri::command]
 fn save_controls(
     state: State<'_, Launcher>,
     config: Config,
-    changes: std::collections::BTreeMap<String, String>,
+    keys: std::collections::BTreeMap<String, Vec<String>>,
+    settings: std::collections::BTreeMap<String, String>,
 ) -> Reply<controls::ControlsPayload> {
     let _lock = state.settings_io.lock().unwrap();
-    reply((|| {
-        ensure!(!state.runner.busy(), "Close the game first: its F10 menu writes controls.ini while it runs");
-        controls::save(&controls_path(&config)?, &changes)
-    })())
+    reply(controls_path(&config).and_then(|path| controls::save(&path, &keys, &settings)))
+}
+
+/// Hotwire: every key back to Hotwire's defaults (mouse settings kept).
+#[tauri::command]
+fn reset_controls(state: State<'_, Launcher>, config: Config) -> Reply<controls::ControlsPayload> {
+    let _lock = state.settings_io.lock().unwrap();
+    reply(controls_path(&config).and_then(|path| controls::reset_keys(&path)))
 }
 
 /// Hotwire: opens one of the active engine's folders in Explorer.
@@ -271,7 +261,7 @@ fn save_bindings(
 ) -> Reply<bindings::BindingsPayload> {
     let _lock = state.settings_io.lock().unwrap();
     let target = bindings::resolve_path(&bindings_path, &game_dir, &state.base);
-    let controls_ini = Config::load(&state.base).is_ok_and(|c| c.uses_controls_ini());
+    let controls_ini = Config::load(&state.base).is_ok_and(|c| c.uses_hotwire_controls());
     reply(config::ensure_vodka_bindings_target(controls_ini, &target).and_then(|()| bindings::save(&target, bindings)))
 }
 
@@ -283,7 +273,7 @@ fn reset_bindings(
 ) -> Reply<bindings::BindingsPayload> {
     let _lock = state.settings_io.lock().unwrap();
     let target = bindings::resolve_path(&bindings_path, &game_dir, &state.base);
-    let controls_ini = Config::load(&state.base).is_ok_and(|c| c.uses_controls_ini());
+    let controls_ini = Config::load(&state.base).is_ok_and(|c| c.uses_hotwire_controls());
     reply(
         config::ensure_vodka_bindings_target(controls_ini, &target)
             .and_then(|()| bindings::save(&target, bindings::Bindings::default())),
@@ -605,6 +595,7 @@ fn main() {
             open_controls,
             load_controls,
             save_controls,
+            reset_controls,
             open_folder,
             hardware_info,
             check_path,

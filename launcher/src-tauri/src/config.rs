@@ -173,9 +173,6 @@ pub struct Config {
 /// The engines Hotwire can start the game with.
 pub const ENGINES: &[&str] = &["hotwire", "vodka"];
 
-/// Flips to true when Hotwire's engine reads LarpCity-style `controls.ini` (the keyboard and
-/// mouse port). Until then it reads VODKA's `bindings.ini`, like VODKA.
-pub const HOTWIRE_USES_CONTROLS_INI: bool = false;
 
 fn default_engine() -> String {
     "hotwire".into()
@@ -230,9 +227,24 @@ impl Default for Config {
 }
 
 impl Config {
-    /// The engine reads keys from `controls.ini` (LarpCity's format) rather than VODKA's `bindings.ini`.
-    pub fn uses_controls_ini(&self) -> bool {
-        self.engine == "hotwire" && HOTWIRE_USES_CONTROLS_INI
+    /// Hotwire's engine reads its own `hotwire-controls.ini` (separate keys per situation);
+    /// VODKA reads `bindings.ini`.
+    pub fn uses_hotwire_controls(&self) -> bool {
+        self.engine == "hotwire"
+    }
+
+    /// Where Hotwire's engine keeps `hotwire-controls.ini`: the Key file path when it names
+    /// one, else beside the game, else in the data folder.
+    pub fn hotwire_controls_path(&self) -> Option<PathBuf> {
+        let name = crate::controls::FILE_NAME;
+        let bindings = &self.paths.bindings;
+        if bindings.file_name().is_some_and(|n| n.eq_ignore_ascii_case(name)) {
+            return Some(bindings.clone());
+        }
+        [&self.paths.game_dir, &self.paths.data_dir]
+            .into_iter()
+            .find(|dir| !dir.as_os_str().is_empty())
+            .map(|dir| dir.join(name))
     }
 
     pub fn initial(base: &Path) -> Self {
@@ -462,16 +474,19 @@ pub fn engine_defaults(engine: &str, exe: &Path, base: &Path) -> Paths {
     paths
 }
 
-/// Refuses to write a VODKA-format `bindings.ini` where `controls.ini` belongs (a VODKA launcher
-/// pointed at LarpCity's file once overwrote it, Dec 2026).
-pub fn ensure_vodka_bindings_target(uses_controls_ini: bool, target: &Path) -> Result<()> {
+/// Refuses to write a VODKA-format `bindings.ini` over another engine's key file (a VODKA
+/// launcher pointed at LarpCity's controls.ini once overwrote it, Dec 2026).
+pub fn ensure_vodka_bindings_target(uses_hotwire_controls: bool, target: &Path) -> Result<()> {
     ensure!(
-        !uses_controls_ini,
-        "This engine's keys are in controls.ini, which this editor does not write. Change them in game (F10 -> Controls)."
+        !uses_hotwire_controls,
+        "Hotwire's engine keeps its keys in {}, not bindings.ini.",
+        crate::controls::FILE_NAME
     );
     ensure!(
-        !target.file_name().is_some_and(|n| n.eq_ignore_ascii_case("controls.ini")),
-        "That is a controls.ini (LarpCity's format). VODKA's keys go in a bindings.ini of their own: choose or clear the Bindings path in Game & Paths."
+        !target.file_name().is_some_and(|n| {
+            n.eq_ignore_ascii_case("controls.ini") || n.eq_ignore_ascii_case(crate::controls::FILE_NAME)
+        }),
+        "That is another engine's key file. VODKA's keys go in a bindings.ini of their own: choose or clear the Key file path in Game & Paths."
     );
     Ok(())
 }
@@ -628,10 +643,28 @@ mod tests {
     #[test]
     fn vodka_bindings_never_overwrite_controls_ini() {
         let controls = Path::new("C:/Larp/controls.ini");
+        let hotwire = Path::new("C:/Game/hotwire-controls.ini");
         let bindings = Path::new("C:/Game/bindings.ini");
         assert!(ensure_vodka_bindings_target(true, bindings).is_err());
         assert!(ensure_vodka_bindings_target(false, controls).is_err());
+        assert!(ensure_vodka_bindings_target(false, hotwire).is_err());
         assert!(ensure_vodka_bindings_target(false, bindings).is_ok());
+    }
+
+    #[test]
+    fn hotwire_keys_live_beside_the_game_unless_the_key_file_names_one() {
+        let mut config: Config = serde_json::from_str("{}").unwrap();
+        assert!(config.uses_hotwire_controls());
+        config.paths.game_dir = PathBuf::from("C:/Games/VI");
+        config.paths.data_dir = PathBuf::from("C:/Hotwire/data");
+        config.paths.bindings = PathBuf::from("C:/Games/VI/bindings.ini");
+        assert_eq!(config.hotwire_controls_path(), Some(PathBuf::from("C:/Games/VI/hotwire-controls.ini")));
+        config.paths.bindings = PathBuf::from("D:/Keys/hotwire-controls.ini");
+        assert_eq!(config.hotwire_controls_path(), Some(PathBuf::from("D:/Keys/hotwire-controls.ini")));
+        config.paths = Paths { data_dir: PathBuf::from("C:/Hotwire/data"), ..Default::default() };
+        assert_eq!(config.hotwire_controls_path(), Some(PathBuf::from("C:/Hotwire/data/hotwire-controls.ini")));
+        config.engine = "vodka".into();
+        assert!(!config.uses_hotwire_controls());
     }
 
     #[test]
@@ -639,7 +672,7 @@ mod tests {
         let old: Config = serde_json::from_str("{}").unwrap();
         assert_eq!(old.engine, "hotwire");
         assert!(old.police_lights);
-        assert!(!old.uses_controls_ini());
+        assert!(old.uses_hotwire_controls());
         let dir = tempfile::tempdir().unwrap();
         fs::write(
             dir.path().join("launcher-config.json"),

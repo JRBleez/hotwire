@@ -109,8 +109,6 @@ export interface Bootstrap {
   defaultLaunch: LaunchOptions
   definitions: Definition[]
   notice: string | null
-  /** Hotwire's engine reads controls.ini (LarpCity's format) instead of bindings.ini. */
-  hotwireControlsIni: boolean
 }
 
 export interface UpdateInfo {
