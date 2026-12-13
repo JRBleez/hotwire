@@ -159,6 +159,12 @@ pub struct Config {
     /// both set up. `paths` always holds the active engine's.
     #[serde(default, rename = "enginePaths")]
     pub engine_paths: std::collections::BTreeMap<String, Paths>,
+    /// Hotwire: look for engine updates when Hotwire starts.
+    #[serde(default = "default_true", rename = "autoCheckUpdates")]
+    pub auto_check_updates: bool,
+    /// Hotwire: offer pre-release / test builds of the engines too.
+    #[serde(default, rename = "includeTestBuilds")]
+    pub include_test_builds: bool,
 }
 
 /// The engines Hotwire can start the game with.
@@ -183,6 +189,8 @@ impl Default for Config {
             police_lights: true,
             engine: default_engine(),
             engine_paths: Default::default(),
+            auto_check_updates: true,
+            include_test_builds: false,
         }
     }
 }

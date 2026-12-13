@@ -3,12 +3,16 @@
 mod bindings;
 mod config;
 mod controls;
+mod engines;
 mod hardware;
 mod mods;
 mod pcsetup;
 mod process;
 mod runtimes;
 mod settings;
+/// VODKA's own self-updater. Hotwire keeps only its version and clean-up helpers: installing a
+/// VODKA release through it would replace hotwire.exe with VODKA's launcher.
+#[allow(dead_code)]
 mod updater;
 
 use std::{
@@ -377,40 +381,67 @@ async fn import_runtime(
     .map_err(|error| error.to_string())?
 }
 
+/* ------------------------------------------------------- Hotwire: engine updates */
+
+/// One install or update at a time, and never while the game runs.
+fn engine_operation<T>(state: &Launcher, action: impl FnOnce() -> Result<T>) -> Result<T> {
+    let _operation = state
+        .operations
+        .try_lock()
+        .map_err(|_| anyhow::anyhow!("Another install or update is already running"))?;
+    ensure!(!state.runner.busy(), "Close the game first, then update");
+    action()
+}
+
 #[tauri::command]
-async fn check_update() -> Reply<updater::UpdateInfo> {
-    async_runtime::spawn_blocking(|| reply(updater::check()))
+fn engine_installed(engine: String, exe: PathBuf, gpu: String) -> Reply<engines::Installed> {
+    reply(engines::Engine::parse(&engine).map(|e| engines::installed(e, &exe, &gpu)))
+}
+
+#[tauri::command]
+async fn engine_latest(engine: String, gpu: String, include_test: bool) -> Reply<engines::Release> {
+    async_runtime::spawn_blocking(move || reply(engines::Engine::parse(&engine).and_then(|e| engines::latest(e, &gpu, include_test))))
         .await
         .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
-async fn install_update(
+async fn engine_update(
     app: AppHandle,
     state: State<'_, Launcher>,
-    larp_exe: PathBuf,
-) -> Reply<updater::UpdateInfo> {
+    engine: String,
+    exe: PathBuf,
+    gpu: String,
+    include_test: bool,
+) -> Reply<engines::Installed> {
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || {
-        reply((|| {
-            let _operation = state
-                .operations
-                .try_lock()
-                .map_err(|_| anyhow::anyhow!("Another installation or update is already in progress"))?;
-            ensure!(
-                !state.runner.busy(),
-                "Stop the game before installing an update"
-            );
-            let engine = Config::load(&state.base).map(|c| c.engine).unwrap_or_default();
-            ensure!(
-                engine == "vodka",
-                "This updater installs VODKA. LarpCity updates come from github.com/larpcity/larp/releases."
-            );
-            updater::install_and_restart(&app, &state.base, &larp_exe)
-        })())
+        reply(engine_operation(&state, || engines::update(&app, engines::Engine::parse(&engine)?, &exe, &gpu, include_test)))
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn engine_download(
+    app: AppHandle,
+    state: State<'_, Launcher>,
+    engine: String,
+    parent: PathBuf,
+    gpu: String,
+    include_test: bool,
+) -> Reply<PathBuf> {
+    let state = state.inner().clone();
+    async_runtime::spawn_blocking(move || {
+        reply(engine_operation(&state, || engines::download_fresh(&app, engines::Engine::parse(&engine)?, &parent, &gpu, include_test)))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn engine_rollback(state: State<'_, Launcher>, engine: String, exe: PathBuf, gpu: String) -> Reply<engines::Installed> {
+    reply(engine_operation(&state, || engines::roll_back(engines::Engine::parse(&engine)?, &exe, &gpu)))
 }
 
 /// Community links the launcher may open. Only these fixed URLs are accepted.
@@ -467,6 +498,28 @@ fn find_saves(data_dir: PathBuf, extra: Option<PathBuf>) -> Vec<pcsetup::SaveSou
 fn import_saves(state: State<'_, Launcher>, source: PathBuf, data_dir: PathBuf) -> Reply<String> {
     let _settings = state.settings_io.lock().unwrap();
     reply(pcsetup::import_saves(&source, &data_dir))
+}
+
+/// Hotwire: opens an engine's release page. Only the engines' own release pages are allowed.
+#[tauri::command]
+fn open_release_page(url: String) -> Reply<()> {
+    reply((|| {
+        const ALLOWED: &[&str] = &[
+            "https://github.com/larpcity/larp/releases/",
+            "https://github.com/skuza-oss/vodka/releases/",
+            "https://git.gtahub.st/skuza/vodka/releases/",
+        ];
+        ensure!(
+            ALLOWED.iter().any(|p| url.starts_with(p)) && !url.contains(['"', ' ', '\n', '\r']),
+            "Not a release page Hotwire opens"
+        );
+        let explorer = std::env::var_os("WINDIR")
+            .map(PathBuf::from)
+            .context("The Windows folder could not be located")?
+            .join("explorer.exe");
+        process::command(explorer).arg(&url).spawn().context("Opening the page in your browser")?;
+        Ok(())
+    })())
 }
 
 #[tauri::command]
@@ -568,8 +621,12 @@ fn main() {
             runtime_status,
             install_runtimes,
             import_runtime,
-            check_update,
-            install_update,
+            engine_installed,
+            engine_latest,
+            engine_update,
+            engine_download,
+            engine_rollback,
+            open_release_page,
             open_logs,
             open_link,
             pc_checks,

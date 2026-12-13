@@ -82,6 +82,10 @@ export interface Config {
   engine?: EngineId
   /** Hotwire: each engine's own paths, kept while the other one is active. */
   enginePaths?: Partial<Record<EngineId, Paths>>
+  /** Hotwire: look for engine updates at start (on unless turned off). */
+  autoCheckUpdates?: boolean
+  /** Hotwire: offer pre-release / test builds of the engines. */
+  includeTestBuilds?: boolean
 }
 
 export type EngineId = 'vodka' | 'larpcity'

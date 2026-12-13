@@ -18,6 +18,7 @@ import {
 import { loadSettings, renderSettings, resetSettingsState, settingsDirty } from './page-settings'
 import { cancelCapture, captureKey, captureMouse, controlsDirty, forgetControls, loadControls, renderControls } from './page-controls'
 import { forgetMods, importFiles, refreshMods, renderModsSection, setDragOver } from './page-mods'
+import { autoCheck, renderUpdates, updateChip, updatesBadge } from './page-updates'
 import type { Bootstrap, EngineId, Hardware, LaunchOptions, LogLine, Package, Paths, ProcessStatus, RuntimeProgress, SaveSource, SetupCheck } from './types'
 import './ui.css'
 
@@ -27,7 +28,7 @@ const PAGES: { id: PageId; name: string; icon: string; sub: string }[] = [
   { id: 'controls', name: 'Controls', icon: icons.keyboard, sub: 'Keyboard and mouse keys for the engine you play on.' },
   { id: 'saves', name: 'Saves', icon: icons.save, sub: 'Bring your story saves over from other launchers.' },
   { id: 'mods', name: 'Mods & DLLs', icon: icons.puzzle, sub: 'Upscaler and frame-generation files, and mods.' },
-  { id: 'updates', name: 'Updates', icon: icons.refresh, sub: 'Hotwire and the engines.' },
+  { id: 'updates', name: 'Updates', icon: icons.refresh, sub: 'Download and update LarpCity and VODKA.' },
   { id: 'tools', name: 'Tools', icon: icons.wrench, sub: 'PC checks, folders, launch options, look and logs.' },
   { id: 'credits', name: 'Credits', icon: icons.heart, sub: 'Hotwire runs on other people\'s work. Here they are.' },
 ]
@@ -71,7 +72,7 @@ function drawChrome(): void {
     const dirtyCtl = controlsDirty()
     const bad = S.checks.filter(c => c.status === 'bad').length
     nav.innerHTML = PAGES.map((p, i) => {
-      const badge = p.id === 'settings' && dirtySet ? dirtySet : p.id === 'controls' && dirtyCtl ? dirtyCtl : p.id === 'tools' && bad ? bad : 0
+      const badge = p.id === 'settings' && dirtySet ? dirtySet : p.id === 'controls' && dirtyCtl ? dirtyCtl : p.id === 'tools' && bad ? bad : p.id === 'updates' ? updatesBadge() : 0
       return `${i === 6 ? '<div class="nav-sep"></div>' : ''}<button class="nav-btn" data-action="page" data-page="${p.id}" aria-current="${p.id === S.page ? 'page' : 'false'}">${p.icon}<span>${esc(p.name)}</span>${badge ? `<span class="nav-badge">${badge}</span>` : ''}</button>`
     }).join('')
   }
@@ -184,6 +185,7 @@ function renderPlay(): string {
         <span class="chip">${esc(ENGINE_INFO[engine()].name)}</span>
         ${gpu ? `<span class="chip">${esc(gpu)}${S.hardware?.vramBytes ? ` · ${formatBytes(S.hardware.vramBytes)}` : ''}</span>` : ''}
         <span class="chip">${esc(l.console === 'series-s' ? 'Series S' : 'Series X')}</span>
+        ${updateChip()}
       </div>
       <div class="play-row" id="play-row">${playButton()}</div>
       ${S.process?.active && S.process.kind === 'play' ? `<div class="live" id="live"><div><span>Frame rate</span><b id="live-fps">${S.fps != null ? S.fps.toFixed(0) : '—'}</b></div><div><span>Frame time</span><b id="live-ms">${S.frameMs != null ? S.frameMs.toFixed(1) + ' ms' : '—'}</b></div><div><span>Session</span><b id="live-time">${S.startedAt ? formatDuration(Date.now() - S.startedAt) : '00:00'}</b></div></div>` : ''}
@@ -332,14 +334,6 @@ function renderMods(): string {
 /* ============================================================================
  * Updates
  * ============================================================================ */
-function renderUpdates(): string {
-  return `
-    ${row(`Hotwire ${S.boot?.appVersion ?? ''}`, 'New versions are built on GitHub. Built-in updates for Hotwire itself are coming.', '<span class="chip">Up to date check coming soon</span>')}
-    <div class="section-h">Engines</div>
-    ${row('LarpCity', 'Official releases from the LarpCity team. Pick the build for your graphics card: NVIDIA, AMD or Intel Arc. A one-click updater that picks it for you is next on the list.', `<button class="btn sm" data-action="link" data-link="larpcity-releases">Releases</button>`)}
-    ${row('VODKA', 'Official releases by skuza.', `<button class="btn sm" data-action="link" data-link="vodka-releases">Releases</button>`)}`
-}
-
 /* ============================================================================
  * Tools
  * ============================================================================ */
@@ -738,7 +732,11 @@ async function main(): Promise<void> {
   await refreshReady()
   render()
   if (!S.config.creditsSeen) showWelcomeCredits()
-  invoke<Hardware>('hardware_info').then(h => { S.hardware = h; if (S.page === 'play') render() }).catch(() => undefined)
+  window.addEventListener('hotwire:paths-changed', () => { void refreshReady().then(() => render()) })
+  invoke<Hardware>('hardware_info')
+    .then(h => { S.hardware = h; if (S.page === 'play') render() })
+    .catch(() => undefined)
+    .finally(() => { void autoCheck() })
   if (S.config.paths.dataDir) void loadSettings()
   window.setInterval(liveTick, 1000)
   pollPad()

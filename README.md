@@ -18,7 +18,7 @@ version of GTA VI on PC, through the community compatibility layers **LarpCity**
 
 - Layout like our LarpCity Launcher: Play, Game settings, Controls, Saves, Mods & DLLs, Updates, Tools.
 - A tooltip on every option, full controller navigation, a game-like feel.
-- Correct NVIDIA / AMD / Intel Arc builds, Streamline / DLSS / FSR / XeSS downloads.
+- Download, update and roll back LarpCity and VODKA in one click from their official GitHub releases (checksum-verified). LarpCity gets the right NVIDIA / AMD / Intel Arc build automatically; saves, settings and mods are never replaced. Streamline / DLSS / FSR / XeSS downloads too.
 - One-click Kerosene mod menu install and updates (official release, checksum-verified), drag-and-drop `.asi` add-ons with on/off switches, save import and backup between launchers.
 - LarpCity-style keyboard and mouse with live controller / keyboard button prompts.
 - A customizable F9 FPS counter: position, opacity, size, colours.

@@ -466,3 +466,25 @@ body.pad :focus { outline: 3px solid var(--accent) !important; outline-offset: 2
 .dropzone:hover,.dropzone:focus-visible,.dropzone.over{border-color:var(--accent,#e5383b);background:color-mix(in srgb,var(--accent,#e5383b) 8%,transparent);outline:none}
 .mods-busy{margin:6px 0 0;color:var(--accent,#e5383b)}
 .warn-text{margin-top:6px;color:var(--warn)}
+
+/* ---------- updates ---------- */
+.lead { color: var(--fg-muted); font-size: 13.5px; line-height: 1.5; margin: 0 0 14px; max-width: 760px; }
+.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 11.5px; word-break: break-all; }
+.chip-btn { cursor: pointer; font: inherit; font-size: 12px; }
+.chip-btn:hover, .chip-btn:focus-visible { border-color: var(--warn); outline: none; }
+.upd-card { padding: 18px 20px; }
+.upd-card.active { border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.upd-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.upd-title { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.upd-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 14px 0 6px; }
+.upd-grid > div { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+.upd-grid span { display: block; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-subtle); margin-bottom: 3px; }
+.upd-grid b { display: block; font-size: 14.5px; color: var(--fg); }
+.upd-actions { margin-top: 12px; flex-wrap: wrap; }
+.upd-progress { margin-top: 10px; }
+.upd-progress .bar { height: 6px; border-radius: 99px; background: var(--surface); overflow: hidden; margin-bottom: 6px; }
+.upd-progress .bar span { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width .2s; }
+.upd-progress .bar span.indeterminate { width: 35% !important; animation: upd-slide 1.2s ease-in-out infinite; }
+@keyframes upd-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+@media (prefers-reduced-motion: reduce) { .upd-progress .bar span.indeterminate { animation: none; width: 100% !important; opacity: .6; } }
+.upd-notes { white-space: pre-wrap; font: inherit; font-size: 12.5px; line-height: 1.5; color: var(--fg-muted); background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin: 12px 0 0; max-height: 280px; overflow: auto; }
