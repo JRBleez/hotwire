@@ -489,7 +489,7 @@ body.pad :focus { outline: 3px solid var(--accent) !important; outline-offset: 2
 @media (prefers-reduced-motion: reduce) { .upd-progress .bar span.indeterminate { animation: none; width: 100% !important; opacity: .6; } }
 .upd-notes { white-space: pre-wrap; font: inherit; font-size: 12.5px; line-height: 1.5; color: var(--fg-muted); background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin: 12px 0 0; max-height: 280px; overflow: auto; }
 
-/* ---------- F9 counter preview (Game settings) ---------- */
+/* ---------- FPS counter preview (Game settings) ---------- */
 .counter-card { margin-bottom: 12px; }
 .counter-screen {
   position: relative; margin-top: 12px; width: 100%; max-width: 720px; aspect-ratio: 16 / 9;
@@ -506,6 +506,8 @@ body.pad :focus { outline: 3px solid var(--accent) !important; outline-offset: 2
 }
 .counter-mock b { font-weight: 700; font-size: 1.15em; font-variant-numeric: tabular-nums; }
 .counter-mock i { font-style: normal; font-weight: 400; }
+.counter-mock u { text-decoration: none; font-weight: 300; margin: 0 .15em; }
+.counter-mock i + b { margin-left: -.15em; }
 .counter-mock.dragging { cursor: grabbing; outline: 2px dashed var(--accent); outline-offset: 3px; }
 
 .seg .swatch { display: inline-block; width: .7em; height: .7em; border-radius: 50%; margin-right: .4em; vertical-align: -.05em; }

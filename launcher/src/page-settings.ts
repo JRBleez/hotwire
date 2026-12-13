@@ -10,7 +10,7 @@ import type { Definition, Values } from './types'
 const CATS: [string, string][] = [
   ['essentials', 'Essentials'],
   ['display', 'Display & HUD'],
-  ['counter', 'F9 counter'],
+  ['counter', 'FPS Counter'],
   ['upscale', 'Upscaling & frame gen'],
   ['textures', 'Textures & detail'],
   ['lighting', 'Shadows & lighting'],
@@ -230,16 +230,16 @@ on.action['set-preset'] = t => {
   redraw()
 }
 
-/* ---------- F9 counter preview: drag it where it goes ---------- */
-// The engine's colours (engine/crates/larp-gpu/src/overlay/hotwire_counter.rs BACKGROUNDS / TEXTS).
+/* ---------- FPS counter preview: drag it where it goes ---------- */
+// The engine's colours (engine/crates/larp-gpu/src/overlay/hotwire_counter.rs BACKGROUNDS / COLOURS).
 const COUNTER_BG: Record<string, [string, string]> = {
   black: ['#000000', '#16161a'], graphite: ['#26282c', '#3e4146'], red: ['#460a0c', '#78181c'], navy: ['#0e183a', '#203468'],
   plum: ['#5a2e63', '#924d8a'], forest: ['#10341e', '#225a34'], wine: ['#4c0e1e', '#7c1e34'], violet: ['#341a60', '#5a3496'],
   midnight: ['#0a0c1e', '#1a1e40'], white: ['#ececee', '#ffffff'],
 }
-const COUNTER_TEXT: Record<string, [string, string]> = {
-  white: ['#ffffff', '#bebec6'], red: ['#e5383b', '#f09698'], cyan: ['#5adcff', '#aae1f0'], yellow: ['#ffd60a', '#f0de96'],
-  green: ['#50e678', '#aae6b9'], pink: ['#fd74af', '#d5a2d4'], orange: ['#ff8c28', '#f5be8c'], black: ['#0c0c0e', '#46464e'],
+const COUNTER_TEXT: Record<string, string> = {
+  white: '#ffffff', grey: '#bebec6', 'dark grey': '#6e6e78', black: '#0c0c0e', red: '#e5383b', pink: '#fd74af',
+  orange: '#ff8c28', yellow: '#ffd60a', green: '#50e678', cyan: '#5adcff', blue: '#3b82f6', purple: '#a855f7',
 }
 const COUNTER_SPOTS: [string, string, number, number][] = [
   ['Top left', 'top-left', 1, 1], ['Top middle', 'top', 50, 1], ['Top right', 'top-right', 99, 1],
@@ -259,20 +259,26 @@ function percentOf(key: string, fallback: number): number {
 
 function counterPreview(): string {
   if (!S.definitions.some(d => d.key === 'counter_x')) {
-    return `<div class="card empty"><strong>Needs Hotwire's engine</strong>The movable F9 counter is part of Hotwire's engine (hotwire-core 0.2 or newer).</div>`
+    return `<div class="card empty"><strong>Needs Hotwire's engine</strong>The movable FPS counter is part of Hotwire's engine (hotwire-core 0.2 or newer).</div>`
   }
   const x = percentOf('counter_x', 1)
   const y = percentOf('counter_y', 1)
   const opacity = percentOf('counter_opacity', 50) / 100
   const size = percentOf('counter_size', 100) / 100
   const [bg1, bg2] = COUNTER_BG[counterValue('counter_background')] ?? COUNTER_BG.black
-  const [fig, lab] = COUNTER_TEXT[counterValue('counter_text')] ?? COUNTER_TEXT.white
+  const fig = COUNTER_TEXT[counterValue('counter_text')] ?? COUNTER_TEXT.white
+  const lab = COUNTER_TEXT[counterValue('counter_labels')] ?? COUNTER_TEXT.grey
+  const div = COUNTER_TEXT[counterValue('counter_dividers')] ?? COUNTER_TEXT['dark grey']
   const detail = counterValue('counter_detail') !== 'off'
   const alpha = Math.round(opacity * 255).toString(16).padStart(2, '0')
-  const line = `<b style="color:${fig}">144</b><i style="color:${lab}">FPS</i>${detail ? `<b style="color:${fig}">6.9</b><i style="color:${lab}">ms</i><i style="color:${lab}">1%</i><b style="color:${fig}">118</b>` : ''}`
+  // Laid out like the game's: FPS 30 | FG 120 | ms 33.3 | 1% 29 (FG only with frame generation).
+  const parts: [string, string][] = [['FPS', '30'], ['FG', '120'], ...(detail ? [['ms', '33.3'], ['1%', '29']] as [string, string][] : [])]
+  const line = parts
+    .map(([l, v]) => `<i style="color:${lab}">${l}</i><b style="color:${fig}">${v}</b>`)
+    .join(`<u style="color:${div}">|</u>`)
   return `<div class="card counter-card">
     <div class="hstack" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
-      <div><b>Where the F9 counter sits</b><div class="small">Drag it anywhere on the screen. Press F9 in game to show it (F9 again for the full panel). Press Save to keep it.</div></div>
+      <div><b>FPS counter</b><div class="small">Drag it anywhere on the screen and pick its colours below. Press F9 in game to show it (F9 again for the full panel, again to hide it). Press Save to keep your changes. FG shows only while frame generation is on.</div></div>
       <div class="hstack">${COUNTER_SPOTS.map(([name, id, sx, sy]) => `<button class="btn sm ghost" data-action="counter-spot" data-x="${sx}" data-y="${sy}" data-tip="${esc(name)}">${esc(name)}</button>`).join('')}</div>
     </div>
     <div class="counter-screen" id="counter-screen">
