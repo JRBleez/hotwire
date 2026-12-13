@@ -10,7 +10,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { ENGINE_INFO, S, engine, esc, icons, notice, on, redraw, errorText, confirmDialog, usesControlsIni } from './core'
 import type { Bindings, BindingsPayload } from './types'
-import { MOUSE_PARTS, renderMap, renderPick, type Layout, type OnKey } from './controls-map'
+import { renderLegend, renderMap, renderPick, type Category, type Layout, type OnKey } from './controls-map'
 
 /* ---------- key names ---------- */
 const LABELS: Record<string, string> = {
@@ -221,6 +221,27 @@ const VODKA_SHORT: Record<string, Partial<Record<string, string>>> = {
   RightStickMouse: { puzzle: 'Mouse as stick' }, LookUp: { puzzle: 'Stick up' }, LookDown: { puzzle: 'Stick down' },
   LookLeft: { puzzle: 'Stick left' }, LookRight: { puzzle: 'Stick right' },
   AircraftYawLeft: { flying: 'Yaw left' }, AircraftYawRight: { flying: 'Yaw right' },
+}
+
+/** The kind of action each VODKA bind is, for the picture's colours. */
+const VODKA_CAT: Record<string, Category> = {
+  MoveUp: 'move', MoveDown: 'move', MoveLeft: 'move', MoveRight: 'move', A: 'move', LS: 'move', Sprint: 'move', Dive: 'move',
+  RT: 'combat', LT: 'combat', X: 'combat', B: 'combat', LB: 'combat', RB: 'combat', RS: 'combat', Focus: 'combat', QuickThrow: 'combat', SwitchShoulder: 'combat',
+  Y: 'vehicle', Handbrake: 'vehicle', Headlights: 'vehicle', VehicleAim: 'vehicle', DpadRight: 'vehicle',
+  Menu: 'menus', View: 'menus', DpadUp: 'menus', DpadDown: 'menus', DpadLeft: 'menus',
+  RightStickMouse: 'special', LookUp: 'special', LookDown: 'special', LookLeft: 'special', LookRight: 'special', AircraftYawLeft: 'special', AircraftYawRight: 'special',
+}
+/** The kind of action a bind is, in situation `sit`. */
+function categoryOf(b: Bind, sit: string): Category {
+  if (!usesControlsIni() && VODKA_CAT[b[0]]) {
+    // At the wheel the movement and trigger keys drive.
+    if (sit === 'driving' && ['RT', 'LT', 'LS'].includes(b[0])) return 'move'
+    return VODKA_CAT[b[0]]
+  }
+  if (b[1] === 'driving') return 'vehicle'
+  if (b[1] === 'menus') return 'menus'
+  if (b[1] === 'flying' || b[1] === 'puzzle') return 'special'
+  return /^move|walk|sprint|jump|crouch/i.test(b[0]) ? 'move' : 'combat'
 }
 
 /** LarpCity's Classic PC layout, written as VODKA pad buttons. */
@@ -455,7 +476,7 @@ function onKey(binds: Bind[], name: string, sit: string): OnKey[] {
   const out: OnKey[] = []
   for (const b of binds) {
     const shortName = inSituation(b, sit)
-    if (shortName && bindValue(b[0]).some(k => k.toUpperCase() === name.toUpperCase())) out.push({ key: b[0], short: shortName, title: b[2].replace(/\s+\(.*$/, '') })
+    if (shortName && bindValue(b[0]).some(k => k.toUpperCase() === name.toUpperCase())) out.push({ key: b[0], short: shortName, title: b[2].replace(/\s+\(.*$/, ''), cat: categoryOf(b, sit) })
   }
   return out
 }
@@ -465,8 +486,6 @@ function renderKeyboardMap(binds: Bind[]): string {
   const larp = usesControlsIni()
   const map = renderMap({
     layout: mapLayout,
-    situation: sit,
-    situations: [],
     keyName,
     mouseName: part => (larp ? part[2] : part[1]),
     on: name => onKey(binds, name, sit),
@@ -486,13 +505,14 @@ function renderKeyboardMap(binds: Bind[]): string {
   }
   return `<div class="card kbm-card">
     <div class="hstack" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
-      <div><b>${esc(sitName)}</b> <span class="small">Hover a key to see what it does. Click it to change it.${larp ? '' : ' VODKA-style keys press one controller button each, so a key does that button\'s job in every situation.'}</span></div>
+      <div><b>${esc(sitName)}</b> <span class="small">Click a key, mouse button or name to change it.${larp ? '' : ' Each key presses one controller button, so it does that button\'s job in every situation.'}</span></div>
       <div class="hstack">
         <div class="seg">${([['full', 'Full size'], ['tkl', 'Tenkeyless']] as [Layout, string][]).map(([v, l]) => `<button data-seg="ctl-maplayout" data-value="${v}" aria-pressed="${mapLayout === v}">${l}</button>`).join('')}</div>
         <button class="btn sm ghost" data-action="ctl-maptoggle" data-tip="Hide the picture">Hide</button>
       </div>
     </div>
-    ${map}${pick}
+    ${renderLegend(new Set(binds.filter(b => inSituation(b, sit) && bindValue(b[0]).length).map(b => categoryOf(b, sit))))}
+    <div class="kbm-wrap kbm-${mapLayout}">${map}</div>${pick}
   </div>`
 }
 

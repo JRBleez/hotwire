@@ -514,50 +514,32 @@ body.pad :focus { outline: 3px solid var(--accent) !important; outline-offset: 2
 
 /* ---------- Controls: keyboard and mouse picture ---------- */
 .kbm-card { margin-bottom: 14px; }
-.kbm { display: flex; gap: 22px; align-items: flex-start; margin-top: 12px; }
-.kbm-keys { flex: 1; min-width: 0; container-type: inline-size; }
-.kb-board {
-  position: relative; --u: calc(100cqw / var(--cols)); --g: calc(var(--u) * 0.09);
-  height: calc(var(--rows) * var(--u));
-}
-.kb-key {
-  position: absolute; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start;
-  padding: calc(var(--u) * 0.08) calc(var(--u) * 0.07); overflow: hidden; text-align: left;
-  border-radius: calc(var(--u) * 0.12); border: 1px solid var(--border); background: var(--bg-elevated);
-  color: var(--fg-subtle); font: inherit; cursor: pointer; transition: border-color .12s, background .12s;
-}
-.kb-key:hover:not(:disabled) { border-color: var(--border-strong); background: var(--surface-hover); }
-.kb-legend { font-size: calc(var(--u) * 0.24); line-height: 1; font-weight: 600; white-space: nowrap; }
-.kb-act { font-size: calc(var(--u) * 0.175); line-height: 1.05; letter-spacing: -0.01em; color: var(--fg); font-weight: 600; width: calc(100% + var(--u) * 0.1); margin-right: calc(var(--u) * -0.1); overflow-wrap: anywhere; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.kb-key.bound { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); color: var(--fg-muted); }
-.kb-key.clash { background: color-mix(in srgb, var(--warn) 16%, var(--surface)); border-color: color-mix(in srgb, var(--warn) 55%, var(--border)); color: var(--fg-muted); }
-.kb-key.sel, .ms-zone.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
-.kb-key.off { opacity: .35; cursor: not-allowed; }
-
-.kbm-mouse { width: 210px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 12px; }
-.ms-body {
-  position: relative; width: 104px; height: 156px; border-radius: 52px 52px 46px 46px;
-  border: 1px solid var(--border-strong); background: var(--bg-elevated); overflow: visible;
-}
-.ms-zone { position: absolute; border: 1px solid var(--border); background: var(--surface); cursor: pointer; padding: 0; }
-.ms-zone:hover { background: var(--surface-hover); }
-.ms-zone.bound { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
-.ms-zone.clash { background: color-mix(in srgb, var(--warn) 22%, var(--surface)); }
-.ms-m1 { left: 0; top: 0; width: 50%; height: 44%; border-radius: 52px 0 0 0; }
-.ms-m2 { right: 0; top: 0; width: 50%; height: 44%; border-radius: 0 52px 0 0; }
-.ms-wheel { position: absolute; left: 50%; top: 9%; transform: translateX(-50%); width: 18px; height: 30%; display: flex; flex-direction: column; gap: 2px; z-index: 1; }
-.ms-wheel .ms-zone { position: static; flex: 1; border-radius: 4px; }
-.ms-m5 { left: -9px; top: 40%; width: 12px; height: 15%; border-radius: 4px; }
-.ms-m4 { left: -9px; top: 57%; width: 12px; height: 15%; border-radius: 4px; }
-.ms-legend { width: 100%; display: flex; flex-direction: column; gap: 3px; }
-.ms-row {
-  display: flex; justify-content: space-between; gap: 8px; padding: 3px 8px; border-radius: 6px; border: 1px solid transparent;
-  background: none; color: var(--fg-muted); font: inherit; font-size: 12px; cursor: pointer; text-align: left;
-}
-.ms-row b { color: var(--fg); font-weight: 600; text-align: right; }
-.ms-row:hover { background: var(--surface-hover); }
-.ms-row.sel { border-color: var(--accent); }
-.ms-row.clash b { color: var(--warn); }
+.kbm-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; font-size: 12px; color: var(--fg-muted); }
+.kbm-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.kbm-legend i, .kbm-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
+.kbm-wrap { margin: 6px auto 0; width: 100%; }
+.kbm-wrap.kbm-full { max-width: 1080px; }
+.kbm-wrap.kbm-tkl { max-width: 920px; }
+.kbm-svg { display: block; width: 100%; height: auto; overflow: visible; user-select: none; }
+.kbm-svg text { font-family: inherit; dominant-baseline: central; text-anchor: middle; pointer-events: none; }
+.kbm-svg .kk rect { fill: var(--bg-elevated); stroke: var(--border-strong); stroke-width: .03; }
+.kbm-svg .kk text { fill: var(--fg-subtle); font-weight: 600; }
+.kbm-svg .kk { cursor: pointer; }
+.kbm-svg .kk:hover rect { fill: var(--surface-hover); }
+.kbm-svg .kk.bound rect { fill: color-mix(in srgb, var(--c) 22%, var(--bg-elevated)); stroke: var(--c); stroke-width: .05; }
+.kbm-svg .kk.bound text { fill: var(--fg); }
+.kbm-svg .kk.off { cursor: not-allowed; opacity: .35; }
+.kbm-svg .kk.sel rect, .kbm-svg .mz.sel > * { stroke: var(--fg); stroke-width: .09; }
+.kbm-svg .mbody { fill: var(--bg-elevated); stroke: var(--border-strong); stroke-width: .04; }
+.kbm-svg .mz > * { fill: var(--surface); stroke: var(--border-strong); stroke-width: .03; cursor: pointer; }
+.kbm-svg .mz:hover > * { fill: var(--surface-hover); }
+.kbm-svg .mz.bound > * { fill: color-mix(in srgb, var(--c) 30%, var(--bg-elevated)); stroke: var(--c); stroke-width: .05; }
+.kbm-svg .co { cursor: pointer; }
+.kbm-svg .co line { stroke: var(--c); stroke-width: .035; opacity: .85; }
+.kbm-svg .co circle { fill: var(--c); }
+.kbm-svg .co text { fill: var(--c); font-weight: 700; letter-spacing: .01em; pointer-events: auto; paint-order: stroke; stroke: var(--surface); stroke-width: .16; stroke-linejoin: round; }
+.kbm-svg .co:hover line { stroke-width: .07; opacity: 1; }
+.kbm-svg .co:hover text { text-decoration: underline; }
 
 .kbm-pick { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .kbm-pick-acts { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
@@ -565,4 +547,3 @@ body.pad :focus { outline: 3px solid var(--accent) !important; outline-offset: 2
 .chip-x { border: 0; background: none; color: var(--fg-muted); cursor: pointer; padding: 0 0 0 2px; font-size: 14px; line-height: 1; }
 .chip-x:hover { color: var(--danger); }
 .kbm-pick-add { display: flex; align-items: center; gap: 8px; }
-@media (max-width: 1100px) { .kbm { flex-direction: column; } .kbm-mouse { width: 100%; flex-direction: row; align-items: flex-start; } }
