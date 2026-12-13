@@ -55,7 +55,10 @@ fn toggles() -> u32 {
         _ => Size::Full,
     };
     let _ = TOGGLES.compare_exchange(UNREAD, start as u32, Ordering::AcqRel, Ordering::Acquire);
-    TOGGLES.load(Ordering::Acquire)
+    let t = TOGGLES.load(Ordering::Acquire);
+    // Hotwire: the simple size is the small counter (`super::hotwire_counter`).
+    super::hotwire_counter::sized(Size::of(t) == Size::Simple);
+    t
 }
 
 /// Cycles the performance overlay: Off -> Simple -> Full -> Off.
@@ -65,6 +68,8 @@ pub fn toggle() {
     // is not shown after.
     let mut held = sampler::lock();
     let next = TOGGLES.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+    // Hotwire: the simple size is the small counter (`super::hotwire_counter`).
+    super::hotwire_counter::sized(Size::of(next) == Size::Simple);
     match Size::of(next) {
         Size::Off => {
             *held = None;
@@ -537,6 +542,11 @@ mod sampler {
     /// path).
     pub(crate) fn frame() {
         if Size::of(toggles()) == Size::Off {
+            return;
+        }
+        // Hotwire: the simple size is the small counter, which keeps its own record.
+        if Size::of(toggles()) == Size::Simple {
+            super::super::hotwire_counter::frame(PRESENTS.load(Ordering::Relaxed));
             return;
         }
         let mut held = lock();

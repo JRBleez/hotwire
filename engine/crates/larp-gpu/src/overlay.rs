@@ -16,6 +16,8 @@
 //! uploaded by its own worker, so a present only records the copy.
 
 mod font;
+/// Hotwire: the small F9 counter (LarpCity's), the simple size of [`perf`].
+pub mod hotwire_counter;
 pub mod perf;
 
 use std::sync::{Mutex, OnceLock};
@@ -187,7 +189,7 @@ pub(crate) fn hide_top() {
 
 /// Whether a panel is to be drawn.
 pub(crate) fn shown() -> bool {
-    SHOWN.load(Ordering::Acquire)
+    SHOWN.load(Ordering::Acquire) || hotwire_counter::shown()
 }
 
 /// A cell of the grid before scaling: the smoothed glyph (10 x 18) and a
@@ -948,11 +950,13 @@ mod copy {
         height: u32,
     ) -> Option<Vec<ID3D12Resource>> {
         let texel = texel(format)?;
-        let buffers: Vec<ID3D12Resource> = PLACES
+        let mut buffers: Vec<ID3D12Resource> = PLACES
             .iter()
             .filter(|&&place| SLOTS[place as usize].shown.load(std::sync::atomic::Ordering::Acquire))
             .filter_map(|&place| record_one(host, list, back, format, texel, width, height, place))
             .collect();
+        // Hotwire: the small F9 counter, blended over the frame.
+        buffers.extend(super::hotwire_counter::record(host, list, back, format, width, height));
         (!buffers.is_empty()).then_some(buffers)
     }
 

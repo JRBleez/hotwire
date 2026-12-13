@@ -80,6 +80,27 @@ pub enum Target {
     TrafficDensity,
     /// F9 performance overlay size relative to the monitor's text scale.
     PanelScale,
+    /// Hotwire: one of the small F9 counter's settings (`larp_gpu::overlay::hotwire_counter`).
+    Counter(Counter),
+}
+
+/// Hotwire: the small F9 counter's settings ([`Target::Counter`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Counter {
+    /// How far across the screen, 0 to 100 % (a fraction 0 to 1).
+    X,
+    /// How far down the screen, 0 to 100 % (a fraction 0 to 1).
+    Y,
+    /// How solid its background is, 0 to 100 % (a fraction 0 to 1).
+    Opacity,
+    /// Its background colour, the choice's index.
+    Background,
+    /// Its text colour, the choice's index.
+    Text,
+    /// Its size, 50 to 200 % (a fraction).
+    Size,
+    /// The frame time and the 1 % low after the rate: 0 off, 1 on.
+    Detail,
 }
 
 impl Target {
@@ -105,6 +126,14 @@ impl Target {
             Target::DisplayMode => Some("borderless"),
             Target::Hdr => Some("off"),
             Target::DrawScale | Target::CrowdDensity | Target::TrafficDensity | Target::PanelScale => Some("100%"),
+            Target::Counter(counter) => Some(match counter {
+                Counter::X | Counter::Y => "1%",
+                Counter::Opacity => "50%",
+                Counter::Background => "black",
+                Counter::Text => "white",
+                Counter::Size => "100%",
+                Counter::Detail => "on",
+            }),
         }
     }
 
@@ -130,7 +159,8 @@ impl Target {
             | Target::Hdr
             | Target::CrowdDensity
             | Target::TrafficDensity
-            | Target::PanelScale => false,
+            | Target::PanelScale
+            | Target::Counter(_) => false,
         }
     }
 }
@@ -306,6 +336,11 @@ const fn c(text: &'static str, value: f64) -> Choice {
     Choice { text, value }
 }
 
+/// Hotwire: one of the small F9 counter's settings, live on the Picture page.
+const fn counter(key: &'static str, label: &'static str, about: &'static str, which: Counter, choices: &'static [Choice]) -> Setting {
+    Setting { key, page: Page::Picture, label, about, target: Target::Counter(which), choices, when: When::Now, env: None }
+}
+
 // Keep the INI text and the slider's numeric steps identical.
 macro_rules! degrees {
     ($($angle:literal),+ $(,)?) => {
@@ -329,6 +364,120 @@ const DRAW_SCALE: &[Choice] = &[
     c("100%", 1.0),
     c("125%", 1.25),
     c("150%", 1.50),
+];
+/// Hotwire: the small F9 counter's choices.
+const COUNTER_PLACE: &[Choice] = &[
+    c("0%", 0.0),
+    c("1%", 0.01),
+    c("2%", 0.02),
+    c("3%", 0.03),
+    c("4%", 0.04),
+    c("5%", 0.05),
+    c("6%", 0.06),
+    c("7%", 0.07),
+    c("8%", 0.08),
+    c("9%", 0.09),
+    c("10%", 0.1),
+    c("11%", 0.11),
+    c("12%", 0.12),
+    c("13%", 0.13),
+    c("14%", 0.14),
+    c("15%", 0.15),
+    c("16%", 0.16),
+    c("17%", 0.17),
+    c("18%", 0.18),
+    c("19%", 0.19),
+    c("20%", 0.2),
+    c("21%", 0.21),
+    c("22%", 0.22),
+    c("23%", 0.23),
+    c("24%", 0.24),
+    c("25%", 0.25),
+    c("26%", 0.26),
+    c("27%", 0.27),
+    c("28%", 0.28),
+    c("29%", 0.29),
+    c("30%", 0.3),
+    c("31%", 0.31),
+    c("32%", 0.32),
+    c("33%", 0.33),
+    c("34%", 0.34),
+    c("35%", 0.35),
+    c("36%", 0.36),
+    c("37%", 0.37),
+    c("38%", 0.38),
+    c("39%", 0.39),
+    c("40%", 0.4),
+    c("41%", 0.41),
+    c("42%", 0.42),
+    c("43%", 0.43),
+    c("44%", 0.44),
+    c("45%", 0.45),
+    c("46%", 0.46),
+    c("47%", 0.47),
+    c("48%", 0.48),
+    c("49%", 0.49),
+    c("50%", 0.5),
+    c("51%", 0.51),
+    c("52%", 0.52),
+    c("53%", 0.53),
+    c("54%", 0.54),
+    c("55%", 0.55),
+    c("56%", 0.56),
+    c("57%", 0.57),
+    c("58%", 0.58),
+    c("59%", 0.59),
+    c("60%", 0.6),
+    c("61%", 0.61),
+    c("62%", 0.62),
+    c("63%", 0.63),
+    c("64%", 0.64),
+    c("65%", 0.65),
+    c("66%", 0.66),
+    c("67%", 0.67),
+    c("68%", 0.68),
+    c("69%", 0.69),
+    c("70%", 0.7),
+    c("71%", 0.71),
+    c("72%", 0.72),
+    c("73%", 0.73),
+    c("74%", 0.74),
+    c("75%", 0.75),
+    c("76%", 0.76),
+    c("77%", 0.77),
+    c("78%", 0.78),
+    c("79%", 0.79),
+    c("80%", 0.8),
+    c("81%", 0.81),
+    c("82%", 0.82),
+    c("83%", 0.83),
+    c("84%", 0.84),
+    c("85%", 0.85),
+    c("86%", 0.86),
+    c("87%", 0.87),
+    c("88%", 0.88),
+    c("89%", 0.89),
+    c("90%", 0.9),
+    c("91%", 0.91),
+    c("92%", 0.92),
+    c("93%", 0.93),
+    c("94%", 0.94),
+    c("95%", 0.95),
+    c("96%", 0.96),
+    c("97%", 0.97),
+    c("98%", 0.98),
+    c("99%", 0.99),
+    c("100%", 1.0),
+];
+const COUNTER_OPACITY: &[Choice] = &[c("0%", 0.0), c("10%", 0.1), c("20%", 0.2), c("30%", 0.3), c("40%", 0.4), c("50%", 0.5), c("60%", 0.6), c("70%", 0.7), c("80%", 0.8), c("90%", 0.9), c("100%", 1.0)];
+const COUNTER_SIZE: &[Choice] = &[c("50%", 0.5), c("75%", 0.75), c("100%", 1.0), c("125%", 1.25), c("150%", 1.5), c("175%", 1.75), c("200%", 2.0)];
+const COUNTER_BACKGROUND: &[Choice] = &[
+    c("black", 0.0), c("graphite", 1.0), c("red", 2.0), c("navy", 3.0), c("plum", 4.0),
+    c("forest", 5.0), c("wine", 6.0), c("violet", 7.0), c("midnight", 8.0), c("white", 9.0),
+];
+const COUNTER_TEXT: &[Choice] = &[
+    c("white", 0.0), c("red", 1.0), c("cyan", 2.0), c("yellow", 3.0), c("green", 4.0),
+    c("pink", 5.0), c("orange", 6.0), c("black", 7.0),
 ];
 const PANEL_SCALES: &[Choice] = &[
     c("75%", 0.75),
@@ -772,6 +921,14 @@ pub const SETTINGS: &[Setting] = &[
         when: When::Now,
         env: Some("LARP_PANEL_SCALE"),
     },
+    // Hotwire: the small F9 counter (F9's first press).
+    counter("counter_x", "F9 counter across", "How far across the screen the small F9 counter sits: 0% left edge, 100% right edge.", Counter::X, COUNTER_PLACE),
+    counter("counter_y", "F9 counter down", "How far down the screen the small F9 counter sits: 0% top, 100% bottom.", Counter::Y, COUNTER_PLACE),
+    counter("counter_opacity", "F9 counter background", "How solid the small F9 counter's background is. 0% shows only the text.", Counter::Opacity, COUNTER_OPACITY),
+    counter("counter_background", "F9 counter colour", "The colour of the small F9 counter's background.", Counter::Background, COUNTER_BACKGROUND),
+    counter("counter_text", "F9 counter text colour", "The colour of the small F9 counter's numbers and labels.", Counter::Text, COUNTER_TEXT),
+    counter("counter_size", "F9 counter size", "The size of the small F9 counter.", Counter::Size, COUNTER_SIZE),
+    counter("counter_detail", "F9 counter detail", "Show the frame time and the 1% low after the frame rate.", Counter::Detail, SWITCH),
     untested("desired_fps", "Desired frame rate", "A frame rate the title keeps beside the cap; no reader of it was found.", 0x49c, Kind::U32, &[c("30", 30.0), c("40", 40.0), c("60", 60.0)], When::Now),
     untested("directional_shadow_quality", "Sun shadow quality", "Quality of the sun's shadows.", 0x4a0, Kind::I32, QUALITY, When::Reset),
     untested("global_illumination_quality", "Global illumination quality", "Quality of the global illumination.", 0x4a8, Kind::I32, QUALITY, When::Reset),
@@ -943,6 +1100,24 @@ mod tests {
             assert_eq!(choice.text, format!("{percent}%"));
             assert_eq!(choice.value, f64::from(percent) / 100.0);
         }
+    }
+
+    #[test]
+    fn the_f9_counter_settings_are_live_picture_settings_with_defaults_among_their_choices() {
+        let counters: Vec<_> = SETTINGS.iter().filter(|s| matches!(s.target, Target::Counter(_))).collect();
+        assert_eq!(counters.len(), 7);
+        for def in counters {
+            assert_eq!(def.page, Page::Picture, "{}", def.key);
+            assert_eq!(def.when, When::Now, "{}", def.key);
+            assert!(!def.target.in_block() && !def.at_launch() && !def.ini_only(), "{}", def.key);
+            assert!(def.label.len() < 32 && lines(def.about, 74) <= 2, "{}", def.key);
+            let default = def.target.layer_default().unwrap();
+            assert!(def.choices.iter().any(|c| c.text == default), "{}: {default}", def.key);
+        }
+        let x = SETTINGS.iter().find(|s| s.key == "counter_x").unwrap();
+        assert_eq!(x.choices.len(), 101);
+        assert_eq!((x.choices[0].text, x.choices[0].value), ("0%", 0.0));
+        assert_eq!((x.choices[100].text, x.choices[100].value), ("100%", 1.0));
     }
 
     #[test]

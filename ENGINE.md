@@ -6,6 +6,8 @@ GPL-3.0-or-later) ported in. Both come from the same larp / VIctory code. All cr
 them and their contributors (see [CREDITS.md](CREDITS.md)).
 
 - Base: VODKA **0.7.0** (`git-subtree-split: ad61e45`).
+- The launcher compiles the engine's own settings table (`engine/crates/larp-game/src/settings.rs`), so its Game
+  settings page always matches what hotwire-core reads.
 - Our version: [`hotwire-core.version`](hotwire-core.version). What we changed: [`engine-changes.md`](engine-changes.md).
 - The package ships the engine as `engine\hotwire-core.exe` beside `Hotwire.exe`, with its shaders,
   runtime downloader, licenses and `BUILD.txt` (`hotwire-core <version> (VODKA <base>) <commit>`).
