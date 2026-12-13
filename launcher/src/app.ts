@@ -359,6 +359,12 @@ async function runChecks(): Promise<void> {
   drawChrome()
 }
 
+/** The engine's F10 menu colours (config.rs MENU_ACCENTS). */
+const MENU_ACCENTS: [string, string, string][] = [
+  ['pink', 'Pink', '#ff4f9a'], ['purple', 'Purple', '#a855f7'], ['blue', 'Blue', '#3b82f6'], ['teal', 'Teal', '#14b8a6'],
+  ['green', 'Green', '#22c55e'], ['white', 'White', '#e5e7eb'], ['orange', 'Orange', '#f97316'],
+]
+
 const LAUNCH_FIELDS: [keyof LaunchOptions, 'bool' | 'num' | 'select', string, string, [string, string][]?, boolean?][] = [
   ['autoMinimize', 'bool', 'Minimize Hotwire while playing', 'Hotwire gets out of the way when the game starts.'],
   ['allowTearing', 'bool', 'Allow tearing (no V-Sync)', 'Lowest input delay on screens without G-Sync / FreeSync.'],
@@ -409,6 +415,7 @@ function renderTools(): string {
 
     <div class="section-h">Look</div>
     ${row('Theme', 'Colours for Hotwire and the in-game overlays.', `<div class="hstack">${themes}</div>`)}
+    ${row('In-game menu colour', 'The highlight on the chosen row in the game\'s F10 menu. Takes effect the next time the game starts.', `<div class="seg">${MENU_ACCENTS.map(([id, name, hex]) => `<button data-seg="menuaccent" data-value="${id}" aria-pressed="${(S.config.menuAccent ?? 'pink') === id}"><span class="swatch" style="background:${hex}"></span>${name}</button>`).join('')}</div>`)}
     ${row('Wanted lights', 'Red and blue police lights flash softly around the edge of Hotwire. Turn off for a still window.', toggle('lights', S.config.policeLights !== false))}
 
     <div class="section-h">Folders</div>
@@ -499,6 +506,7 @@ on.action.theme = async t => {
   await saveConfig()
   redraw()
 }
+on.seg.menuaccent = async (_t, value) => { S.config.menuAccent = value; await saveConfig(); redraw() }
 on.toggle.lights = async t => { S.config.policeLights = (t as HTMLInputElement).checked; applyLights(); await saveConfig() }
 on.toggle.launch = async (t, _v, key) => {
   ;(S.config.launch as unknown as Record<string, unknown>)[key] = (t as HTMLInputElement).checked

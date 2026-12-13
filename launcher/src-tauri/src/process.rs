@@ -219,12 +219,15 @@ fn mfg_menu_marked_seen(text: &str) -> Option<String> {
     Some(lines.join("\r\n") + "\r\n")
 }
 
-fn overlay_theme_env(theme: &config::Theme) -> String {
-    let mut parts = Vec::with_capacity(1 + theme.colors.len());
+/// The engine's menu colours (`LARP_OVERLAY_THEME`): the launcher's theme, then Hotwire's in-game menu colour
+/// as the accent (the highlight on the chosen row), which wins over the theme's.
+fn overlay_theme_env(theme: &config::Theme, menu_accent: &str) -> String {
+    let mut parts = Vec::with_capacity(2 + theme.colors.len());
     parts.push(theme.preset.clone());
     for (key, value) in &theme.colors {
         parts.push(format!("{key}={value}"));
     }
+    parts.push(format!("accent={}", config::menu_accent_hex(menu_accent)));
     parts.join(";")
 }
 
@@ -400,7 +403,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if let Some(bindings) = bindings_file {
         child.env("LARP_MNK_BINDINGS", bindings);
     }
-    child.env("LARP_OVERLAY_THEME", overlay_theme_env(&config.theme));
+    child.env("LARP_OVERLAY_THEME", overlay_theme_env(&config.theme, &config.menu_accent));
 
     let launch = &config.launch;
     let saved_settings = crate::settings::load(&paths.data_dir).unwrap_or_default();

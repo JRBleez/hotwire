@@ -152,6 +152,9 @@ pub struct Config {
     /// Hotwire: red and blue "wanted" lights around the window border.
     #[serde(default = "default_true", rename = "policeLights")]
     pub police_lights: bool,
+    /// Hotwire: the colour of the engine's in-game menus (F10) and panels: the highlight on the chosen row.
+    #[serde(default = "default_menu_accent", rename = "menuAccent")]
+    pub menu_accent: String,
     /// Hotwire: which engine starts the game: `hotwire` (Hotwire's own, bundled) or `vodka` (backup).
     #[serde(default = "default_engine")]
     pub engine: String,
@@ -188,6 +191,26 @@ fn default_true() -> bool {
     true
 }
 
+/// The in-game menu colours Hotwire offers, by name (the first is the default).
+pub const MENU_ACCENTS: &[(&str, &str)] = &[
+    ("pink", "#ff4f9a"),
+    ("purple", "#a855f7"),
+    ("blue", "#3b82f6"),
+    ("teal", "#14b8a6"),
+    ("green", "#22c55e"),
+    ("white", "#e5e7eb"),
+    ("orange", "#f97316"),
+];
+
+fn default_menu_accent() -> String {
+    MENU_ACCENTS[0].0.into()
+}
+
+/// The hex colour of the chosen in-game menu colour (pink for an unknown name).
+pub fn menu_accent_hex(name: &str) -> &'static str {
+    MENU_ACCENTS.iter().find(|(n, _)| *n == name).unwrap_or(&MENU_ACCENTS[0]).1
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -197,6 +220,7 @@ impl Default for Config {
             language: default_language(),
             credits_seen: false,
             police_lights: true,
+            menu_accent: default_menu_accent(),
             engine: default_engine(),
             engine_paths: Default::default(),
             auto_check_updates: true,
@@ -390,6 +414,7 @@ impl Config {
             "DirectStorage cache cap is too large"
         );
         ensure!(ENGINES.contains(&self.engine.as_str()), "Unknown engine");
+        ensure!(MENU_ACCENTS.iter().any(|(n, _)| *n == self.menu_accent), "Unknown in-game menu colour");
         ensure!(
             matches!(
                 self.theme.preset.as_str(),

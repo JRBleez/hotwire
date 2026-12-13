@@ -488,3 +488,24 @@ body.pad :focus { outline: 3px solid var(--accent) !important; outline-offset: 2
 @keyframes upd-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
 @media (prefers-reduced-motion: reduce) { .upd-progress .bar span.indeterminate { animation: none; width: 100% !important; opacity: .6; } }
 .upd-notes { white-space: pre-wrap; font: inherit; font-size: 12.5px; line-height: 1.5; color: var(--fg-muted); background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin: 12px 0 0; max-height: 280px; overflow: auto; }
+
+/* ---------- F9 counter preview (Game settings) ---------- */
+.counter-card { margin-bottom: 12px; }
+.counter-screen {
+  position: relative; margin-top: 12px; width: 100%; max-width: 720px; aspect-ratio: 16 / 9;
+  border-radius: 10px; overflow: hidden; border: 1px solid var(--border);
+  background: radial-gradient(120% 90% at 70% 20%, #3a4a5c 0%, #1c2430 45%, #0d1117 100%);
+  container-type: size; touch-action: none; user-select: none;
+}
+.counter-hud { position: absolute; left: 4%; bottom: 7%; display: flex; gap: 2%; width: 22%; }
+.counter-hud span { flex: 1; height: 1.6cqh; border-radius: 1cqh; background: rgba(255,255,255,.28); }
+.counter-mock {
+  position: absolute; display: flex; align-items: baseline; gap: .45em; white-space: nowrap; cursor: grab;
+  padding: .32em .9em; font-size: calc(1.9cqh * var(--k, 1)); line-height: 1.25; border-radius: .25em;
+  text-shadow: 1px 1px 1px rgba(0,0,0,.8);
+}
+.counter-mock b { font-weight: 700; font-size: 1.15em; font-variant-numeric: tabular-nums; }
+.counter-mock i { font-style: normal; font-weight: 400; }
+.counter-mock.dragging { cursor: grabbing; outline: 2px dashed var(--accent); outline-offset: 3px; }
+
+.seg .swatch { display: inline-block; width: .7em; height: .7em; border-radius: 50%; margin-right: .4em; vertical-align: -.05em; }

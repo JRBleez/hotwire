@@ -78,6 +78,8 @@ export interface Config {
   creditsSeen?: boolean
   /** Hotwire: red and blue "wanted" lights around the window border (on unless turned off). */
   policeLights?: boolean
+  /** Hotwire: the colour of the engine's in-game menus (F10). */
+  menuAccent?: string
   /** Hotwire: the compatibility layer that starts the game. */
   engine?: EngineId
   /** Hotwire: each engine's own paths, kept while the other one is active. */

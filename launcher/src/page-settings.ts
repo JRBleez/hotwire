@@ -10,6 +10,7 @@ import type { Definition, Values } from './types'
 const CATS: [string, string][] = [
   ['essentials', 'Essentials'],
   ['display', 'Display & HUD'],
+  ['counter', 'F9 counter'],
   ['upscale', 'Upscaling & frame gen'],
   ['textures', 'Textures & detail'],
   ['lighting', 'Shadows & lighting'],
@@ -32,6 +33,7 @@ let loadedFor = ''
 
 function category(def: Definition): string {
   const k = def.key
+  if (/^counter_|^panel_scale$/.test(k)) return 'counter'
   if (/^(nvapi|async_compute|transfer_queues|vrs_|pipeline|keep_graphics|graphics_quality_preset|desired_fps)/.test(k)) return 'advanced'
   if (/^(language|resolution|frame_rate|sync_interval|hud_|exposure|gamma|first_person|fov|scaling_mode|map_msaa|hdr)/.test(k)) return 'display'
   if (/^(upscaler|frame_gen|reflex|taa$|sharpen|dlss|fsr|xess)/.test(k)) return 'upscale'
@@ -156,6 +158,7 @@ export function renderSettings(): string {
       .map(([id, name]) => `<button class="pill" data-action="set-cat" data-cat="${id}" aria-pressed="${id === cat}">${esc(name)}${counts.get(id) ? `<span class="n">${counts.get(id)}</span>` : ''}</button>`)
       .join('')}</div>
     ${query ? `<div class="small" style="margin:0 0 8px 2px">${shown.length} setting(s) match "${esc(query)}", from every category.</div>` : ''}
+    ${!query && cat === 'counter' ? counterPreview() : ''}
     <div id="set-list">${shown.length ? shown.map(settingRow).join('') : `<div class="card empty">${onlyChanged ? '<strong>Everything here is at default</strong>Turn off "Only what I changed" to see all of them.' : `<strong>Nothing matches</strong>Try a shorter word, like shadow or water.`}</div>`}</div>
     <div class="footer"><div class="footer-inner">
       <div class="footer-state${dirty ? ' dirty' : ''}"><span class="dot ${dirty ? 'bad' : 'ok'}"></span>${dirty ? `${dirty} change${dirty === 1 ? '' : 's'} not saved yet` : `Everything is saved <span class="small">&nbsp;· ${customCount} setting(s) not at default</span>`}</div>
@@ -226,3 +229,107 @@ on.action['set-preset'] = t => {
   notice(`${t.textContent?.trim()}: ${n} settings filled in. Look them over, then press Save.`)
   redraw()
 }
+
+/* ---------- F9 counter preview: drag it where it goes ---------- */
+// The engine's colours (engine/crates/larp-gpu/src/overlay/hotwire_counter.rs BACKGROUNDS / TEXTS).
+const COUNTER_BG: Record<string, [string, string]> = {
+  black: ['#000000', '#16161a'], graphite: ['#26282c', '#3e4146'], red: ['#460a0c', '#78181c'], navy: ['#0e183a', '#203468'],
+  plum: ['#5a2e63', '#924d8a'], forest: ['#10341e', '#225a34'], wine: ['#4c0e1e', '#7c1e34'], violet: ['#341a60', '#5a3496'],
+  midnight: ['#0a0c1e', '#1a1e40'], white: ['#ececee', '#ffffff'],
+}
+const COUNTER_TEXT: Record<string, [string, string]> = {
+  white: ['#ffffff', '#bebec6'], red: ['#e5383b', '#f09698'], cyan: ['#5adcff', '#aae1f0'], yellow: ['#ffd60a', '#f0de96'],
+  green: ['#50e678', '#aae6b9'], pink: ['#fd74af', '#d5a2d4'], orange: ['#ff8c28', '#f5be8c'], black: ['#0c0c0e', '#46464e'],
+}
+const COUNTER_SPOTS: [string, string, number, number][] = [
+  ['Top left', 'top-left', 1, 1], ['Top middle', 'top', 50, 1], ['Top right', 'top-right', 99, 1],
+  ['Bottom left', 'bottom-left', 1, 99], ['Bottom right', 'bottom-right', 99, 99],
+]
+
+/** A counter setting as the game reads it: the chosen value, or the engine's default. */
+function counterValue(key: string): string {
+  const v = pending[key] ?? S.values[key] ?? 'default'
+  if (v !== 'default') return v
+  return S.definitions.find(d => d.key === key)?.defaultDetail ?? ''
+}
+function percentOf(key: string, fallback: number): number {
+  const n = parseFloat(counterValue(key))
+  return Number.isFinite(n) ? n : fallback
+}
+
+function counterPreview(): string {
+  if (!S.definitions.some(d => d.key === 'counter_x')) {
+    return `<div class="card empty"><strong>Needs Hotwire's engine</strong>The movable F9 counter is part of Hotwire's engine (hotwire-core 0.2 or newer).</div>`
+  }
+  const x = percentOf('counter_x', 1)
+  const y = percentOf('counter_y', 1)
+  const opacity = percentOf('counter_opacity', 50) / 100
+  const size = percentOf('counter_size', 100) / 100
+  const [bg1, bg2] = COUNTER_BG[counterValue('counter_background')] ?? COUNTER_BG.black
+  const [fig, lab] = COUNTER_TEXT[counterValue('counter_text')] ?? COUNTER_TEXT.white
+  const detail = counterValue('counter_detail') !== 'off'
+  const alpha = Math.round(opacity * 255).toString(16).padStart(2, '0')
+  const line = `<b style="color:${fig}">144</b><i style="color:${lab}">FPS</i>${detail ? `<b style="color:${fig}">6.9</b><i style="color:${lab}">ms</i><i style="color:${lab}">1%</i><b style="color:${fig}">118</b>` : ''}`
+  return `<div class="card counter-card">
+    <div class="hstack" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+      <div><b>Where the F9 counter sits</b><div class="small">Drag it anywhere on the screen. Press F9 in game to show it (F9 again for the full panel). Press Save to keep it.</div></div>
+      <div class="hstack">${COUNTER_SPOTS.map(([name, id, sx, sy]) => `<button class="btn sm ghost" data-action="counter-spot" data-x="${sx}" data-y="${sy}" data-tip="${esc(name)}">${esc(name)}</button>`).join('')}</div>
+    </div>
+    <div class="counter-screen" id="counter-screen">
+      <div class="counter-hud"><span></span><span></span></div>
+      <div class="counter-mock" id="counter-mock" data-tip="Drag me" style="left:${x}%;top:${y}%;transform:translate(-${x}%,-${y}%);--k:${size};background:linear-gradient(135deg,${bg1}${alpha},${bg2}${alpha})">${line}</div>
+    </div>
+    <div class="small" id="counter-where" style="margin-top:6px">${Math.round(x)}% across, ${Math.round(y)}% down</div>
+  </div>`
+}
+
+function setCounterSpot(x: number, y: number): void {
+  const pick = (key: string, n: number) => {
+    const want = `${Math.max(0, Math.min(100, Math.round(n)))}%`
+    const def = S.definitions.find(d => d.key === key)
+    setValue(key, def?.choices.includes(want) ? want : 'default')
+  }
+  pick('counter_x', x)
+  pick('counter_y', y)
+}
+
+on.action['counter-spot'] = t => {
+  setCounterSpot(Number(t.dataset.x), Number(t.dataset.y))
+  redraw()
+}
+
+// Dragging: the mock follows the pointer live; the spot is kept when it is let go.
+let drag: { dx: number; dy: number; x: number; y: number } | null = null
+function dragTo(ev: PointerEvent): void {
+  const screen = el('counter-screen')
+  const mock = el('counter-mock')
+  if (!drag || !screen || !mock) return
+  const r = screen.getBoundingClientRect()
+  const roomX = Math.max(1, r.width - mock.offsetWidth)
+  const roomY = Math.max(1, r.height - mock.offsetHeight)
+  drag.x = Math.max(0, Math.min(100, ((ev.clientX - r.left - drag.dx) / roomX) * 100))
+  drag.y = Math.max(0, Math.min(100, ((ev.clientY - r.top - drag.dy) / roomY) * 100))
+  mock.style.left = `${drag.x}%`
+  mock.style.top = `${drag.y}%`
+  mock.style.transform = `translate(-${drag.x}%,-${drag.y}%)`
+  const where = el('counter-where')
+  if (where) where.textContent = `${Math.round(drag.x)}% across, ${Math.round(drag.y)}% down`
+}
+document.addEventListener('pointerdown', ev => {
+  const mock = (ev.target as HTMLElement | null)?.closest?.('#counter-mock') as HTMLElement | null
+  if (!mock) return
+  const m = mock.getBoundingClientRect()
+  drag = { dx: ev.clientX - m.left, dy: ev.clientY - m.top, x: 0, y: 0 }
+  mock.setPointerCapture(ev.pointerId)
+  mock.classList.add('dragging')
+  ev.preventDefault()
+})
+document.addEventListener('pointermove', ev => { if (drag) dragTo(ev) })
+document.addEventListener('pointerup', ev => {
+  if (!drag) return
+  dragTo(ev)
+  const { x, y } = drag
+  drag = null
+  setCounterSpot(x, y)
+  redraw()
+})
