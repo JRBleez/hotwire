@@ -2,6 +2,12 @@
 
 Base: VODKA 0.7.0. Each line is one `engine:` commit. Newest first.
 
+## 0.4.2
+
+- Menus & map keys are exactly the On foot keys (with their Everywhere keys, as on foot) plus the Menus keys; an
+  Everywhere key the On foot keys take over (e.g. C for crouch while look behind is C) no longer also presses its
+  Everywhere button in menus (0.4.1 pressed both).
+
 ## 0.4.1
 
 - **Prompts tell the truth on the map and in menus.** The title's key-cap pictures are made once, one key per

@@ -566,7 +566,8 @@ impl Controls {
                 for k in self.pressing(situation, name) {
                     add(k, &mut keys);
                 }
-                if situation != Section::Everywhere {
+                // (Menus take their Everywhere keys through the On foot keys below.)
+                if situation != Section::Everywhere && situation != Section::Menus {
                     for k in self.pressing(Section::Everywhere, name) {
                         if !used.iter().any(|u| same_key(u, &k)) {
                             add(k, &mut keys);
@@ -822,6 +823,19 @@ mod tests {
         // Space presses X too: boats jump and the cinematic camera Auto Drives.
         assert_eq!(line(&driving, "X"), "Space");
         assert_eq!(line(&driving, "Handbrake"), "Space");
+    }
+
+    #[test]
+    fn in_menus_a_key_does_what_it_does_on_foot_not_two_things() {
+        // JRadBleez's file: C crouches on foot, and look behind is C, Mouse3 everywhere.
+        let text = set_keys(&default_text(), Section::OnFoot, "crouch", &["C".into()]).unwrap();
+        let c = parse(&text);
+        let foot = c.vodka_text(Section::OnFoot);
+        let menus = c.vodka_text(Section::Menus);
+        assert_eq!(line(&foot, "LS"), "C");
+        assert_eq!(line(&foot, "RS"), "Mouse3");
+        assert_eq!(line(&menus, "LS"), "C");
+        assert_eq!(line(&menus, "RS"), "Mouse3", "C is crouch's button here too, not both");
     }
 
     #[test]
