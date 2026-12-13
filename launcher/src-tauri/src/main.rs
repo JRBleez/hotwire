@@ -576,6 +576,13 @@ fn main() {
             pc_fix,
             find_saves,
             import_saves,
+            mods_status,
+            kerosene_latest,
+            kerosene_install,
+            kerosene_uninstall,
+            mods_import,
+            mod_set_enabled,
+            mod_remove,
         ])
         .run(tauri::generate_context!())
         .expect("Hotwire failed to start");

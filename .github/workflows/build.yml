@@ -37,6 +37,10 @@ jobs:
       - name: Check the UI (TypeScript)
         run: npm run build
 
+      - name: Check every UI command is registered
+        working-directory: .
+        run: python tools/check-commands.py
+
       - name: Rust tests
         working-directory: launcher/src-tauri
         run: cargo test --locked
