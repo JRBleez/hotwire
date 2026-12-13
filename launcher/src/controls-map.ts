@@ -27,6 +27,8 @@ export interface OnKey {
   short: string
   title: string
   cat: Category
+  /** This is the action's main key: the one that gets its name in the picture. */
+  primary: boolean
 }
 
 interface Cap {
@@ -103,6 +105,8 @@ export interface MapInput {
   on: (name: string) => OnKey[]
   blocked: (code: string) => string
   selected: string
+  /** Name every key, not only each action's main key. */
+  all: boolean
 }
 
 /* ---------- names around the keyboard ---------- */
@@ -117,6 +121,11 @@ interface Callout {
   ax: number // the key's middle
   ay: number // its top (label above) or bottom (below), from the keyboard's top
   up: boolean
+  /** A home-row key: its name may go above or below, wherever there's room. */
+  flex: boolean
+  /** Where its line starts if the name goes above / below. */
+  ayUp: number
+  ayDown: number
   tip: string
   tier: number
   lx: number // the label's middle
@@ -125,23 +134,32 @@ interface Callout {
 /** Rough width of `text` drawn at FONT in bold capitals. */
 const textWidth = (text: string) => text.length * FONT * 0.68 + 0.1
 
-/** Puts each side's labels in rows so none overlap, nearest the keyboard first. */
+/** Puts the names in rows above and below so none overlap, nearest the keyboard first. A
+ *  home-row name goes to whichever side has room nearer the keyboard. */
 function arrange(callouts: Callout[], width: number): void {
-  for (const up of [true, false]) {
-    const side = callouts.filter(c => c.up === up).sort((a, b) => a.ax - b.ax)
-    const ends: number[] = []
-    for (const c of side) {
-      const w = textWidth(c.text)
-      const lx = Math.min(Math.max(c.ax, w / 2), width - w / 2)
-      let tier = ends.findIndex(end => lx - w / 2 > end + LABEL_GAP)
-      if (tier < 0) {
-        tier = ends.length
-        ends.push(-Infinity)
-      }
-      ends[tier] = lx + w / 2
-      c.tier = tier
-      c.lx = lx
+  const ends: Record<'up' | 'down', number[]> = { up: [], down: [] }
+  const fit = (side: 'up' | 'down', lx: number, w: number) => {
+    const t = ends[side].findIndex(end => lx - w / 2 > end + LABEL_GAP)
+    return t < 0 ? ends[side].length : t
+  }
+  // Fixed names first, so the flexible ones fill the gaps.
+  const order = [...callouts].sort((a, b) => Number(a.flex) - Number(b.flex) || a.ax - b.ax)
+  for (const c of order) {
+    const w = textWidth(c.text)
+    const lx = Math.min(Math.max(c.ax, w / 2), width - w / 2)
+    let side: 'up' | 'down' = c.up ? 'up' : 'down'
+    if (c.flex) {
+      const up = fit('up', lx, w)
+      const down = fit('down', lx, w)
+      side = up < down ? 'up' : 'down'
+      c.up = side === 'up'
+      c.ay = c.up ? c.ayUp : c.ayDown
     }
+    const tier = fit(side, lx, w)
+    if (tier === ends[side].length) ends[side].push(-Infinity)
+    ends[side][tier] = lx + w / 2
+    c.tier = tier
+    c.lx = lx
   }
 }
 
@@ -153,28 +171,37 @@ export function renderMap(m: MapInput): string {
   const my = (kbH - MOUSE_H) / 2 + 0.2
   const sel = m.selected.toUpperCase()
   const callouts: Callout[] = []
-  const describe = (label: string, acts: OnKey[]) => {
-    if (!acts.length) return { text: '', colour: '', tip: `${label}: nothing here. Click to give it an action.` }
+  // The names drawn: each action's main key only (unless `all`), once per key name (both Shifts
+  // are one key to the engine), and two actions on one key always.
+  const named = new Set<string>()
+  const describe = (label: string, name: string, acts: OnKey[]) => {
+    if (!acts.length) return { text: '', colour: '', tip: `${label}: nothing here. Click to give it an action.`, label: false }
+    const shown = m.all || acts.length > 1 ? acts : acts.filter(a => a.primary)
+    const first = !named.has(name.toUpperCase())
+    named.add(name.toUpperCase())
     return {
-      text: acts.map(a => a.short).join(' / ').toUpperCase(),
+      text: shown.length && first ? shown.map(a => a.short).join(' / ').toUpperCase() : '',
       colour: acts.length > 1 ? CLASH : colourOf(acts[0].cat),
       tip: `${label}: ${acts.map(a => a.title).join(', ')}${acts.length > 1 ? ' (two actions on one key)' : ''}`,
+      label: true,
     }
   }
-  const call = (name: string, d: { text: string; colour: string; tip: string }, ax: number, ay: number, up: boolean) =>
-    callouts.push({ name, text: d.text, colour: d.colour, ax, ay, up, tip: d.tip, tier: 0, lx: ax })
+  const call = (name: string, d: { text: string; colour: string; tip: string }, ax: number, ay: number, up: boolean, flex = false, ayUp = ay, ayDown = ay) => {
+    if (d.text) callouts.push({ name, text: d.text, colour: d.colour, ax, ay, up, flex, ayUp, ayDown, tip: d.tip, tier: 0, lx: ax })
+  }
 
   // Keys
   const keyEls = caps.map(c => {
     const name = m.keyName(c.code)
     const why = m.blocked(c.code) || (name ? '' : `${c.legend} can't be bound`)
     const acts = name && !why ? m.on(name) : []
-    const d = describe(c.legend, acts)
+    const d = describe(c.legend, name, acts)
     const up = c.y < 2.5
-    if (d.text) call(name, d, c.x + (c.w - 0.1) / 2, up ? c.y : c.y + c.h - 0.1, up)
-    const cls = ['kk', why ? 'off' : '', d.text ? 'bound' : '', name && name.toUpperCase() === sel ? 'sel' : ''].filter(Boolean).join(' ')
+    const home = c.y > 2.5 && c.y < 3.5
+    call(name, d, c.x + (c.w - 0.1) / 2, up ? c.y : c.y + c.h - 0.1, up, home, c.y, c.y + c.h - 0.1)
+    const cls = ['kk', why ? 'off' : '', d.label ? 'bound' : '', name && name.toUpperCase() === sel ? 'sel' : ''].filter(Boolean).join(' ')
     const fs = c.legend.length > 3 ? 0.24 : c.legend.length > 1 ? 0.28 : 0.34
-    return `<g class="${cls}"${d.text ? ` style="--c:${d.colour}"` : ''}${why ? '' : ` data-action="ctl-mapkey" data-name="${esc(name)}"`} data-tip="${esc(why || d.tip)}">`
+    return `<g class="${cls}"${d.label ? ` style="--c:${d.colour}"` : ''}${why ? '' : ` data-action="ctl-mapkey" data-name="${esc(name)}"`} data-tip="${esc(why || d.tip)}">`
       + `<rect x="${c.x}" y="${c.y}" width="${c.w - 0.1}" height="${c.h - 0.1}" rx="0.12"/>`
       + `<text x="${c.x + (c.w - 0.1) / 2}" y="${c.y + (c.h - 0.1) / 2}" font-size="${fs}">${esc(c.legend)}</text></g>`
   })
@@ -186,10 +213,10 @@ export function renderMap(m: MapInput): string {
   const zone = (id: string, shape: string, ax: number, ay: number, up: boolean) => {
     const p = MOUSE_PARTS.find(q => q[0] === id)!
     const name = m.mouseName(p)
-    const d = describe(p[3], m.on(name))
-    if (d.text) call(name, d, ax, ay, up)
-    const cls = ['mz', d.text ? 'bound' : '', name.toUpperCase() === sel ? 'sel' : ''].filter(Boolean).join(' ')
-    return `<g class="${cls}"${d.text ? ` style="--c:${d.colour}"` : ''} data-action="ctl-mapkey" data-name="${esc(name)}" data-tip="${esc(d.tip)}">${shape}</g>`
+    const d = describe(p[3], name, m.on(name))
+    call(name, d, ax, ay, up)
+    const cls = ['mz', d.label ? 'bound' : '', name.toUpperCase() === sel ? 'sel' : ''].filter(Boolean).join(' ')
+    return `<g class="${cls}"${d.label ? ` style="--c:${d.colour}"` : ''} data-action="ctl-mapkey" data-name="${esc(name)}" data-tip="${esc(d.tip)}">${shape}</g>`
   }
   const mouse = `<rect class="mbody" x="${mx}" y="${my}" width="${MOUSE_W}" height="${MOUSE_H}" rx="${half}"/>`
     + zone('m1', `<path d="M${mx} ${my + half} A${half} ${half} 0 0 1 ${wx - 0.03} ${my} L${wx - 0.03} ${my + btnH} L${mx} ${my + btnH} Z"/>`, mx + half * 0.45, my + 0.17, true)

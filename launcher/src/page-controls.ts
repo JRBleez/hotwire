@@ -278,6 +278,7 @@ let loadedKey = ''
 // The keyboard and mouse picture
 let mapPick = ''
 let mapLayout: Layout = (() => { try { return localStorage.getItem('hotwire.keyboardLayout') === 'tkl' ? 'tkl' : 'full' } catch { return 'full' } })()
+let mapAll = (() => { try { return localStorage.getItem('hotwire.keyboardNames') === 'all' } catch { return false } })()
 let mapShown = (() => { try { return localStorage.getItem('hotwire.keyboardMap') !== 'hidden' } catch { return true } })()
 
 function loadKey(): string {
@@ -472,11 +473,21 @@ function inSituation(b: Bind, sit: string): string | null {
   const t = b[2].replace(/\s+\(.*$/, '').split(' / ')[0]
   return t.length > 14 ? `${t.slice(0, 13)}…` : t
 }
+/** The four movement binds share one name in the picture, on the forward key. */
+const MOVE_GROUP: Record<string, string[]> = { vodka: ['MoveUp', 'MoveDown', 'MoveLeft', 'MoveRight'], larp: ['move_up', 'move_down', 'move_left', 'move_right'] }
 function onKey(binds: Bind[], name: string, sit: string): OnKey[] {
   const out: OnKey[] = []
+  const move = MOVE_GROUP[usesControlsIni() ? 'larp' : 'vodka']
   for (const b of binds) {
-    const shortName = inSituation(b, sit)
-    if (shortName && bindValue(b[0]).some(k => k.toUpperCase() === name.toUpperCase())) out.push({ key: b[0], short: shortName, title: b[2].replace(/\s+\(.*$/, ''), cat: categoryOf(b, sit) })
+    let shortName = inSituation(b, sit)
+    const keys = bindValue(b[0])
+    if (!shortName || !keys.some(k => k.toUpperCase() === name.toUpperCase())) continue
+    let primary = keys[0].toUpperCase() === name.toUpperCase()
+    if (move.includes(b[0])) {
+      primary = primary && b[0] === move[0]
+      if (b[0] === move[0]) shortName = sit === 'driving' ? 'Drive' : 'Move'
+    }
+    out.push({ key: b[0], short: shortName, title: b[2].replace(/\s+\(.*$/, ''), cat: categoryOf(b, sit), primary })
   }
   return out
 }
@@ -494,6 +505,7 @@ function renderKeyboardMap(binds: Bind[]): string {
       return f && RESERVED_F().includes(Number(f[1])) ? `${code} is one of the engine's own hotkeys` : ''
     },
     selected: mapPick,
+    all: mapAll,
   })
   let pick = ''
   if (mapPick) {
@@ -508,6 +520,7 @@ function renderKeyboardMap(binds: Bind[]): string {
       <div><b>${esc(sitName)}</b> <span class="small">Click a key, mouse button or name to change it.${larp ? '' : ' Each key presses one controller button, so it does that button\'s job in every situation.'}</span></div>
       <div class="hstack">
         <div class="seg">${([['full', 'Full size'], ['tkl', 'Tenkeyless']] as [Layout, string][]).map(([v, l]) => `<button data-seg="ctl-maplayout" data-value="${v}" aria-pressed="${mapLayout === v}">${l}</button>`).join('')}</div>
+        <label class="hstack small" style="gap:6px" data-tip="Name every key, not only each action's main key"><span>All names</span><span class="switch"><input type="checkbox" data-toggle="ctl-mapall"${mapAll ? ' checked' : ''}><span></span></span></label>
         <button class="btn sm ghost" data-action="ctl-maptoggle" data-tip="Hide the picture">Hide</button>
       </div>
     </div>
@@ -630,6 +643,11 @@ on.action['ctl-mapkey'] = t => { const n = t.dataset.name ?? ''; mapPick = mapPi
 on.action['ctl-maptoggle'] = () => {
   mapShown = !mapShown
   try { localStorage.setItem('hotwire.keyboardMap', mapShown ? 'shown' : 'hidden') } catch { /* only a convenience */ }
+  redraw()
+}
+on.toggle['ctl-mapall'] = t => {
+  mapAll = (t as HTMLInputElement).checked
+  try { localStorage.setItem('hotwire.keyboardNames', mapAll ? 'all' : 'main') } catch { /* only a convenience */ }
   redraw()
 }
 on.seg['ctl-maplayout'] = (_t, value) => {
