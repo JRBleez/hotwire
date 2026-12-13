@@ -50,22 +50,27 @@ export const S = {
 }
 
 export const ENGINE_INFO: Record<EngineId, { name: string; exe: string; short: string; tip: string }> = {
-  larpcity: {
-    name: 'LarpCity',
-    exe: 'LarpCity\'s bin\\larp.exe',
-    short: 'PC keys that feel right (Shift sprints, Space jumps), the F9 performance panel, NVIDIA / AMD / Intel Arc builds.',
-    tip: 'LarpCity by the LarpCity team. Its keyboard and mouse keys live in controls.ini.',
+  hotwire: {
+    name: 'Hotwire',
+    exe: 'hotwire-core.exe',
+    short: 'Hotwire\'s own engine: built from VODKA, with the best of LarpCity added one piece at a time. Comes with Hotwire.',
+    tip: 'Hotwire\'s engine (hotwire-core), built from VODKA by skuza with features from LarpCity. It ships in the engine folder beside Hotwire.exe and updates with Hotwire.',
   },
   vodka: {
     name: 'VODKA',
     exe: 'vodka.exe',
-    short: 'Fast, with live controller / keyboard button prompts, built-in ultrawide and frame-generation unlocker.',
+    short: 'The backup: plain VODKA, downloaded and updated from its official releases.',
     tip: 'VODKA by skuza. Its keys live in bindings.ini.',
   },
 }
 
 export function engine(): EngineId {
-  return S.config?.engine === 'larpcity' ? 'larpcity' : 'vodka'
+  return S.config?.engine === 'vodka' ? 'vodka' : 'hotwire'
+}
+
+/** The active engine reads controls.ini (LarpCity's format) instead of VODKA's bindings.ini. */
+export function usesControlsIni(): boolean {
+  return engine() === 'hotwire' && !!S.boot?.hotwireControlsIni
 }
 
 export function esc(text: unknown): string {

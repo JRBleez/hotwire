@@ -1,12 +1,14 @@
 /* ============================================================================
- * Hotwire — Controls. One page, two engines:
- *   LarpCity -> its controls.ini (action names like sprint = SPACE)
- *   VODKA    -> its bindings.ini (pad buttons like A = Space)
+ * Hotwire — Controls. One page, two key-file formats:
+ *   controls.ini (LarpCity's format: action names like sprint = SPACE), which Hotwire's engine
+ *     reads once the keyboard and mouse port lands (bootstrap hotwireControlsIni)
+ *   bindings.ini (VODKA's format: pad buttons like A = Space), read by VODKA and, until then,
+ *     by Hotwire's engine
  * Press Change, then a key or mouse button. Esc cancels, Delete clears.
  * The two files are never mixed up: each engine's backend refuses the other's.
  * ============================================================================ */
 import { invoke } from '@tauri-apps/api/core'
-import { S, engine, esc, icons, notice, on, redraw, errorText, confirmDialog } from './core'
+import { ENGINE_INFO, S, engine, esc, icons, notice, on, redraw, errorText, confirmDialog, usesControlsIni } from './core'
 import type { Bindings, BindingsPayload } from './types'
 
 /* ---------- key names ---------- */
@@ -44,7 +46,7 @@ const PUNCT_VK: Record<string, string> = {
 }
 /** A keyboard key as the active engine's file names it, or '' when it has no name for it. */
 function keyName(code: string): string {
-  const larp = engine() === 'larpcity'
+  const larp = usesControlsIni()
   let m = code.match(/^Key([A-Z])$/)
   if (m) return m[1]
   m = code.match(/^Digit(\d)$/)
@@ -63,7 +65,7 @@ function keyName(code: string): string {
   if (both[code]) return larp ? both[code][0] : both[code][1]
   return (larp ? PUNCT_LARP : PUNCT_VK)[code] ?? ''
 }
-const mouseName = (n: 3 | 4 | 5) => (engine() === 'larpcity' ? `MOUSE${n}` : `Mouse${n}`)
+const mouseName = (n: 3 | 4 | 5) => (usesControlsIni() ? `MOUSE${n}` : `Mouse${n}`)
 
 function list(v: string | string[] | undefined): string[] {
   const parts = Array.isArray(v) ? v : String(v ?? '').split(',')
@@ -211,7 +213,7 @@ const VODKA_LARP_STYLE: Record<string, string[]> = {
 /** VODKA reads these as one key only; a second key makes it reject the whole bindings.ini
  *  and turn keyboard and mouse off for the session. */
 const VODKA_SINGLE = new Set(['Headlights', 'QuickThrow', 'SwitchShoulder', 'Dive', 'VehicleAim', 'Handbrake', 'AircraftYawLeft', 'AircraftYawRight', 'RightStickMouse'])
-const singleKey = (key: string): boolean => engine() !== 'larpcity' && VODKA_SINGLE.has(key)
+const singleKey = (key: string): boolean => !usesControlsIni() && VODKA_SINGLE.has(key)
 
 /* ---------- state ---------- */
 let group = 'foot'
@@ -242,7 +244,7 @@ export async function loadControls(force = false): Promise<void> {
   capture = null
   loading = true
   try {
-    if (engine() === 'larpcity') {
+    if (usesControlsIni()) {
       const payload = await invoke<{ path: string; exists: boolean; values: Record<string, string> }>('load_controls', { config: S.config })
       larpSaved = payload.values
       larpEdit = { ...payload.values }
@@ -303,16 +305,16 @@ function vodkaChanges(): number {
 }
 
 export function controlsDirty(): number {
-  if (engine() === 'larpcity') return Object.keys(larpChanges()).filter(k => k !== 'profile').length || (larpChanges().profile ? 1 : 0)
+  if (usesControlsIni()) return Object.keys(larpChanges()).filter(k => k !== 'profile').length || (larpChanges().profile ? 1 : 0)
   return vodkaChanges()
 }
 
 /* ---------- rendering ---------- */
 function bindValue(key: string): string[] {
-  return engine() === 'larpcity' ? list(larpEdit[key]) : list(vodkaEdit?.keys[key])
+  return usesControlsIni() ? list(larpEdit[key]) : list(vodkaEdit?.keys[key])
 }
 function bindSaved(key: string): string[] {
-  return engine() === 'larpcity' ? list(larpSaved?.[key]) : list(vodkaSaved?.keys[key])
+  return usesControlsIni() ? list(larpSaved?.[key]) : list(vodkaSaved?.keys[key])
 }
 
 function clashes(binds: Bind[]): Map<string, string[]> {
@@ -340,7 +342,7 @@ function bindRow(b: Bind, clash?: string[]): string {
     : cur.length
       ? cur.map(k => `<span class="cap" data-tip="${esc(k)}">${esc(keyLabel(k))}</span>`).join('')
       : '<span class="cap none">No key</span>'
-  const classic = engine() === 'larpcity' ? LARP_CLASSIC[key] : VODKA_LARP_STYLE[key]?.join(', ')
+  const classic = usesControlsIni() ? LARP_CLASSIC[key] : VODKA_LARP_STYLE[key]?.join(', ')
   const tags = `${dirty ? '<span class="tag unsaved">Not saved</span>' : ''}${clash ? `<span class="tag clash">Same key as ${esc(clash.join(', '))}</span>` : ''}`
   return `<div class="row${dirty ? ' dirty' : ''}${capturing ? ' capturing' : ''}">
     <div class="row-info"><div class="row-title">${esc(title)}${tags}</div>${desc ? `<div class="row-desc">${esc(desc)}</div>` : ''}</div>
@@ -413,7 +415,7 @@ export function renderControls(): string {
   if (!S.ready) return `<div class="card empty"><strong>Set up the engine first</strong>Point Hotwire at the game and the engine on the Play page.</div>`
   if (loading) return `<div class="card empty">Loading your keys...</div>`
   if (loadError) return `<div class="card empty"><strong>Couldn't read your keys</strong>${esc(loadError)}<div style="margin-top:12px"><button class="btn sm" data-action="ctl-reload">${icons.refresh} Try again</button></div></div>`
-  const larp = engine() === 'larpcity'
+  const larp = usesControlsIni()
   if (larp ? !larpSaved : !vodkaEdit) return `<div class="card empty">Loading your keys...</div>`
   const binds = larp ? [...LARP_BINDS.filter(b => b[0] in larpEdit || b[0] in (larpSaved ?? {}))] : VODKA_BINDS
   if (larp) for (const k of Object.keys(larpEdit)) if (!LARP_BINDS.some(b => b[0] === k) && !LARP_OPTS.some(o => o[0] === k) && k !== 'profile' && k !== 'stick_drag_range') binds.push([k, 'other', k.replace(/_/g, ' '), ''])
@@ -430,9 +432,9 @@ export function renderControls(): string {
   return `
     <div class="card" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
       <div style="flex:1;min-width:260px">
-        <b>${larp ? 'LarpCity keys' : 'VODKA keys'}</b>
+        <b>${esc(ENGINE_INFO[engine()].name)} keys</b>
         ${larp ? `<span class="chip ${profile === 'custom' ? 'hot' : ''}" style="margin-left:8px">${profile === 'custom' ? 'Your own keys' : profile === 'modern' ? 'Modern PC' : 'Classic PC'}</span>` : ''}
-        <div class="small">Press Change, then the key or mouse button you want. ${larp ? 'Saved to controls.ini; the game picks it up at the next start (F10 in game edits the same file live).' : 'Saved to bindings.ini; VODKA reloads it even while you play.'}</div>
+        <div class="small">Press Change, then the key or mouse button you want. ${larp ? 'Saved to controls.ini; the game picks it up at the next start (F10 in game edits the same file live).' : 'Saved to bindings.ini; the engine reloads it even while you play.'}</div>
       </div>
       <div class="hstack">
         ${larp
@@ -455,7 +457,7 @@ export function renderControls(): string {
 /* ---------- editing ---------- */
 function setBind(key: string, keys: string[]): void {
   if (singleKey(key)) keys = keys.slice(-1)
-  if (engine() === 'larpcity') larpEdit[key] = keys.length ? keys.join(', ') : 'none'
+  if (usesControlsIni()) larpEdit[key] = keys.length ? keys.join(', ') : 'none'
   else if (vodkaEdit) vodkaEdit.keys[key] = keys
 }
 
@@ -485,7 +487,7 @@ export function captureKey(e: KeyboardEvent): boolean {
   if (e.code === 'Escape') { capture = null; notice('Not changed.'); redraw(); return true }
   if (e.code === 'Delete') { setBind(capture.key, []); capture = null; notice('Key removed. Press Save to keep it.'); redraw(); return true }
   const fkey = e.code.match(/^F(\d{1,2})$/)
-  const reserved = engine() === 'larpcity' ? [7, 8, 9, 10] : [5, 6, 7, 8, 9, 10]
+  const reserved = usesControlsIni() ? [7, 8, 9, 10] : [5, 6, 7, 8, 9, 10]
   if (fkey && reserved.includes(Number(fkey[1]))) {
     notice(`${e.code} is one of the engine's own hotkeys. Pick another key.`, true)
     return true
@@ -523,14 +525,14 @@ on.action['ctl-add'] = t => startCapture(t.dataset.key ?? '', true)
 on.action['ctl-clear'] = t => { setBind(t.dataset.key ?? '', []); redraw() }
 on.action['ctl-default'] = t => {
   const key = t.dataset.key ?? ''
-  const def = engine() === 'larpcity' ? list(LARP_CLASSIC[key]) : VODKA_LARP_STYLE[key] ?? []
+  const def = usesControlsIni() ? list(LARP_CLASSIC[key]) : VODKA_LARP_STYLE[key] ?? []
   setBind(key, def)
   redraw()
 }
 on.action['ctl-reload'] = async () => { await loadControls(true); redraw() }
 on.action['ctl-open'] = async () => { try { await invoke('open_controls') } catch (error) { notice(error, true) } }
 on.action['ctl-undo'] = () => {
-  if (engine() === 'larpcity') { larpEdit = { ...(larpSaved ?? {}) }; larpProfileNew = null } else if (vodkaSaved) vodkaEdit = structuredClone(vodkaSaved)
+  if (usesControlsIni()) { larpEdit = { ...(larpSaved ?? {}) }; larpProfileNew = null } else if (vodkaSaved) vodkaEdit = structuredClone(vodkaSaved)
   capture = null
   notice('Changes undone.')
   redraw()
@@ -583,7 +585,7 @@ on.input['ctl-vopt'] = (t, value, key) => {
 }
 on.action['ctl-save'] = async () => {
   try {
-    if (engine() === 'larpcity') {
+    if (usesControlsIni()) {
       if (S.process?.active) { notice('Close the game first: its F10 menu writes controls.ini while it runs.', true); return }
       const changes = larpChanges()
       const payload = await invoke<{ values: Record<string, string>; exists: boolean }>('save_controls', { config: S.config, changes })
@@ -596,7 +598,7 @@ on.action['ctl-save'] = async () => {
       const payload = await invoke<BindingsPayload>('save_bindings', { bindingsPath: S.config.paths.bindings, gameDir: S.config.paths.gameDir, bindings: vodkaEdit })
       vodkaSaved = payload.bindings
       vodkaEdit = structuredClone(payload.bindings)
-      notice('Keys saved. VODKA picks them up even mid-game.')
+      notice('Keys saved. The engine picks them up even mid-game.')
     }
   } catch (error) {
     notice(error, true)

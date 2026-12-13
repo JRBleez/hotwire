@@ -28,7 +28,7 @@ export const ENGINES: Credit[] = [
     name: 'LarpCity',
     by: 'The LarpCity team and contributors',
     what:
-      "One of the two engines Hotwire runs. Hotwire's keyboard and mouse model, the F9 performance panel, the in-game F10 menu and the NVIDIA / AMD / Intel Arc builds come from LarpCity.",
+      "Hotwire's engine takes chosen LarpCity features, ported in one at a time: first its keyboard and mouse model, then the F9 performance panel, the in-game F10 menu and its AMD / Intel Arc work.",
     license: 'GPL-3.0-or-later',
     links: [{ key: 'credit-larpcity', label: 'github.com/larpcity/larp' }],
   },
@@ -36,7 +36,7 @@ export const ENGINES: Credit[] = [
     name: 'VODKA',
     by: 'skuza',
     what:
-      "The other engine Hotwire runs, and the base of Hotwire's launcher itself: the Tauri app, PC Setup checks, runtime downloads, live controller / keyboard button prompts and much more.",
+      "The base of Hotwire's own engine (hotwire-core), Hotwire's backup engine, and the base of Hotwire's launcher itself: the Tauri app, PC Setup checks, runtime downloads, live controller / keyboard button prompts and much more.",
     license: 'GPL-3.0-or-later',
     links: [
       { key: 'credit-vodka', label: 'github.com/skuza-oss/vodka' },

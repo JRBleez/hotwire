@@ -1,8 +1,8 @@
 //! Hotwire: one-click Kerosene (the story-mode mod menu by ACDevkit) and `.asi` add-ons.
 //!
 //! Layout, from Kerosene's own INSTALL.txt:
-//! - VODKA: `xinput1_4.dll` (the loader) beside vodka.exe, and `mods\` beside vodka.exe.
-//! - LarpCity: `bin\xinput1_4.dll`, and `mods\` in LarpCity's folder (the parent of `bin`).
+//! - VODKA and Hotwire's engine (VODKA-based): `xinput1_4.dll` (the loader) and `mods\` beside the
+//!   engine program (vodka.exe or hotwire-core.exe).
 //!
 //! `mods\` holds `ViceHook.dll` (the script hook), `Kerosene.asi` (the menu), `Kerosene\` (its data,
 //! including the user's own settings, which release zips never contain) and any add-on `.asi` files.
@@ -48,15 +48,9 @@ pub struct Layout {
 impl Layout {
     pub fn for_config(config: &Config) -> Result<Self> {
         let exe = &config.paths.larp_exe;
-        ensure!(exe.is_file(), "Set up the engine first: Hotwire needs to know where {} is", if config.is_larpcity() { "larp.exe" } else { "vodka.exe" });
+        ensure!(exe.is_file(), "Set up the engine first: Hotwire needs to know where the engine program is");
         let exe_dir = exe.parent().context("The engine path has no folder")?.to_owned();
-        if config.is_larpcity() {
-            // LarpCity: <root>\bin\larp.exe, loader in bin, mods in <root>\mods.
-            let root = exe_dir.parent().map(Path::to_owned).unwrap_or_else(|| exe_dir.clone());
-            Ok(Self { mods_dir: root.join("mods"), loader_dir: exe_dir, root })
-        } else {
-            Ok(Self { mods_dir: exe_dir.join("mods"), loader_dir: exe_dir.clone(), root: exe_dir })
-        }
+        Ok(Self { mods_dir: exe_dir.join("mods"), loader_dir: exe_dir.clone(), root: exe_dir })
     }
 
     fn loader(&self) -> PathBuf {
@@ -456,7 +450,7 @@ fn same_contents(file: &mut fs::File, path: &Path) -> Result<bool> {
 fn install_zip_file(layout: &Layout, file: &mut fs::File, replace_loader: bool) -> Result<String> {
     file.seek(SeekFrom::Start(0))?;
     let mut archive = ZipArchive::new(file).context("That isn't a zip file Hotwire can open")?;
-    ensure!(is_kerosene_zip(&mut archive), "That zip isn't a Kerosene release for LarpCity or VODKA (it needs bin\\xinput1_4.dll and mods\\Kerosene.asi). Use the Kerosene-…-larp.zip, not the victory-darner one.");
+    ensure!(is_kerosene_zip(&mut archive), "That zip isn't a Kerosene release for Hotwire or VODKA (it needs bin\\xinput1_4.dll and mods\\Kerosene.asi). Use the Kerosene-…-larp.zip, not the victory-darner one.");
     ensure!(archive.len() <= MAX_ENTRIES, "That zip has too many files");
     let before = status(layout);
     ensure!(

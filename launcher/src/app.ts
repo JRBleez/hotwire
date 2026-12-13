@@ -11,7 +11,7 @@ import iconUrl from './assets/icon.png'
 import { renderCredits } from './credits'
 import { PALETTE_PRESETS, buildThemeForPreset, detectActivePreset } from './palette'
 import {
-  ENGINE_INFO, S, applyTheme, confirmDialog, dispatch, drawNotice, el, engine, errorText, esc, formatBytes,
+  ENGINE_INFO, S, applyTheme, confirmDialog, dispatch, drawNotice, el, engine, errorText, esc, formatBytes, usesControlsIni,
   formatDuration, icons, ingestLog, notice, on, redraw, refreshReady, row, saveConfig, select, setRenderer, stars, toggle,
   type PageId,
 } from './core'
@@ -28,7 +28,7 @@ const PAGES: { id: PageId; name: string; icon: string; sub: string }[] = [
   { id: 'controls', name: 'Controls', icon: icons.keyboard, sub: 'Keyboard and mouse keys for the engine you play on.' },
   { id: 'saves', name: 'Saves', icon: icons.save, sub: 'Bring your story saves over from other launchers.' },
   { id: 'mods', name: 'Mods & DLLs', icon: icons.puzzle, sub: 'Upscaler and frame-generation files, and mods.' },
-  { id: 'updates', name: 'Updates', icon: icons.refresh, sub: 'Download and update LarpCity and VODKA.' },
+  { id: 'updates', name: 'Updates', icon: icons.refresh, sub: 'Hotwire\'s engine, and the VODKA backup.' },
   { id: 'tools', name: 'Tools', icon: icons.wrench, sub: 'PC checks, folders, launch options, look and logs.' },
   { id: 'credits', name: 'Credits', icon: icons.heart, sub: 'Hotwire runs on other people\'s work. Here they are.' },
 ]
@@ -135,8 +135,8 @@ function renderEngineCard(): string {
   const cur = engine()
   const opt = (id: EngineId) => `<button class="engine-opt" data-action="engine" data-engine="${id}" aria-pressed="${id === cur}" data-tip="${esc(ENGINE_INFO[id].tip)}">
       <strong><span class="radio"></span>${esc(ENGINE_INFO[id].name)}</strong><small>${esc(ENGINE_INFO[id].short)}</small></button>`
-  return `<div class="section-h">Engine</div><div class="engine-pick">${opt('larpcity')}${opt('vodka')}</div>
-    <div class="small" style="margin-top:6px">Each engine keeps its own folders and its own key file. Switch any time; your game folder carries over.</div>`
+  return `<div class="section-h">Engine</div><div class="engine-pick">${opt('hotwire')}${opt('vodka')}</div>
+    <div class="small" style="margin-top:6px">Play on Hotwire's engine. VODKA is the backup if a Hotwire build ever gives you trouble. Switch any time; your game folder carries over.</div>`
 }
 
 function renderSetupSteps(): string {
@@ -145,7 +145,7 @@ function renderSetupSteps(): string {
   const x = st('larpExe')
   const steps: [keyof Paths, string, string, string][] = [
     ['gameDir', 'Choose your game folder', 'The folder with game_scarlett_master.exe in it', 'Choose folder'],
-    ['larpExe', `Find ${ENGINE_INFO[engine()].exe}`, engine() === 'larpcity' ? 'Inside your Larp folder: bin\\larp.exe. Its data, cache and controls are filled in for you.' : 'The vodka.exe in your VODKA folder. Its data and cache are filled in for you.', 'Browse'],
+    ['larpExe', `Find ${ENGINE_INFO[engine()].exe}`, engine() === 'hotwire' ? 'In the engine folder next to Hotwire.exe (engine\\hotwire-core.exe). Its data and cache are filled in for you.' : 'The vodka.exe in your VODKA folder. Its data and cache are filled in for you.', 'Browse'],
     ['dataDir', 'Data folder (saves and settings)', 'Usually filled in for you from the engine\'s folder', 'Choose folder'],
     ['cacheDir', 'Shader cache folder', 'Usually filled in for you from the engine\'s folder', 'Choose folder'],
   ]
@@ -209,6 +209,13 @@ async function switchEngine(next: EngineId): Promise<void> {
   const saved = S.config.enginePaths[next]
   S.config.engine = next
   S.config.paths = saved ? structuredClone(saved) : { gameDir: S.config.paths.gameDir, larpExe: '', dataDir: '', cacheDir: '', bindings: '', shaderReplace: '' }
+  if (!saved && next === 'hotwire') {
+    // Hotwire's engine comes with Hotwire: fill in its program, data and cache.
+    try {
+      const d = await invoke<Paths>('engine_defaults', { engine: next, exe: '' })
+      S.config.paths = { ...S.config.paths, larpExe: d.larpExe, dataDir: d.dataDir, cacheDir: d.cacheDir }
+    } catch { /* the setup steps ask */ }
+  }
   await saveConfig()
   resetSettingsState()
   forgetControls()
@@ -216,7 +223,7 @@ async function switchEngine(next: EngineId): Promise<void> {
   S.packages = []
   S.checks = []
   await refreshReady()
-  notice(saved ? `Switched to ${ENGINE_INFO[next].name}.` : `Switched to ${ENGINE_INFO[next].name}. Point Hotwire at ${ENGINE_INFO[next].exe} and it fills in the rest.`)
+  notice(saved || S.ready ? `Switched to ${ENGINE_INFO[next].name}.` : `Switched to ${ENGINE_INFO[next].name}. Point Hotwire at ${ENGINE_INFO[next].exe} and it fills in the rest.`)
   render()
 }
 
@@ -271,11 +278,12 @@ async function findSaves(extra?: string): Promise<void> {
   savesLoading = true
   if (S.page === 'saves') render()
   const found = new Map<string, SaveSource>()
-  const other = S.config.enginePaths?.[engine() === 'larpcity' ? 'vodka' : 'larpcity']?.dataDir
+  const otherId: EngineId = engine() === 'hotwire' ? 'vodka' : 'hotwire'
+  const other = S.config.enginePaths?.[otherId]?.dataDir
   for (const ex of [undefined, other, extra].filter((v, i) => i === 0 || v)) {
     try {
       for (const s of await invoke<SaveSource[]>('find_saves', { dataDir: S.config.paths.dataDir, extra: ex ?? null })) {
-        const label = ex && ex === other ? `${ENGINE_INFO[engine() === 'larpcity' ? 'vodka' : 'larpcity'].name} (Hotwire)` : s.label
+        const label = ex && ex === other ? `${ENGINE_INFO[otherId].name} (Hotwire)` : s.label
         found.set(s.dataDir.toLowerCase(), { ...s, label })
       }
     } catch { /* ignore */ }
@@ -371,7 +379,6 @@ const LAUNCH_FIELDS: [keyof LaunchOptions, 'bool' | 'num' | 'select', string, st
 
 function renderTools(): string {
   const l = S.config.launch as unknown as Record<string, unknown>
-  const vodkaOnly = '<span class="tag engine" data-tip="Used by VODKA; LarpCity ignores it">VODKA</span>'
   const checks = S.checksLoading
     ? '<div class="card empty">Checking your PC...</div>'
     : S.checks.length
@@ -382,10 +389,11 @@ function renderTools(): string {
     ['larpExe', 'Engine program', ENGINE_INFO[engine()].exe],
     ['dataDir', 'Data folder', 'Saves and settings.ini.'],
     ['cacheDir', 'Shader cache', 'Compiled shaders. Safe to delete; it rebuilds.'],
-    ['bindings', engine() === 'larpcity' ? 'Key file (controls.ini)' : 'Key file (bindings.ini)', 'Empty: found automatically.'],
+    ['bindings', usesControlsIni() ? 'Key file (controls.ini)' : 'Key file (bindings.ini)', 'Empty: found automatically.'],
   ]
-  const launch = LAUNCH_FIELDS.map(([key, kind, title, desc, opts, vOnly]) => {
-    const tag = vOnly ? vodkaOnly : ''
+  // Both engines are VODKA-based now, so every launch option applies to both.
+  const launch = LAUNCH_FIELDS.map(([key, kind, title, desc, opts]) => {
+    const tag = ''
     if (kind === 'bool') return row(title, desc, toggle(`launch:${key}`, !!l[key]), tag)
     if (kind === 'select') return row(title, desc, select(`launch:${key}`, String(l[key] ?? ''), opts!.some(o => o[0] === String(l[key])) ? opts! : [...opts!, [String(l[key]), String(l[key])]]), tag)
     return row(title, desc, `<input class="text" style="width:110px" type="number" data-input="launchnum:${key}" value="${l[key] == null ? '' : esc(l[key])}" placeholder="Auto">`, tag)

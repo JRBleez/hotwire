@@ -1,16 +1,12 @@
-//! Hotwire: download, update and roll back the engines (LarpCity and VODKA) from their official
-//! GitHub releases.
+//! Hotwire: the engines and their updates.
 //!
-//! - **LarpCity** (github.com/larpcity/larp) publishes a release per graphics-card build. A file's
-//!   build comes from its name: `larp-v1.3.1-windows-FULL.zip` is NVIDIA, `...-windows-amd-...` AMD,
-//!   `...-arc-...` / `...-intel-...` Intel Arc; Linux and ARM files are skipped. A FULL zip is the
-//!   whole `Larp` folder; an UPDATE zip only has what changed since the release just before it. The
-//!   installed version and build are on the first line of `BUILD.txt`. An update keeps `bin` as
-//!   `bin.previous` (one-step roll back) and never touches saves, settings, caches, controls or mods.
-//! - **VODKA** (github.com/skuza-oss/vodka, mirror git.gtahub.st) publishes `vodka-win64.zip` with a
-//!   `SHA256SUMS.txt`. Its files go straight into the folder with vodka.exe. The installed version is
-//!   the first `## x.y.z` heading of the `CHANGELOG.md` it ships. An update keeps what it replaces in
-//!   `vodka.previous`.
+//! - **Hotwire** (`hotwire-core.exe`, Hotwire's own engine built from VODKA, in `engine\` beside
+//!   Hotwire.exe) comes with Hotwire and updates with it. Its version is on the first line of the
+//!   `BUILD.txt` beside it: `hotwire-core 0.1.0 (VODKA 0.7.0) <commit>`.
+//! - **VODKA** (github.com/skuza-oss/vodka, mirror git.gtahub.st), the backup engine, publishes
+//!   `vodka-win64.zip` with a `SHA256SUMS.txt`. Its files go straight into the folder with vodka.exe.
+//!   The installed version is the first `## x.y.z` heading of the `CHANGELOG.md` it ships. An update
+//!   keeps what it replaces in `vodka.previous`.
 //!
 //! Every download is checked against the SHA-256 the release publishes; nothing is installed without it.
 
@@ -36,33 +32,13 @@ const MAX_TOTAL: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_SUMS: u64 = 256 * 1024;
 const MAX_NOTES: usize = 6000;
 
-const LARPCITY_FEEDS: &[(&str, &str)] = &[("GitHub", "https://api.github.com/repos/larpcity/larp/releases?per_page=40")];
 const VODKA_FEEDS: &[(&str, &str)] = &[
     ("GitHub", "https://api.github.com/repos/skuza-oss/vodka/releases?per_page=20"),
     ("git.gtahub.st", "https://git.gtahub.st/api/v1/repos/skuza/vodka/releases?limit=20"),
 ];
 const VODKA_ZIP: &str = "vodka-win64.zip";
 
-/// Kept as they are by a LarpCity update: saves, settings, caches, logs, mods and the user's own files.
-const LARP_KEEP: &[&str] = &[
-    "data",
-    "cache",
-    "logs",
-    "mods",
-    "mfg",
-    "game-dir.txt",
-    "controls.ini",
-    "save-backups",
-    "downloads",
-    "bin.previous",
-    "user.ps1",
-    "user.env",
-    "Kerosene-backup",
-    "launcher-settings.json",
-];
-/// Written only when missing (the zip's copy is a default).
-const LARP_KEEP_IF_THERE: &[&str] = &["options.ini"];
-/// The top-level files and folders a VODKA release may write (the same list VODKA's own updater uses).
+/// The only files a VODKA update writes (everything else in the folder is the user's).
 const VODKA_FILES: &[&str] = &["vodka.exe", "vodka-launcher.exe", "LICENSE", "README.md", "CHANGELOG.md"];
 const VODKA_DIRS: &[&str] = &["scripts", "licenses", "shader-replace"];
 /// In `vodka.previous`: the files the update added (they didn't exist before it).
@@ -72,14 +48,14 @@ const ADDED_LIST: &str = ".hotwire-added";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Engine {
-    LarpCity,
+    Hotwire,
     Vodka,
 }
 
 impl Engine {
     pub fn parse(id: &str) -> Result<Self> {
         match id {
-            "larpcity" => Ok(Self::LarpCity),
+            "hotwire" => Ok(Self::Hotwire),
             "vodka" => Ok(Self::Vodka),
             _ => bail!("Unknown engine {id}"),
         }
@@ -87,61 +63,24 @@ impl Engine {
 
     fn id(self) -> &'static str {
         match self {
-            Self::LarpCity => "larpcity",
+            Self::Hotwire => "hotwire",
             Self::Vodka => "vodka",
         }
     }
 
     fn name(self) -> &'static str {
         match self {
-            Self::LarpCity => "LarpCity",
+            Self::Hotwire => "Hotwire engine",
             Self::Vodka => "VODKA",
         }
     }
 
     fn feeds(self) -> &'static [(&'static str, &'static str)] {
         match self {
-            Self::LarpCity => LARPCITY_FEEDS,
+            Self::Hotwire => &[],
             Self::Vodka => VODKA_FEEDS,
         }
     }
-}
-
-/// The kind of graphics card a LarpCity build is for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Flavor {
-    Nvidia,
-    Amd,
-    Arc,
-}
-
-impl Flavor {
-    /// From the GPU name Windows reports.
-    pub fn for_gpu(gpu: &str) -> Self {
-        let g = gpu.to_ascii_lowercase();
-        if ["nvidia", "geforce", "rtx", "gtx", "quadro"].iter().any(|t| g.contains(t)) {
-            Self::Nvidia
-        } else if g.contains("radeon") || has_word(&g, "amd") {
-            Self::Amd
-        } else if has_word(&g, "arc") || g.contains("intel") {
-            Self::Arc
-        } else {
-            Self::Nvidia
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Nvidia => "NVIDIA",
-            Self::Amd => "AMD",
-            Self::Arc => "Intel Arc",
-        }
-    }
-}
-
-fn has_word(text: &str, word: &str) -> bool {
-    text.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w == word)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -166,12 +105,7 @@ pub struct Release {
     pub page: String,
     pub test_build: bool,
     pub source: String,
-    /// LarpCity: the graphics-card build picked for this PC.
-    pub flavor: Option<Flavor>,
     pub full: Asset,
-    /// LarpCity: the smaller zip with only what changed since `update_from`.
-    pub update: Option<Asset>,
-    pub update_from: Option<String>,
     /// Checksum list to look the hash up in when an asset has no digest.
     #[serde(skip)]
     pub sums_url: Option<String>,
@@ -184,11 +118,7 @@ pub struct Installed {
     pub dir: Option<PathBuf>,
     pub exe: Option<PathBuf>,
     pub version: Option<String>,
-    /// LarpCity: the build on disk, and the one this PC needs.
-    pub flavor: Option<Flavor>,
-    pub want_flavor: Option<Flavor>,
-    pub wrong_build: bool,
-    /// What `BUILD.txt` (LarpCity) or the changelog (VODKA) says, for display.
+    /// What `BUILD.txt` (Hotwire) or the changelog (VODKA) says, for display.
     pub build_line: Option<String>,
     /// The version a roll back would go to, when one is kept.
     pub previous: Option<String>,
@@ -254,25 +184,6 @@ pub fn is_newer(latest: &str, installed: &str) -> bool {
 
 /* ------------------------------------------------------------- installed */
 
-/// LarpCity's folder (the one with `bin`), from the path to larp.exe.
-fn larp_root(exe: &Path) -> Option<PathBuf> {
-    let bin = exe.parent()?;
-    Some(bin.parent().unwrap_or(bin).to_owned())
-}
-
-fn flavor_in_build_line(line: &str) -> Option<Flavor> {
-    let l = line.to_ascii_lowercase();
-    if l.contains("intel") || has_word(&l, "arc") {
-        Some(Flavor::Arc)
-    } else if has_word(&l, "amd") || l.contains("radeon") {
-        Some(Flavor::Amd)
-    } else if l.contains("nvidia") {
-        Some(Flavor::Nvidia)
-    } else {
-        None
-    }
-}
-
 fn first_line(path: &Path) -> Option<String> {
     let text = fs::read_to_string(path).ok()?;
     text.lines().map(str::trim).find(|l| !l.is_empty()).map(|l| l.chars().take(200).collect())
@@ -288,35 +199,26 @@ fn changelog_version(path: &Path) -> Option<(String, String)> {
     })
 }
 
-pub fn installed(engine: Engine, exe: &Path, gpu: &str) -> Installed {
+pub fn installed(engine: Engine, exe: &Path, _gpu: &str) -> Installed {
     if exe.as_os_str().is_empty() || !exe.is_file() {
-        return Installed {
-            want_flavor: (engine == Engine::LarpCity).then(|| Flavor::for_gpu(gpu)),
-            ..Default::default()
-        };
+        return Installed::default();
     }
     match engine {
-        Engine::LarpCity => {
-            let root = larp_root(exe).unwrap_or_default();
-            let line = first_line(&root.join("BUILD.txt"));
-            let version = line.as_deref().and_then(parse_version).map(|(v, _)| v);
-            let flavor = line.as_deref().and_then(flavor_in_build_line);
-            let want = Flavor::for_gpu(gpu);
-            let prev_dir = root.join("bin.previous");
-            let can_roll_back = prev_dir.join("larp.exe").is_file();
-            let previous = can_roll_back
-                .then(|| first_line(&prev_dir.join("BUILD.txt")).unwrap_or_else(|| "the earlier version".to_owned()));
+        Engine::Hotwire => {
+            let dir = exe.parent().map(Path::to_owned).unwrap_or_default();
+            let line = first_line(&dir.join("BUILD.txt"));
+            let version = line
+                .as_deref()
+                .map(|l| l.trim_start_matches(|c: char| !c.is_ascii_whitespace()))
+                .and_then(parse_version)
+                .map(|(v, _)| v);
             Installed {
                 found: true,
-                dir: Some(root),
+                dir: Some(dir),
                 exe: Some(exe.to_owned()),
                 version,
-                flavor,
-                want_flavor: Some(want),
-                wrong_build: flavor.is_some_and(|f| f != want),
                 build_line: line,
-                previous,
-                can_roll_back,
+                ..Default::default()
             }
         }
         Engine::Vodka => {
@@ -352,31 +254,6 @@ fn client(timeout: Duration) -> Result<Client> {
         .build()?)
 }
 
-/// What a release file is: its graphics-card build (None = not a Windows x64 file) and FULL/UPDATE.
-fn classify_larp_asset(name: &str) -> Option<(Flavor, bool)> {
-    let lower = name.to_ascii_lowercase();
-    let full = lower.ends_with("-full.zip");
-    let update = lower.ends_with("-update.zip");
-    if !full && !update {
-        return None;
-    }
-    let tokens: Vec<&str> = lower.split(['-', '_', '.', ' ']).collect();
-    if !tokens.contains(&"windows") {
-        return None;
-    }
-    if ["linux", "proton", "steamos", "macos", "arm64", "aarch64", "arm"].iter().any(|bad| tokens.contains(bad)) {
-        return None;
-    }
-    let flavor = if tokens.contains(&"amd") || tokens.contains(&"radeon") {
-        Flavor::Amd
-    } else if tokens.contains(&"arc") || tokens.contains(&"intel") {
-        Flavor::Arc
-    } else {
-        Flavor::Nvidia
-    };
-    Some((flavor, full))
-}
-
 fn asset_from(json: &serde_json::Value) -> Option<Asset> {
     let name = json["name"].as_str()?.to_owned();
     let url = json["browser_download_url"].as_str()?.to_owned();
@@ -406,7 +283,7 @@ struct Candidate {
     release: Release,
 }
 
-fn candidates(engine: Engine, releases: &serde_json::Value, source: &str, flavor: Flavor, include_test: bool) -> Vec<Candidate> {
+fn candidates(engine: Engine, releases: &serde_json::Value, source: &str, include_test: bool) -> Vec<Candidate> {
     let mut out = Vec::new();
     for r in releases.as_array().into_iter().flatten() {
         if r["draft"].as_bool().unwrap_or(false) {
@@ -426,17 +303,11 @@ fn candidates(engine: Engine, releases: &serde_json::Value, source: &str, flavor
                 n == "sha256sums.txt" || n == "sha256.txt" || n.ends_with("sha256sums.txt")
             })
             .map(|a| a.url.clone());
-        let (full, update, flavor_out) = match engine {
-            Engine::LarpCity => {
-                let pick = |want_full: bool| {
-                    assets.iter().find(|a| classify_larp_asset(&a.name) == Some((flavor, want_full))).cloned()
-                };
-                let Some(full) = pick(true) else { continue };
-                (full, pick(false), Some(flavor))
-            }
+        let full = match engine {
+            Engine::Hotwire => continue,
             Engine::Vodka => {
                 let Some(full) = assets.iter().find(|a| a.name.eq_ignore_ascii_case(VODKA_ZIP)).cloned() else { continue };
-                (full, None, None)
+                full
             }
         };
         let published = r["published_at"].as_str().unwrap_or_default().to_owned();
@@ -453,10 +324,7 @@ fn candidates(engine: Engine, releases: &serde_json::Value, source: &str, flavor
                 page: r["html_url"].as_str().unwrap_or_default().to_owned(),
                 test_build,
                 source: source.to_owned(),
-                flavor: flavor_out,
                 full,
-                update,
-                update_from: None,
                 sums_url,
             },
         });
@@ -465,19 +333,9 @@ fn candidates(engine: Engine, releases: &serde_json::Value, source: &str, flavor
     out
 }
 
-/// The newest release for this engine (and, for LarpCity, this PC's graphics card).
-fn pick_latest(engine: Engine, releases: &serde_json::Value, source: &str, flavor: Flavor, include_test: bool) -> Option<Release> {
-    let list = candidates(engine, releases, source, flavor, include_test);
-    let mut iter = list.into_iter();
-    let mut latest = iter.next()?;
-    // An UPDATE zip only holds the changes since the release just before it.
-    if latest.release.update.is_some() {
-        latest.release.update_from = iter.find(|c| c.key < latest.key).map(|c| c.release.version);
-        if latest.release.update_from.is_none() {
-            latest.release.update = None;
-        }
-    }
-    Some(latest.release)
+/// The newest release for this engine.
+fn pick_latest(engine: Engine, releases: &serde_json::Value, source: &str, include_test: bool) -> Option<Release> {
+    candidates(engine, releases, source, include_test).into_iter().next().map(|c| c.release)
 }
 
 fn fetch_json(client: &Client, url: &str) -> Result<serde_json::Value> {
@@ -485,21 +343,19 @@ fn fetch_json(client: &Client, url: &str) -> Result<serde_json::Value> {
     serde_json::from_str(&text).context("Reading the release list")
 }
 
-pub fn latest(engine: Engine, gpu: &str, include_test: bool) -> Result<Release> {
+const HOTWIRE_BUNDLED: &str = "Hotwire's engine comes with Hotwire and updates with it.";
+
+pub fn latest(engine: Engine, _gpu: &str, include_test: bool) -> Result<Release> {
+    ensure!(engine != Engine::Hotwire, "{HOTWIRE_BUNDLED}");
     let client = client(Duration::from_secs(30))?;
-    let flavor = Flavor::for_gpu(gpu);
     let mut errors = Vec::new();
     for (source, url) in engine.feeds() {
         match fetch_json(&client, url) {
-            Ok(json) => match pick_latest(engine, &json, source, flavor, include_test) {
+            Ok(json) => match pick_latest(engine, &json, source, include_test) {
                 Some(release) => return Ok(release),
                 None => {
-                    let what = match engine {
-                        Engine::LarpCity => format!("No {} build of LarpCity", flavor.label()),
-                        Engine::Vodka => "No VODKA build".to_owned(),
-                    };
                     let hint = if include_test { "" } else { " Switch on \"Include test builds\" to see test releases." };
-                    bail!("{what} in the recent releases.{hint}");
+                    bail!("No {} build in the recent releases.{hint}", engine.name());
                 }
             },
             Err(error) => errors.push(format!("{source}: {error:#}")),
@@ -644,113 +500,12 @@ fn remove_any(path: &Path) -> Result<()> {
     }
 }
 
-/// The folder in a LarpCity zip that holds `bin\larp.exe` (usually `Larp/`).
-fn larp_prefix<R: Read + Seek>(archive: &mut ZipArchive<R>) -> Option<PathBuf> {
-    let mut fallback: Option<PathBuf> = None;
-    for i in 0..archive.len() {
-        let Ok(entry) = archive.by_index_raw(i) else { continue };
-        let Some(rel) = clean_rel(entry.name()) else { continue };
-        if rel.file_name().is_some_and(|n| n.eq_ignore_ascii_case("larp.exe"))
-            && rel.parent().and_then(Path::file_name).is_some_and(|n| n.eq_ignore_ascii_case("bin"))
-        {
-            return Some(rel.parent()?.parent().map(Path::to_owned).unwrap_or_default());
-        }
-        if fallback.is_none() {
-            fallback = Some(rel.components().next().map(|c| PathBuf::from(c.as_os_str())).unwrap_or_default());
-        }
-    }
-    // An UPDATE zip without larp.exe: everything sits under one top folder.
-    let top = fallback?;
-    let all_under = (0..archive.len()).all(|i| {
-        archive.by_index_raw(i).ok().and_then(|e| clean_rel(e.name())).is_none_or(|r| r.starts_with(&top) && r != top)
-    });
-    Some(if all_under { top } else { PathBuf::new() })
-}
-
 fn top_name(rel: &Path) -> String {
     rel.components().next().map(|c| c.as_os_str().to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 fn in_list(list: &[&str], name: &str) -> bool {
     list.iter().any(|k| k.eq_ignore_ascii_case(name))
-}
-
-/// LarpCity, update in place: keeps `bin` as `bin.previous`, then writes the zip over the folder,
-/// leaving the user's own files alone.
-fn larp_apply(zip: &mut fs::File, root: &Path) -> Result<()> {
-    zip.seek(SeekFrom::Start(0))?;
-    let mut archive = ZipArchive::new(zip).context("Opening the downloaded zip")?;
-    let prefix = larp_prefix(&mut archive).context("That zip isn't a LarpCity release")?;
-    let bin = root.join("bin");
-    ensure!(bin.join("larp.exe").is_file(), "{} doesn't look like a LarpCity folder", root.display());
-
-    let prev = root.join("bin.previous");
-    remove_any(&prev)?;
-    copy_dir(&bin, &prev).context("Keeping a copy of the current version")?;
-    if root.join("BUILD.txt").is_file() {
-        fs::copy(root.join("BUILD.txt"), prev.join("BUILD.txt"))?;
-    }
-
-    // Replacement shaders are mirrored, so a shader the new version drops isn't left behind.
-    let ships_shaders = (0..archive.len()).any(|i| {
-        archive.by_index_raw(i).ok().and_then(|e| clean_rel(e.name())).and_then(|r| r.strip_prefix(&prefix).ok().map(Path::to_owned)).is_some_and(|r| {
-            r.starts_with(Path::new("bin").join("shader-replace"))
-        })
-    });
-    if ships_shaders {
-        remove_any(&bin.join("shader-replace"))?;
-    }
-
-    let mut total = 0u64;
-    for i in 0..archive.len() {
-        let entry = archive.by_index(i)?;
-        if entry.is_dir() {
-            continue;
-        }
-        let Some(rel) = clean_rel(entry.name()) else { continue };
-        let Ok(inner) = rel.strip_prefix(&prefix) else { continue };
-        if inner.as_os_str().is_empty() {
-            continue;
-        }
-        let top = top_name(inner);
-        if in_list(LARP_KEEP, &top) {
-            continue;
-        }
-        let dest = root.join(inner);
-        if in_list(LARP_KEEP_IF_THERE, &top) && dest.exists() {
-            continue;
-        }
-        write_file(entry, &dest, &mut total)?;
-    }
-    Ok(())
-}
-
-/// LarpCity, fresh install: unpacks the FULL zip's `Larp` folder into `parent\Larp`.
-fn larp_fresh(zip: &mut fs::File, parent: &Path, version: &str) -> Result<PathBuf> {
-    zip.seek(SeekFrom::Start(0))?;
-    let mut archive = ZipArchive::new(zip).context("Opening the downloaded zip")?;
-    let prefix = larp_prefix(&mut archive).context("That zip isn't a LarpCity release")?;
-    let mut dest_root = parent.join("Larp");
-    if dest_root.exists() {
-        dest_root = parent.join(format!("Larp-{version}"));
-    }
-    ensure!(!dest_root.exists(), "There's already a folder at {}. Pick another place.", dest_root.display());
-    let mut total = 0u64;
-    for i in 0..archive.len() {
-        let entry = archive.by_index(i)?;
-        if entry.is_dir() {
-            continue;
-        }
-        let Some(rel) = clean_rel(entry.name()) else { continue };
-        let Ok(inner) = rel.strip_prefix(&prefix) else { continue };
-        if inner.as_os_str().is_empty() {
-            continue;
-        }
-        write_file(entry, &dest_root.join(inner), &mut total)?;
-    }
-    let exe = dest_root.join("bin").join("larp.exe");
-    ensure!(exe.is_file(), "The zip had no bin\\larp.exe");
-    Ok(exe)
 }
 
 /// VODKA's allowed files, as (top-level name, path inside the folder).
@@ -830,36 +585,30 @@ fn vodka_write(zip: &mut fs::File, dir: &Path, keep_previous: bool) -> Result<()
 
 /* ------------------------------------------------------------------ public */
 
-/// Updates (or repairs, or switches to the right graphics-card build) the engine at `exe`.
+/// Updates (or repairs) the engine at `exe`.
 pub fn update(app: &AppHandle, engine: Engine, exe: &Path, gpu: &str, include_test: bool) -> Result<Installed> {
+    ensure!(engine != Engine::Hotwire, "{HOTWIRE_BUNDLED}");
     let now = installed(engine, exe, gpu);
     ensure!(now.found, "Hotwire can't find {} at {}. Use Download instead.", engine.name(), exe.display());
     progress(app, engine, "Looking for the newest version", 0, None);
     let release = latest(engine, gpu, include_test)?;
-    // The UPDATE zip is only right when the installed build is the release just before this one.
-    let asset = match (&release.update, &release.update_from, &now.version) {
-        (Some(update), Some(from), Some(have)) if !now.wrong_build && key_of(from) == key_of(have) => update.clone(),
-        _ => release.full.clone(),
-    };
-    let mut zip = download_verified(app, engine, &release, &asset)?;
+    let mut zip = download_verified(app, engine, &release, &release.full)?;
     progress(app, engine, "Installing", 0, None);
-    match engine {
-        Engine::LarpCity => larp_apply(zip.as_file_mut(), now.dir.as_deref().context("No LarpCity folder")?)?,
-        Engine::Vodka => vodka_write(zip.as_file_mut(), now.dir.as_deref().context("No VODKA folder")?, true)?,
-    }
+    vodka_write(zip.as_file_mut(), now.dir.as_deref().context("No VODKA folder")?, true)?;
     progress(app, engine, "Done", 0, None);
     Ok(installed(engine, exe, gpu))
 }
 
 /// Downloads the engine into a new folder under `parent` and returns the path to its program.
 pub fn download_fresh(app: &AppHandle, engine: Engine, parent: &Path, gpu: &str, include_test: bool) -> Result<PathBuf> {
+    ensure!(engine != Engine::Hotwire, "{HOTWIRE_BUNDLED}");
     ensure!(parent.is_dir(), "Pick a folder that exists");
     progress(app, engine, "Looking for the newest version", 0, None);
     let release = latest(engine, gpu, include_test)?;
     let mut zip = download_verified(app, engine, &release, &release.full)?;
     progress(app, engine, "Unpacking", 0, None);
     let exe = match engine {
-        Engine::LarpCity => larp_fresh(zip.as_file_mut(), parent, &release.version)?,
+        Engine::Hotwire => unreachable!(),
         Engine::Vodka => {
             let mut dir = parent.join("Vodka");
             if dir.exists() {
@@ -881,25 +630,7 @@ pub fn roll_back(engine: Engine, exe: &Path, gpu: &str) -> Result<Installed> {
     ensure!(now.can_roll_back, "There's no earlier version kept");
     let dir = now.dir.clone().context("No engine folder")?;
     match engine {
-        Engine::LarpCity => {
-            let bin = dir.join("bin");
-            let prev = dir.join("bin.previous");
-            let tmp = dir.join("bin.rollback-tmp");
-            remove_any(&tmp)?;
-            let build = dir.join("BUILD.txt");
-            if build.is_file() {
-                fs::copy(&build, bin.join("BUILD.txt"))?;
-            }
-            fs::rename(&bin, &tmp).context("Moving the current version aside (close anything using it)")?;
-            if let Err(error) = fs::rename(&prev, &bin) {
-                let _ = fs::rename(&tmp, &bin);
-                return Err(error).context("Putting the earlier version back");
-            }
-            fs::rename(&tmp, &prev)?;
-            if bin.join("BUILD.txt").is_file() {
-                fs::copy(bin.join("BUILD.txt"), &build)?;
-            }
-        }
+        Engine::Hotwire => bail!("{HOTWIRE_BUNDLED}"),
         Engine::Vodka => {
             let prev = dir.join("vodka.previous");
             let incoming = dir.join("vodka.rollback-tmp");
@@ -956,57 +687,6 @@ mod tests {
     }
 
     #[test]
-    fn classifies_larp_files() {
-        assert_eq!(classify_larp_asset("larp-v1.3.1-windows-FULL.zip"), Some((Flavor::Nvidia, true)));
-        assert_eq!(classify_larp_asset("larp-v1.2.4-amd-windows-amd-UPDATE.zip"), Some((Flavor::Amd, false)));
-        assert_eq!(classify_larp_asset("larp-v1.3.1-windows-arc-FULL.zip"), Some((Flavor::Arc, true)));
-        assert_eq!(classify_larp_asset("larp-v1.3.1-windows-intel-FULL.zip"), Some((Flavor::Arc, true)));
-        assert_eq!(classify_larp_asset("larp-v1.2.4-linux-linux-FULL.zip"), None);
-        assert_eq!(classify_larp_asset("larp-v1.3.1-windows-arm64-FULL.zip"), None);
-        assert_eq!(classify_larp_asset("sha256.txt"), None);
-    }
-
-    #[test]
-    fn picks_gpu_flavor() {
-        assert_eq!(Flavor::for_gpu("NVIDIA GeForce RTX 4070 Ti SUPER"), Flavor::Nvidia);
-        assert_eq!(Flavor::for_gpu("AMD Radeon RX 7900 XTX"), Flavor::Amd);
-        assert_eq!(Flavor::for_gpu("Intel(R) Arc(TM) A770 Graphics"), Flavor::Arc);
-        assert_eq!(flavor_in_build_line("LarpCity v1.3.1 - Windows Intel Arc (UPDATE)"), Some(Flavor::Arc));
-        assert_eq!(flavor_in_build_line("LarpCity v1.3.1 - Windows NVIDIA (FULL)"), Some(Flavor::Nvidia));
-    }
-
-    fn larp_feed() -> serde_json::Value {
-        let asset = |name: &str, d: char| serde_json::json!({ "name": name, "size": 10, "digest": format!("sha256:{}", d.to_string().repeat(64)), "browser_download_url": format!("https://github.com/larpcity/larp/releases/download/x/{name}") });
-        serde_json::json!([
-            { "tag_name": "v1.3.2-rc.1", "prerelease": true, "draft": false, "published_at": "2026-12-13", "assets": [asset("larp-v1.3.2-rc.1-windows-FULL.zip", 'a')] },
-            { "tag_name": "v1.3.1", "prerelease": false, "draft": false, "published_at": "2026-12-11", "name": "LarpCity v1.3.1", "body": "notes", "assets": [
-                asset("larp-v1.3.1-windows-FULL.zip", 'b'), asset("larp-v1.3.1-windows-UPDATE.zip", 'c'),
-                asset("larp-v1.3.1-windows-arc-FULL.zip", 'd'), asset("larp-v1.3.1-windows-arm64-FULL.zip", 'e') ] },
-            { "tag_name": "v1.3.1-amd", "prerelease": true, "draft": false, "published_at": "2026-12-11", "assets": [asset("larp-v1.3.1-amd-windows-amd-FULL.zip", 'f')] },
-            { "tag_name": "v1.3.0", "prerelease": false, "draft": false, "published_at": "2026-12-10", "assets": [asset("larp-v1.3.0-windows-FULL.zip", '1')] }
-        ])
-    }
-
-    #[test]
-    fn picks_latest_larp_release() {
-        let feed = larp_feed();
-        let r = pick_latest(Engine::LarpCity, &feed, "GitHub", Flavor::Nvidia, false).unwrap();
-        assert_eq!(r.version, "1.3.1");
-        assert_eq!(r.full.name, "larp-v1.3.1-windows-FULL.zip");
-        assert_eq!(r.update.as_ref().unwrap().name, "larp-v1.3.1-windows-UPDATE.zip");
-        assert_eq!(r.update_from.as_deref(), Some("1.3.0"));
-        assert_eq!(r.full.sha256.as_deref(), Some("b".repeat(64).as_str()));
-        let arc = pick_latest(Engine::LarpCity, &feed, "GitHub", Flavor::Arc, false).unwrap();
-        assert_eq!(arc.full.name, "larp-v1.3.1-windows-arc-FULL.zip");
-        assert!(arc.update.is_none());
-        assert!(pick_latest(Engine::LarpCity, &feed, "GitHub", Flavor::Amd, false).is_none());
-        let amd = pick_latest(Engine::LarpCity, &feed, "GitHub", Flavor::Amd, true).unwrap();
-        assert!(amd.test_build);
-        let test = pick_latest(Engine::LarpCity, &feed, "GitHub", Flavor::Nvidia, true).unwrap();
-        assert_eq!(test.version, "1.3.2-rc.1");
-    }
-
-    #[test]
     fn picks_vodka_release() {
         let feed = serde_json::json!([
             { "tag_name": "v0.7.0", "prerelease": false, "draft": false, "published_at": "2026-12-12", "assets": [
@@ -1014,7 +694,7 @@ mod tests {
                 { "name": "vodka-win64.zip", "size": 17000000, "browser_download_url": "https://github.com/s/v/vodka-win64.zip" } ] },
             { "tag_name": "v0.6.9", "prerelease": false, "draft": false, "assets": [] }
         ]);
-        let r = pick_latest(Engine::Vodka, &feed, "GitHub", Flavor::Nvidia, false).unwrap();
+        let r = pick_latest(Engine::Vodka, &feed, "GitHub", false).unwrap();
         assert_eq!(r.version, "0.7.0");
         assert!(r.full.sha256.is_none());
         assert_eq!(r.sums_url.as_deref(), Some("https://github.com/s/v/SHA256SUMS.txt"));
@@ -1035,57 +715,18 @@ mod tests {
     }
 
     #[test]
-    fn larp_update_keeps_user_files_and_rolls_back() {
+    fn hotwire_engine_version_from_build_txt() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("Larp");
-        fs::create_dir_all(root.join("bin/shader-replace")).unwrap();
-        fs::create_dir_all(root.join("data/7952987A/saves")).unwrap();
-        fs::write(root.join("bin/larp.exe"), "old exe").unwrap();
-        fs::write(root.join("bin/xinput1_4.dll"), "kerosene loader").unwrap();
-        fs::write(root.join("bin/shader-replace/old.dxil"), "old shader").unwrap();
-        fs::write(root.join("BUILD.txt"), "LarpCity v1.3.0 - Windows NVIDIA (FULL)\n").unwrap();
-        fs::write(root.join("controls.ini"), "mine").unwrap();
-        fs::write(root.join("options.ini"), "my options").unwrap();
-        fs::write(root.join("data/7952987A/saves/slot0"), "save").unwrap();
-        let mut zip = zip_with(&[
-            ("Larp/bin/larp.exe", b"new exe"),
-            ("Larp/bin/shader-replace/new.dxil", b"new shader"),
-            ("Larp/BUILD.txt", b"LarpCity v1.3.1 - Windows NVIDIA (UPDATE)\n"),
-            ("Larp/controls.ini", b"default"),
-            ("Larp/options.ini", b"default options"),
-            ("Larp/data/7952987A/settings.ini", b"default settings"),
-            ("Larp/README.txt", b"readme"),
-        ]);
-        larp_apply(zip.as_file_mut(), &root).unwrap();
-        assert_eq!(fs::read_to_string(root.join("bin/larp.exe")).unwrap(), "new exe");
-        assert_eq!(fs::read_to_string(root.join("bin/xinput1_4.dll")).unwrap(), "kerosene loader");
-        assert!(!root.join("bin/shader-replace/old.dxil").exists());
-        assert!(root.join("bin/shader-replace/new.dxil").is_file());
-        assert_eq!(fs::read_to_string(root.join("controls.ini")).unwrap(), "mine");
-        assert_eq!(fs::read_to_string(root.join("options.ini")).unwrap(), "my options");
-        assert!(!root.join("data/7952987A/settings.ini").exists());
-        assert_eq!(fs::read_to_string(root.join("data/7952987A/saves/slot0")).unwrap(), "save");
-        let exe = root.join("bin/larp.exe");
-        let now = installed(Engine::LarpCity, &exe, "NVIDIA GeForce RTX 4070");
-        assert_eq!(now.version.as_deref(), Some("1.3.1"));
-        assert!(now.can_roll_back);
-        assert_eq!(now.previous.as_deref(), Some("LarpCity v1.3.0 - Windows NVIDIA (FULL)"));
-        let back = roll_back(Engine::LarpCity, &exe, "NVIDIA").unwrap();
-        assert_eq!(back.version.as_deref(), Some("1.3.0"));
-        assert_eq!(fs::read_to_string(&exe).unwrap(), "old exe");
-        assert!(back.can_roll_back);
-        assert!(installed(Engine::LarpCity, &exe, "AMD Radeon RX 7800").wrong_build);
-    }
-
-    #[test]
-    fn larp_fresh_install_picks_new_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::create_dir_all(dir.path().join("Larp")).unwrap();
-        let mut zip = zip_with(&[("Larp/bin/larp.exe", b"exe"), ("Larp/controls.ini", b"default"), ("../evil.txt", b"x")]);
-        let exe = larp_fresh(zip.as_file_mut(), dir.path(), "1.3.1").unwrap();
-        assert_eq!(exe, dir.path().join("Larp-1.3.1").join("bin").join("larp.exe"));
-        assert!(dir.path().join("Larp-1.3.1/controls.ini").is_file());
-        assert!(!dir.path().join("evil.txt").exists());
+        let exe = dir.path().join("hotwire-core.exe");
+        fs::write(&exe, "x").unwrap();
+        fs::write(dir.path().join("BUILD.txt"), "hotwire-core 0.1.0 (VODKA 0.7.0) 0123456789ab\nmore\n").unwrap();
+        let now = installed(Engine::Hotwire, &exe, "");
+        assert!(now.found);
+        assert_eq!(now.version.as_deref(), Some("0.1.0"));
+        assert!(!now.can_roll_back);
+        assert!(roll_back(Engine::Hotwire, &exe, "").is_err());
+        assert_eq!(Engine::parse("hotwire").unwrap(), Engine::Hotwire);
+        assert!(Engine::parse("larpcity").is_err());
     }
 
     #[test]

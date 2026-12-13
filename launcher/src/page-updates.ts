@@ -1,4 +1,5 @@
-/* Hotwire: download, update and roll back LarpCity and VODKA (the Updates page). */
+/* Hotwire: the Updates page. Hotwire's own engine comes with Hotwire; VODKA (the backup) is
+ * downloaded, updated and rolled back from its official releases. */
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { S, ENGINE_INFO, confirmDialog, engine, esc, icons, notice, on, redraw, row, saveConfig, toggle } from './core'
@@ -9,15 +10,10 @@ interface Installed {
   dir: string | null
   exe: string | null
   version: string | null
-  flavor: Flavor | null
-  wantFlavor: Flavor | null
-  wrongBuild: boolean
   buildLine: string | null
   previous: string | null
   canRollBack: boolean
 }
-
-type Flavor = 'nvidia' | 'amd' | 'arc'
 
 interface ReleaseAsset { name: string; url: string; bytes: number }
 
@@ -31,10 +27,7 @@ interface Release {
   page: string
   testBuild: boolean
   source: string
-  flavor: Flavor | null
   full: ReleaseAsset
-  update: ReleaseAsset | null
-  updateFrom: string | null
 }
 
 interface EngineState {
@@ -46,10 +39,11 @@ interface EngineState {
   showNotes: boolean
 }
 
-const ENGINES: EngineId[] = ['larpcity', 'vodka']
-const FLAVOR_NAME: Record<Flavor, string> = { nvidia: 'NVIDIA', amd: 'AMD', arc: 'Intel Arc' }
+const ENGINES: EngineId[] = ['hotwire', 'vodka']
+/** Engines with releases online. Hotwire's engine ships inside Hotwire's own package. */
+const ONLINE: EngineId[] = ['vodka']
 const state: Record<EngineId, EngineState> = {
-  larpcity: { checking: false, busy: '', showNotes: false },
+  hotwire: { checking: false, busy: '', showNotes: false },
   vodka: { checking: false, busy: '', showNotes: false },
 }
 let checkedOnce = false
@@ -84,20 +78,23 @@ function newer(a: string | null | undefined, b: string | null | undefined): bool
   return false
 }
 
-type Status = 'missing' | 'wrong' | 'update' | 'current' | 'unknown'
+type Status = 'missing' | 'update' | 'current' | 'unknown' | 'bundled'
 
 function statusOf(id: EngineId): Status {
   const st = state[id]
   const inst = st.installed
   if (!inst?.found) return 'missing'
-  if (inst.wrongBuild) return 'wrong'
+  if (!ONLINE.includes(id)) return 'bundled'
   if (st.latest && (!inst.version || newer(st.latest.version, inst.version))) return inst.version ? 'update' : 'unknown'
   return st.latest ? 'current' : 'unknown'
 }
 
 async function readInstalled(id: EngineId): Promise<void> {
   try {
-    state[id].installed = await invoke<Installed>('engine_installed', { engine: id, exe: exeFor(id), gpu: gpu() })
+    let exe = exeFor(id)
+    // Hotwire's engine not set up yet: look at the one bundled beside Hotwire.exe.
+    if (!exe && id === 'hotwire') exe = (await invoke<Paths>('engine_defaults', { engine: id, exe: '' })).larpExe
+    state[id].installed = await invoke<Installed>('engine_installed', { engine: id, exe, gpu: gpu() })
   } catch (error) {
     state[id].installed = undefined
     state[id].error = errorText(error)
@@ -124,7 +121,7 @@ export async function refreshUpdates(checkOnline = true): Promise<void> {
   if (S.page === 'updates') redraw()
   if (checkOnline) {
     checkedOnce = true
-    await Promise.all(ENGINES.map(findLatest))
+    await Promise.all(ONLINE.map(findLatest))
   }
   afterChange()
 }
@@ -139,7 +136,6 @@ export async function autoCheck(): Promise<void> {
   const id = engine()
   const s = statusOf(id)
   if (s === 'update') notice(`${ENGINE_INFO[id].name} ${state[id].latest?.version} is out. Open Updates to install it.`)
-  else if (s === 'wrong') notice(`Your ${ENGINE_INFO[id].name} is the ${FLAVOR_NAME[state[id].installed!.flavor!]} build, but this PC needs the ${FLAVOR_NAME[state[id].installed!.wantFlavor!]} one. Open Updates to switch.`, true)
 }
 
 function afterChange(): void {
@@ -149,7 +145,7 @@ function afterChange(): void {
 /** Shown on the Updates nav button: the active engine needs attention. */
 export function updatesBadge(): number {
   const s = statusOf(engine())
-  return s === 'update' || s === 'wrong' ? 1 : 0
+  return s === 'update' ? 1 : 0
 }
 
 /** A chip for the Play page. */
@@ -157,7 +153,6 @@ export function updateChip(): string {
   const id = engine()
   const s = statusOf(id)
   if (s === 'update') return `<button class="chip warn chip-btn" data-action="page" data-page="updates" data-tip="Open Updates">${esc(ENGINE_INFO[id].name)} ${esc(state[id].latest!.version)} available</button>`
-  if (s === 'wrong') return `<button class="chip warn chip-btn" data-action="page" data-page="updates" data-tip="Open Updates">Wrong ${esc(ENGINE_INFO[id].name)} build for this GPU</button>`
   return ''
 }
 
@@ -192,7 +187,41 @@ function progressLine(id: EngineId): string {
   return `<div class="upd-progress"><div class="bar"><span style="width:${pct ?? 100}%" class="${pct == null ? 'indeterminate' : ''}"></span></div><div class="small">${esc(text)}</div></div>`
 }
 
+/** Hotwire's engine: what's installed. It updates together with Hotwire. */
+function hotwireCard(): string {
+  const id: EngineId = 'hotwire'
+  const inst = state[id].installed
+  const active = id === engine()
+  const configured = !!exeFor(id)
+  const have = inst?.found ? (inst.version ? `v${inst.version}` : 'Installed (version unknown)') : 'Not found'
+  const base = /\(VODKA ([^)]+)\)/.exec(inst?.buildLine ?? '')?.[1]
+  const buttons: string[] = []
+  if (inst?.found && !configured) {
+    buttons.push(`<button class="btn sm primary" data-action="eng-bundled" data-tip="Point Hotwire at the engine that came with it"${S.process?.active ? ' disabled' : ''}>${icons.play} Use it</button>`)
+  }
+  if (!inst?.found) {
+    buttons.push(`<button class="btn sm ghost" data-action="eng-locate" data-engine="${id}" data-tip="Point Hotwire at hotwire-core.exe"${S.process?.active ? ' disabled' : ''}>${icons.folder} Find hotwire-core.exe</button>`)
+  }
+  return `
+    <div class="card upd-card${active ? ' active' : ''}">
+      <div class="upd-head">
+        <div>
+          <div class="upd-title">Hotwire engine ${active ? '<span class="chip ok">In use</span>' : ''}</div>
+          <div class="small">hotwire-core · built from VODKA by skuza, with features from LarpCity</div>
+        </div>
+        ${inst?.found ? '<span class="chip ok">Comes with Hotwire</span>' : '<span class="chip warn">Missing</span>'}
+      </div>
+      <div class="upd-grid">
+        <div><span>Installed</span><b>${esc(have)}</b>${inst?.dir ? `<div class="small mono">${esc(inst.dir)}</div>` : ''}</div>
+        <div><span>Based on</span><b>${base ? `VODKA ${esc(base)}` : '—'}</b><div class="small">${esc(inst?.buildLine ?? '')}</div></div>
+      </div>
+      ${inst?.found ? '' : '<div class="small warn-text">The engine folder next to Hotwire.exe is missing. Unzip the whole Hotwire package again (Hotwire.exe and its engine folder together).</div>'}
+      ${buttons.length ? `<div class="hstack upd-actions">${buttons.join('')}</div>` : ''}
+    </div>`
+}
+
 function engineCard(id: EngineId): string {
+  if (id === 'hotwire') return hotwireCard()
   const info = ENGINE_INFO[id]
   const st = state[id]
   const inst = st.installed
@@ -203,18 +232,17 @@ function engineCard(id: EngineId): string {
   const anyBusy = ENGINES.some(e => state[e].busy)
   const dis = gameRunning || anyBusy ? ' disabled' : ''
 
-  const flavorText = inst?.flavor ? ` · ${FLAVOR_NAME[inst.flavor]} build` : ''
-  const have = inst?.found ? (inst.version ? `v${inst.version}${flavorText}` : `Installed (version unknown)${flavorText}`) : 'Not downloaded'
+  const have = inst?.found ? (inst.version ? `v${inst.version}` : 'Installed (version unknown)') : 'Not downloaded'
   const where = inst?.dir ? `<div class="small mono">${esc(inst.dir)}</div>` : ''
 
   let latestText = '—'
   if (st.checking) latestText = 'Checking...'
-  else if (rel) latestText = `v${rel.version}${rel.flavor ? ` · ${FLAVOR_NAME[rel.flavor]}` : ''}${rel.testBuild ? ' · test build' : ''}`
+  else if (rel) latestText = `v${rel.version}${rel.testBuild ? ' · test build' : ''}`
   const latestSub = rel ? `${esc(rel.title)}${rel.published ? ` · ${esc(formatDate(rel.published))}` : ''}` : st.error && !st.checking ? `<span class="warn-text">${esc(st.error)}</span>` : ''
 
   const chip = {
     missing: '<span class="chip">Not downloaded</span>',
-    wrong: `<span class="chip warn">Wrong build</span>`,
+    bundled: '<span class="chip ok">Comes with Hotwire</span>',
     update: '<span class="chip warn">Update available</span>',
     current: '<span class="chip ok">Up to date</span>',
     unknown: st.checking ? '<span class="chip">Checking...</span>' : '<span class="chip">Not checked</span>',
@@ -222,15 +250,12 @@ function engineCard(id: EngineId): string {
 
   const buttons: string[] = []
   if (status === 'missing') {
-    buttons.push(`<button class="btn sm primary" data-action="eng-download" data-engine="${id}" data-tip="Pick a folder; Hotwire makes a ${id === 'larpcity' ? 'Larp' : 'Vodka'} folder inside it"${dis || (!rel ? ' disabled' : '')}>${icons.download} Download${rel ? ` v${esc(rel.version)}` : ''}</button>`)
+    buttons.push(`<button class="btn sm primary" data-action="eng-download" data-engine="${id}" data-tip="Pick a folder; Hotwire makes a Vodka folder inside it"${dis || (!rel ? ' disabled' : '')}>${icons.download} Download${rel ? ` v${esc(rel.version)}` : ''}</button>`)
     buttons.push(`<button class="btn sm ghost" data-action="eng-locate" data-engine="${id}" data-tip="Already have it? Point Hotwire at ${esc(info.exe)}"${dis}>${icons.folder} I already have it</button>`)
   } else {
     if (status === 'update' || status === 'unknown' && rel) {
-      const small = rel?.update && rel.updateFrom && inst?.version && versionKey(rel.updateFrom)?.join() === versionKey(inst.version)?.join() && !inst.wrongBuild
-      const asset = small ? rel!.update! : rel?.full
+      const asset = rel?.full
       buttons.push(`<button class="btn sm primary" data-action="eng-update" data-engine="${id}" data-tip="Downloads ${asset ? esc(asset.name) + ' (' + size(asset.bytes) + ')' : 'the new version'}, checks it, keeps the current version for roll back"${dis}>${icons.download} Update to v${esc(rel!.version)}</button>`)
-    } else if (status === 'wrong' && rel) {
-      buttons.push(`<button class="btn sm primary" data-action="eng-update" data-engine="${id}" data-tip="Installs the ${esc(FLAVOR_NAME[inst!.wantFlavor!])} build of v${esc(rel.version)}. Your saves and settings stay."${dis}>${icons.download} Switch to the ${esc(FLAVOR_NAME[inst!.wantFlavor!])} build</button>`)
     }
     if (inst?.canRollBack) {
       buttons.push(`<button class="btn sm ghost" data-action="eng-rollback" data-engine="${id}" data-tip="Go back to ${esc(inst.previous ?? 'the earlier version')}. You can switch forward again the same way."${dis}>${icons.refresh} Roll back</button>`)
@@ -239,9 +264,6 @@ function engineCard(id: EngineId): string {
   if (rel?.page) buttons.push(`<button class="btn sm ghost" data-action="eng-page" data-url="${esc(rel.page)}" data-tip="Open the release on GitHub">Release page</button>`)
   if (rel?.notes) buttons.push(`<button class="btn sm ghost" data-action="eng-notes" data-engine="${id}" aria-expanded="${st.showNotes}">${st.showNotes ? 'Hide' : "What's new"}</button>`)
 
-  const wrongNote = status === 'wrong' && inst?.flavor && inst.wantFlavor
-    ? `<div class="small warn-text">This is the ${FLAVOR_NAME[inst.flavor]} build, but this PC has an ${FLAVOR_NAME[inst.wantFlavor]} graphics card. The right build runs better and uses its own upscalers.</div>`
-    : ''
   const rollNote = inst?.canRollBack && inst.previous ? `<div class="small">Kept for roll back: ${esc(inst.previous)}</div>` : ''
   const notes = st.showNotes && rel?.notes ? `<pre class="upd-notes">${esc(plainNotes(rel.notes))}</pre>` : ''
 
@@ -249,8 +271,8 @@ function engineCard(id: EngineId): string {
     <div class="card upd-card${active ? ' active' : ''}">
       <div class="upd-head">
         <div>
-          <div class="upd-title">${esc(info.name)} ${active ? '<span class="chip ok">In use</span>' : ''}</div>
-          <div class="small">${esc(id === 'larpcity' ? 'By the LarpCity team · github.com/larpcity/larp' : 'By skuza · github.com/skuza-oss/vodka')}</div>
+          <div class="upd-title">${esc(info.name)} <span class="chip">Backup</span> ${active ? '<span class="chip ok">In use</span>' : ''}</div>
+          <div class="small">By skuza · github.com/skuza-oss/vodka</div>
         </div>
         ${chip}
       </div>
@@ -258,7 +280,7 @@ function engineCard(id: EngineId): string {
         <div><span>Installed</span><b>${esc(have)}</b>${where}</div>
         <div><span>Newest</span><b>${esc(latestText)}</b><div class="small">${latestSub}</div></div>
       </div>
-      ${wrongNote}${rollNote}
+      ${rollNote}
       ${progressLine(id)}
       <div class="hstack upd-actions">${buttons.join('')}</div>
       ${notes}
@@ -266,20 +288,20 @@ function engineCard(id: EngineId): string {
 }
 
 export function renderUpdates(): string {
-  if (!checkedOnce && !ENGINES.some(e => state[e].checking)) void refreshUpdates(true)
+  if (!checkedOnce && !ONLINE.some(e => state[e].checking)) void refreshUpdates(true)
   const running = S.process?.active ? '<div class="small warn-text" style="margin-bottom:10px">Close the game to install updates.</div>' : ''
   return `
-    <p class="lead">Download and update the engines from their official GitHub pages. Every download is checked against the checksum the release publishes before anything is installed, and an update keeps the version you had so you can roll back.</p>
+    <p class="lead">Hotwire's engine comes with Hotwire and updates with it. VODKA, the backup, downloads and updates from its official GitHub page: every download is checked against the checksum the release publishes before anything is installed, and an update keeps the version you had so you can roll back.</p>
     ${running}
     ${ENGINES.map(engineCard).join('')}
     <div class="hstack" style="margin:4px 0 4px">
-      <button class="btn sm" data-action="eng-check" data-tip="Ask GitHub for the newest releases again"${ENGINES.some(e => state[e].checking) ? ' disabled' : ''}>${icons.refresh} Check again</button>
+      <button class="btn sm" data-action="eng-check" data-tip="Ask GitHub for the newest VODKA release again"${ONLINE.some(e => state[e].checking) ? ' disabled' : ''}>${icons.refresh} Check again</button>
     </div>
     <div class="section-h">Update settings</div>
-    ${row('Check for updates when Hotwire starts', 'Looks for new engine versions in the background and tells you when one is out. Nothing installs without you.', toggle('upd:autoCheckUpdates', S.config.autoCheckUpdates !== false))}
-    ${row('Include test builds', 'Also offer pre-release and test versions. Newer, but they can have bugs. LarpCity\'s AMD and Intel Arc builds are often test builds.', toggle('upd:includeTestBuilds', !!S.config.includeTestBuilds))}
-    ${row(`Hotwire ${S.boot?.appVersion ?? ''}`, 'New Hotwire versions come from GitHub Actions for now; built-in Hotwire updates come later.', '')}
-    <div class="small" style="margin-top:8px">LarpCity: Hotwire picks the build for your graphics card (${esc(S.hardware?.gpu ?? 'detecting...')}). Your saves, settings, shader cache, controls.ini, options.ini and mods are never replaced. VODKA: only its own program files are replaced; mods and runtimes stay. After an update, the first start may rebuild shaders.</div>`
+    ${row('Check for updates when Hotwire starts', 'Looks for a new VODKA in the background and tells you when one is out. Nothing installs without you.', toggle('upd:autoCheckUpdates', S.config.autoCheckUpdates !== false))}
+    ${row('Include test builds', 'Also offer VODKA pre-release and test versions. Newer, but they can have bugs.', toggle('upd:includeTestBuilds', !!S.config.includeTestBuilds))}
+    ${row(`Hotwire ${S.boot?.appVersion ?? ''}`, 'New Hotwire versions (launcher and engine together) come from the GitHub repo for now; built-in Hotwire updates come later.', '')}
+    <div class="small" style="margin-top:8px">VODKA updates replace only its own program files; mods, runtimes, saves and settings stay. After an update, the first start may rebuild shaders.</div>`
 }
 
 /* ---------------------------------------------------------------- actions */
@@ -332,6 +354,14 @@ async function useExe(id: EngineId, exe: string): Promise<void> {
 
 on.action['eng-check'] = () => { void refreshUpdates(true) }
 
+on.action['eng-bundled'] = async () => {
+  const exe = state.hotwire.installed?.exe
+  if (!exe) return
+  await useExe('hotwire', exe)
+  await readInstalled('hotwire')
+  afterChange()
+}
+
 on.action['eng-notes'] = t => {
   const id = t.dataset.engine as EngineId
   state[id].showNotes = !state[id].showNotes
@@ -366,21 +396,21 @@ on.action['eng-rollback'] = async t => {
 
 on.action['eng-download'] = async t => {
   const id = t.dataset.engine as EngineId
-  const picked = await open({ directory: true, multiple: false, title: `Where should ${ENGINE_INFO[id].name} go? Hotwire makes a ${id === 'larpcity' ? 'Larp' : 'Vodka'} folder inside the one you pick.` })
+  const picked = await open({ directory: true, multiple: false, title: `Where should ${ENGINE_INFO[id].name} go? Hotwire makes a Vodka folder inside the one you pick.` })
   if (typeof picked !== 'string') return
   const rel = state[id].latest
-  if (rel && !(await confirmDialog(`Download ${ENGINE_INFO[id].name}?`, `v${rel.version}${rel.flavor ? ` (${FLAVOR_NAME[rel.flavor]} build)` : ''}, about ${size(rel.full.bytes)}, goes into a new folder in:\n${picked}`, 'Download'))) return
+  if (rel && !(await confirmDialog(`Download ${ENGINE_INFO[id].name}?`, `v${rel.version}, about ${size(rel.full.bytes)}, goes into a new folder in:\n${picked}`, 'Download'))) return
   void run(id, `Downloading ${ENGINE_INFO[id].name}...`, async () => {
     const exe = await invoke<string>('engine_download', { engine: id, parent: picked, gpu: gpu(), includeTest: includeTest() })
     await useExe(id, exe)
     const tail = id === engine() ? 'Get the upscaler files on Mods & DLLs, then press Play.' : `Switch to it on the Play page when you want to use it.`
-    notice(`${ENGINE_INFO[id].name} is installed in ${exe.replace(/\\(bin\\)?[^\\]+$/, '')}. ${tail}`)
+    notice(`${ENGINE_INFO[id].name} is installed in ${exe.replace(/\\[^\\]+$/, '')}. ${tail}`)
   })
 }
 
 on.action['eng-locate'] = async t => {
   const id = t.dataset.engine as EngineId
-  const picked = await open({ multiple: false, title: `Find ${ENGINE_INFO[id].exe}`, filters: [{ name: id === 'larpcity' ? 'larp.exe' : 'vodka.exe', extensions: ['exe'] }] })
+  const picked = await open({ multiple: false, title: `Find ${ENGINE_INFO[id].exe}`, filters: [{ name: ENGINE_INFO[id].exe, extensions: ['exe'] }] })
   if (typeof picked !== 'string') return
   await useExe(id, picked)
   await readInstalled(id)

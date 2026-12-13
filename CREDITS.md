@@ -1,6 +1,6 @@
 # Credits
 
-Hotwire is a launcher. Everything that actually runs the game was built by the people below,
+Hotwire is a launcher and an engine built from other people's work. Everything that actually runs the game was built by the people below,
 for free, and shared under open-source licenses. Hotwire is unofficial. It isn't made by, or
 affiliated with, any of them, Rockstar Games or Take-Two Interactive, and it contains no game files.
 
@@ -10,11 +10,12 @@ It lives in `launcher/src/credits.ts`. Keep the two in step.
 ## The engines
 
 - **LarpCity** by the LarpCity team and contributors (GPL-3.0-or-later): [github.com/larpcity/larp](https://github.com/larpcity/larp).
-  One of the two engines Hotwire runs. Hotwire takes its keyboard and mouse model, the F9 performance panel,
-  the in-game F10 menu and the NVIDIA / AMD / Intel Arc builds from LarpCity.
+  Hotwire's engine takes chosen LarpCity features, ported in one at a time: first its keyboard and mouse
+  model, then the F9 performance panel, the in-game F10 menu and its AMD / Intel Arc work.
 - **VODKA** by skuza (GPL-3.0-or-later): [github.com/skuza-oss/vodka](https://github.com/skuza-oss/vodka).
-  The other engine Hotwire runs, and the base of Hotwire's launcher itself (the Tauri app in `launcher/`,
-  PC Setup, runtime downloads, live controller / keyboard button prompts and more).
+  The base of Hotwire's engine (`engine/`, shipped as `hotwire-core.exe`), Hotwire's backup engine, and the
+  base of Hotwire's launcher itself (the Tauri app in `launcher/`, PC Setup, runtime downloads, live
+  controller / keyboard button prompts and more).
   [Support skuza on Ko-fi](https://ko-fi.com/skuza) · [VODKA community on Fluxer](https://fluxer.gg/KWtkSeP9)
 
 ## Built on

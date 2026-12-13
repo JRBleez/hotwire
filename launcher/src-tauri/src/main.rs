@@ -50,6 +50,8 @@ struct Bootstrap {
     default_launch: LaunchOptions,
     definitions: Vec<settings::Definition>,
     notice: Option<String>,
+    /// Hotwire's engine reads controls.ini (LarpCity's format) instead of bindings.ini.
+    hotwire_controls_ini: bool,
 }
 
 #[tauri::command]
@@ -65,27 +67,17 @@ fn bootstrap(state: State<'_, Launcher>) -> Bootstrap {
         default_launch: LaunchOptions::default(),
         definitions: settings::definitions(),
         notice,
+        hotwire_controls_ini: config::HOTWIRE_USES_CONTROLS_INI,
     }
 }
 
-/// Hotwire: opens LarpCity's controls.ini (in Notepad or whatever opens .ini files).
+/// Hotwire: opens the engine's controls.ini (in Notepad or whatever opens .ini files).
 #[tauri::command]
 fn open_controls(state: State<'_, Launcher>) -> Reply<()> {
     reply((|| {
         let config = Config::load(&state.base)?;
-        ensure!(config.is_larpcity(), "Switch the engine to LarpCity first");
-        let file = if config.paths.bindings.is_file() {
-            config.paths.bindings.clone()
-        } else {
-            config
-                .paths
-                .larp_exe
-                .parent()
-                .and_then(Path::parent)
-                .map(|root| root.join("controls.ini"))
-                .filter(|p| p.is_file())
-                .context("No controls.ini yet: start the game once with LarpCity, or open F10 -> Controls in game")?
-        };
+        let file = controls_path(&config)?;
+        ensure!(file.is_file(), "No controls.ini yet: start the game once, or open F10 -> Controls in game");
         ensure!(
             file.extension().is_some_and(|e| e.eq_ignore_ascii_case("ini")),
             "The controls path is not an .ini file"
@@ -99,9 +91,10 @@ fn open_controls(state: State<'_, Launcher>) -> Reply<()> {
     })())
 }
 
-/// Hotwire: where LarpCity's controls.ini is for the active config.
+/// Hotwire: where the engine's controls.ini (LarpCity's format) is for the active config: the
+/// Bindings path when set, else beside the engine program.
 fn controls_path(config: &Config) -> Result<PathBuf> {
-    ensure!(config.is_larpcity(), "Switch the engine to LarpCity first");
+    ensure!(config.uses_controls_ini(), "This engine reads its keys from bindings.ini");
     if !config.paths.bindings.as_os_str().is_empty() {
         return Ok(config.paths.bindings.clone());
     }
@@ -109,19 +102,18 @@ fn controls_path(config: &Config) -> Result<PathBuf> {
         .paths
         .larp_exe
         .parent()
-        .and_then(Path::parent)
         .map(|root| root.join("controls.ini"))
-        .context("Point Hotwire at LarpCity's bin\\larp.exe first")
+        .context("Set up the engine first")
 }
 
-/// Hotwire: LarpCity's keys (controls.ini), or its Classic PC layout when there is no file yet.
+/// Hotwire: the engine's keys (controls.ini), or the Classic PC layout when there is no file yet.
 #[tauri::command]
 fn load_controls(state: State<'_, Launcher>, config: Config) -> Reply<controls::ControlsPayload> {
     let _lock = state.settings_io.lock().unwrap();
     reply(controls_path(&config).and_then(|path| controls::load(&path)))
 }
 
-/// Hotwire: writes changed LarpCity keys into controls.ini (refused while the game runs:
+/// Hotwire: writes changed keys into controls.ini (refused while the game runs:
 /// its F10 menu writes the same file).
 #[tauri::command]
 fn save_controls(
@@ -224,10 +216,11 @@ fn mod_remove(state: State<'_, Launcher>, config: Config, name: String) -> Reply
     reply(mod_operation(&state, &config, |layout| mods::remove(layout, &name)))
 }
 
-/// Hotwire: suggested paths for an engine, from where its program is.
+/// Hotwire: suggested paths for an engine, from where its program is (an empty path for
+/// Hotwire's engine means the one bundled with Hotwire).
 #[tauri::command]
-fn engine_defaults(engine: String, exe: PathBuf) -> config::Paths {
-    config::engine_defaults(&engine, &exe)
+fn engine_defaults(state: State<'_, Launcher>, engine: String, exe: PathBuf) -> config::Paths {
+    config::engine_defaults(&engine, &exe, &state.base)
 }
 
 #[tauri::command]
@@ -278,8 +271,8 @@ fn save_bindings(
 ) -> Reply<bindings::BindingsPayload> {
     let _lock = state.settings_io.lock().unwrap();
     let target = bindings::resolve_path(&bindings_path, &game_dir, &state.base);
-    let engine = Config::load(&state.base).map(|c| c.engine).unwrap_or_default();
-    reply(config::ensure_vodka_bindings_target(&engine, &target).and_then(|()| bindings::save(&target, bindings)))
+    let controls_ini = Config::load(&state.base).is_ok_and(|c| c.uses_controls_ini());
+    reply(config::ensure_vodka_bindings_target(controls_ini, &target).and_then(|()| bindings::save(&target, bindings)))
 }
 
 #[tauri::command]
@@ -290,9 +283,9 @@ fn reset_bindings(
 ) -> Reply<bindings::BindingsPayload> {
     let _lock = state.settings_io.lock().unwrap();
     let target = bindings::resolve_path(&bindings_path, &game_dir, &state.base);
-    let engine = Config::load(&state.base).map(|c| c.engine).unwrap_or_default();
+    let controls_ini = Config::load(&state.base).is_ok_and(|c| c.uses_controls_ini());
     reply(
-        config::ensure_vodka_bindings_target(&engine, &target)
+        config::ensure_vodka_bindings_target(controls_ini, &target)
             .and_then(|()| bindings::save(&target, bindings::Bindings::default())),
     )
 }
@@ -448,7 +441,6 @@ fn engine_rollback(state: State<'_, Launcher>, engine: String, exe: PathBuf, gpu
 const COMMUNITY_LINKS: &[(&str, &str)] = &[
     ("fluxer", "https://fluxer.gg/KWtkSeP9"),
     ("kofi", "https://ko-fi.com/skuza"),
-    ("larpcity-releases", "https://github.com/larpcity/larp/releases"),
     ("vodka-releases", "https://github.com/skuza-oss/vodka/releases"),
     ("nvidia-driver", "https://www.nvidia.com/en-us/geforce/drivers/"),
     // Hotwire credits (src/credits.ts)
@@ -505,7 +497,6 @@ fn import_saves(state: State<'_, Launcher>, source: PathBuf, data_dir: PathBuf) 
 fn open_release_page(url: String) -> Reply<()> {
     reply((|| {
         const ALLOWED: &[&str] = &[
-            "https://github.com/larpcity/larp/releases/",
             "https://github.com/skuza-oss/vodka/releases/",
             "https://git.gtahub.st/skuza/vodka/releases/",
         ];

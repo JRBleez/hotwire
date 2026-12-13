@@ -160,7 +160,7 @@ export function renderSettings(): string {
     <div class="footer"><div class="footer-inner">
       <div class="footer-state${dirty ? ' dirty' : ''}"><span class="dot ${dirty ? 'bad' : 'ok'}"></span>${dirty ? `${dirty} change${dirty === 1 ? '' : 's'} not saved yet` : `Everything is saved <span class="small">&nbsp;· ${customCount} setting(s) not at default</span>`}</div>
       <span class="spacer"></span>
-      <span class="small">${esc(engine() === 'larpcity' ? 'LarpCity' : 'VODKA')} · settings.ini</span>
+      <span class="small">${esc(engine() === 'hotwire' ? 'Hotwire' : 'VODKA')} · settings.ini</span>
       <button class="btn" data-action="set-undo"${dirty ? '' : ' disabled'}>Undo changes</button>
       <button class="btn primary" data-action="set-save" style="min-width:110px"${dirty ? '' : ' disabled'}>Save</button>
     </div></div>`
