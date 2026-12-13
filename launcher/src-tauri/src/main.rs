@@ -293,10 +293,10 @@ fn start_process(
         .try_lock()
         .map_err(|_| "Runtime installation is in progress".to_owned())?;
     let _settings = state.settings_io.lock().unwrap();
-    // Hotwire's engine: Kerosene doesn't recognise hotwire-core.exe by name yet, so give it VODKA's hotkeys.
+    // Hotwire: Kerosene's clean / Ghost Observer / noclip / first-person hotkeys start unbound.
     if config.engine == "hotwire"
         && let Ok(layout) = mods::Layout::for_config(&config)
-        && let Err(error) = mods::kerosene_vodka_keys(&layout)
+        && let Err(error) = mods::kerosene_hotkeys(&layout)
     {
         eprintln!("Kerosene hotkeys: {error:#}");
     }

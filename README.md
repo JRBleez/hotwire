@@ -21,13 +21,15 @@ features from **LarpCity** ported in; see [ENGINE.md](ENGINE.md)), and keeps pla
 - **Separate keys for each situation**: on foot, driving, flying, menus & map and everywhere each get their own
   binds (walk forward and gas can be different keys), LarpCity's natural PC feel by default, any key or mouse button
   (F13-F24 for extra mouse buttons). The Controls page shows your keyboard and mouse for each situation.
-- Live controller / keyboard button prompts, a pink in-game menu (or a colour you pick), Kerosene on its VODKA keys.
+- A mouse that feels native: no cursor in gameplay, only the game's own cursor on the map (a pointer over its side
+  list), Hotwire's own pointer in menus in your menu colour, hidden while you use the controller.
+- Live controller / keyboard button prompts, a pink in-game menu (or a colour you pick), Kerosene with its extra
+  hotkeys (clean screen, Ghost Observer, noclip, first person) left unbound until you set them.
 - Clean look by default, with optional themes (including *Neon Coast*), and a first-start credits screen.
 
 ### Planned (one at a time)
 
 - Separate keys in the in-game F10 menu too, and mouse map controls (click waypoints, drag and zoom the map).
-- A mouse that feels native: no cursor in gameplay, one cursor on the map, Hotwire's own cursor in menus.
 - Built-in Hotwire updates.
 
 ## Building

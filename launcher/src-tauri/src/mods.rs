@@ -653,43 +653,56 @@ fn import_addon_zip<R: Read + Seek>(layout: &Layout, archive: &mut ZipArchive<R>
     Ok(added)
 }
 
-/// Kerosene picks its automatic hotkeys by the name of the engine program (`vodka*.exe` gets VODKA's), and
-/// doesn't know Hotwire's `hotwire-core.exe` yet, so it falls back to VIctory's: F5, F7, F8 and F9, which are the
-/// engine's own keys (F9 turned on Ghost Observer with the F9 counter). Kerosene's keys under VODKA, which Hotwire's
-/// engine is built on (Kerosene `src/ui.cpp` `kAutoVodka`).
-const KEROSENE_VODKA_KEYS: [(&str, &str); 5] =
-    [("menu_key", "F4"), ("clean_key", "F3"), ("ghost_key", "F2"), ("noclip_key", "F11"), ("first_person_key", "F12")];
+/// Kerosene's extra hotkeys (clean screen, Ghost Observer, noclip, first person). Hotwire leaves them unbound by
+/// default (JRadBleez, Dec 13): set one in Kerosene's Settings > Hotkeys and it stays. The menu key is Kerosene's own
+/// choice (it treats Hotwire like VODKA: F4).
+const KEROSENE_UNBOUND: [&str; 4] = ["clean_key", "ghost_key", "noclip_key", "first_person_key"];
 
-/// Gives Kerosene VODKA's hotkeys in `mods\Kerosene\settings.ini` for each one still on automatic (missing, empty
-/// or `auto`). Keys the user picked in Kerosene's Settings > Hotkeys are kept. Nothing happens without Kerosene.
-/// True when the file changed.
-pub fn kerosene_vodka_keys(layout: &Layout) -> Result<bool> {
+/// The keys Hotwire 0.5 wrote for those, cleared once by `kerosene_hotkeys`.
+const KEROSENE_OLD_KEYS: [(&str, &str); 4] =
+    [("clean_key", "F3"), ("ghost_key", "F2"), ("noclip_key", "F11"), ("first_person_key", "F12")];
+
+/// Marks that the keys Hotwire 0.5 wrote were cleared, so a key the user later picks (even the same one) stays.
+const KEROSENE_CLEARED_MARK: &str = ".hotwire-hotkeys-cleared";
+
+/// Leaves Kerosene's extra hotkeys unbound in `mods\Kerosene\settings.ini` wherever they are still automatic
+/// (missing, empty or `auto`), and once clears the ones Hotwire 0.5 filled in. Keys the user picked in Kerosene are
+/// kept. Nothing happens without Kerosene. True when the file changed.
+pub fn kerosene_hotkeys(layout: &Layout) -> Result<bool> {
     if !layout.mods_dir.join("Kerosene.asi").is_file() {
         return Ok(false);
     }
     let dir = layout.mods_dir.join("Kerosene");
     let file = dir.join("settings.ini");
+    let mark = dir.join(KEROSENE_CLEARED_MARK);
     let text = fs::read_to_string(&file).unwrap_or_default();
-    let (out, changed) = with_vodka_keys(&text);
+    let (out, changed) = with_unbound_hotkeys(&text, !mark.is_file());
+    fs::create_dir_all(&dir).with_context(|| format!("Creating {}", dir.display()))?;
     if changed {
-        fs::create_dir_all(&dir).with_context(|| format!("Creating {}", dir.display()))?;
         fs::write(&file, out).with_context(|| format!("Writing {}", file.display()))?;
+    }
+    if !mark.is_file() {
+        fs::write(&mark, "Hotwire cleared the Kerosene hotkeys it had filled in (F2, F3, F11, F12) once.\n")
+            .with_context(|| format!("Writing {}", mark.display()))?;
     }
     Ok(changed)
 }
 
-fn with_vodka_keys(text: &str) -> (String, bool) {
+fn with_unbound_hotkeys(text: &str, clear_old: bool) -> (String, bool) {
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
     let mut changed = false;
-    for (key, value) in KEROSENE_VODKA_KEYS {
+    for key in KEROSENE_UNBOUND {
+        let old = KEROSENE_OLD_KEYS.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
         let found = lines.iter().position(|l| {
             l.split_once('=').is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case(key)) && !l.trim_start().starts_with(['#', ';'])
         });
         match found {
             Some(i) => {
-                let current = lines[i].split_once('=').map(|(_, v)| v.trim().to_ascii_lowercase()).unwrap_or_default();
-                if current.is_empty() || current == "auto" {
-                    lines[i] = format!("{key}={value}");
+                let current = lines[i].split_once('=').map(|(_, v)| v.trim().to_owned()).unwrap_or_default();
+                let automatic = current.is_empty() || current.eq_ignore_ascii_case("auto");
+                let ours = clear_old && old.is_some_and(|o| current.eq_ignore_ascii_case(o));
+                if automatic || ours {
+                    lines[i] = format!("{key}=none");
                     changed = true;
                 }
             }
@@ -697,7 +710,7 @@ fn with_vodka_keys(text: &str) -> (String, bool) {
                 if lines.is_empty() {
                     lines.push("# Kerosene settings (written by the menu; safe to edit while the game is closed)".to_owned());
                 }
-                lines.push(format!("{key}={value}"));
+                lines.push(format!("{key}=none"));
                 changed = true;
             }
         }
@@ -712,18 +725,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn kerosene_gets_vodkas_keys_only_where_they_are_automatic() {
-        let (out, changed) = with_vodka_keys("# Kerosene settings\nmenu_x=0.1\nmenu_key=F6\nghost_key=auto\nclean_key=\n");
+    fn kerosene_extra_hotkeys_start_unbound_and_keys_you_pick_stay() {
+        // What Hotwire 0.5 wrote: cleared once.
+        let (out, changed) = with_unbound_hotkeys("menu_key=F4\nclean_key=F3\nghost_key=F2\nnoclip_key=F11\nfirst_person_key=F12\nmenu_x=0.1\n", true);
         assert!(changed);
-        assert!(out.contains("menu_key=F6\n"), "a key the user picked stays: {out}");
-        assert!(out.contains("ghost_key=F2\n") && out.contains("clean_key=F3\n"));
-        assert!(out.contains("noclip_key=F11\n") && out.contains("first_person_key=F12\n"));
-        assert!(out.contains("menu_x=0.1\n"));
-        let (again, changed) = with_vodka_keys(&out);
+        assert_eq!(out, "menu_key=F4\nclean_key=none\nghost_key=none\nnoclip_key=none\nfirst_person_key=none\nmenu_x=0.1\n");
+        // After that, a key you pick stays, even one of the old ones.
+        let (again, changed) = with_unbound_hotkeys("menu_key=F6\nclean_key=F2\nghost_key=K\nnoclip_key=none\nfirst_person_key=auto\n", false);
+        assert!(changed);
+        assert_eq!(again, "menu_key=F6\nclean_key=F2\nghost_key=K\nnoclip_key=none\nfirst_person_key=none\n");
+        let (same, changed) = with_unbound_hotkeys(&again, false);
         assert!(!changed);
-        assert_eq!(again, out);
-        let (fresh, _) = with_vodka_keys("");
-        assert!(fresh.starts_with("# Kerosene settings") && fresh.contains("menu_key=F4\n"));
+        assert_eq!(same, again);
+        // A fresh Kerosene: the four unbound, the menu key left to Kerosene.
+        let (fresh, _) = with_unbound_hotkeys("", true);
+        assert!(fresh.starts_with("# Kerosene settings") && fresh.contains("ghost_key=none\n") && !fresh.contains("menu_key"));
     }
 
     #[test]
