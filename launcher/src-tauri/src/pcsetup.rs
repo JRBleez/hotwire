@@ -221,7 +221,9 @@ const MEMORY_KEY: &str = r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager
 const GRAPHICS_KEY: &str = r"HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
 const GPU_PREFS_KEY: &str = r"HKCU\Software\Microsoft\DirectX\UserGpuPreferences";
 
-/// How the pagefile is set, from the `PagingFiles` value.
+/// How the pagefile is set, from the `PagingFiles` value (kept for its tests; the check uses
+/// `pagefile_entries`).
+#[allow(dead_code)]
 #[derive(Debug, PartialEq)]
 enum Pagefile {
     None,
@@ -231,6 +233,7 @@ enum Pagefile {
     Custom(u64),
 }
 
+#[allow(dead_code)]
 fn parse_pagefile(data: &str) -> Pagefile {
     let entries: Vec<&str> = data.split("\\0").map(str::trim).filter(|e| !e.is_empty()).collect();
     if entries.is_empty() {
@@ -296,55 +299,91 @@ fn managed_pagefile_drives(paging_files: &str, existing: Option<&str>, sys_drive
     drives
 }
 
+/// One `PagingFiles` entry: its drive, and its fixed maximum in MB (None = system managed).
+#[derive(Debug, PartialEq)]
+struct PagefileEntry {
+    drive: Option<String>,
+    max_mb: Option<u64>,
+}
+
+fn pagefile_entries(data: &str) -> Vec<PagefileEntry> {
+    data.split("\\0")
+        .map(str::trim)
+        .filter(|e| !e.is_empty())
+        .map(|entry| {
+            let sizes: Vec<u64> = entry.split_whitespace().skip(1).filter_map(|p| p.parse().ok()).collect();
+            let managed = entry.starts_with('?') || sizes.is_empty() || sizes.iter().all(|&s| s == 0);
+            PagefileEntry {
+                drive: if entry.starts_with('?') { None } else { extract_drive(entry) },
+                max_mb: if managed { None } else { sizes.last().copied() },
+            }
+        })
+        .collect()
+}
+
+/// What the page file setup adds up to. Fixed-size page files count by their maximum on every
+/// drive; a system-managed one counts when its drive has room to grow. One small system-managed
+/// page file on C: next to a big fixed one elsewhere is fine (#pagefile-mixed).
+fn judge_pagefile(entries: &[PagefileEntry], wanted_mb: u64, ram_mb: u64, managed_free: Option<(&str, f64)>) -> (Status, String) {
+    if entries.is_empty() {
+        return (Status::Bad, "Turned off. The game needs one: crashes with os error 1455 are likely.".to_owned());
+    }
+    let custom: Vec<(String, u64)> = entries
+        .iter()
+        .filter_map(|e| e.max_mb.map(|mb| (e.drive.clone().unwrap_or_else(|| "?".into()), mb)))
+        .collect();
+    let custom_mb: u64 = custom.iter().map(|(_, mb)| mb).sum();
+    let has_managed = entries.iter().any(|e| e.max_mb.is_none());
+    let where_custom = custom.iter().map(|(d, mb)| format!("{} GB on {d}", mb / 1024)).collect::<Vec<_>>().join(", ");
+    if custom_mb >= wanted_mb {
+        let extra = if has_managed { " plus a system-managed one" } else { "" };
+        return (Status::Ok, format!("Custom: up to {where_custom}{extra}. Enough for the game."));
+    }
+    if has_managed {
+        return match managed_free {
+            Some((drive, free)) if free < 20.0 => (
+                Status::Warn,
+                if custom.is_empty() {
+                    format!("System managed, but only {free:.1} GB free on {drive} — Windows needs ~20 GB free to grow the pagefile or the game can crash with os error 1455.")
+                } else {
+                    format!("Up to {where_custom} plus system managed on {drive}, which has only {free:.1} GB free. Free up space on {drive} or make the fixed one bigger (32–64 GB) so the game doesn't crash with os error 1455.")
+                },
+            ),
+            _ => (Status::Ok, "System managed: Windows grows it when the game needs more memory.".to_owned()),
+        };
+    }
+    (
+        Status::Bad,
+        format!(
+            "Custom and small (up to {} GB; commit limit ~{} GB). The game and shader compiler can crash with os error 1455 / 0xC0000409 when commit runs out.",
+            custom_mb / 1024,
+            (ram_mb + custom_mb) / 1024
+        ),
+    )
+}
+
 fn check_pagefile(facts: &Facts) -> Check {
     let title = "Windows pagefile";
-    let raw = reg_value(MEMORY_KEY, "PagingFiles");
-    let state = raw.as_deref().map(parse_pagefile);
+    let Some(raw) = reg_value(MEMORY_KEY, "PagingFiles") else {
+        return Check::new("pagefile", title, Status::Info, "Could not be read.");
+    };
+    let entries = pagefile_entries(&raw);
     let ram_mb = (facts.ram_gb.max(0.0) * 1024.0) as u64;
     let min_commit_mb: u64 = 36 * 1024;
     let wanted_mb = min_commit_mb.saturating_sub(ram_mb).max(16 * 1024);
     let sys_drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
-    match state {
-        Some(Pagefile::Managed) => {
-            let existing = reg_value(MEMORY_KEY, "ExistingPageFiles");
-            let drives = managed_pagefile_drives(raw.as_deref().unwrap_or(""), existing.as_deref(), &sys_drive);
-            let best = drives
-                .iter()
-                .filter_map(|d| free_gb(Path::new(&format!("{d}\\"))).map(|free| (d.as_str(), free)))
-                .max_by(|a, b| a.1.total_cmp(&b.1));
-            if let Some((drive, free)) = best
-                && free < 20.0
-            {
-                Check::new(
-                    "pagefile",
-                    title,
-                    Status::Warn,
-                    format!(
-                        "System managed, but only {free:.1} GB free on {drive} — Windows needs ~20 GB free to grow the pagefile or the game can crash with os error 1455."
-                    ),
-                )
-            } else {
-                Check::new("pagefile", title, Status::Ok, "System managed: Windows grows it when the game needs more memory.")
-            }
-        }
-        Some(Pagefile::Custom(mb)) if mb >= wanted_mb => {
-            Check::new("pagefile", title, Status::Ok, format!("Custom, up to {} GB.", mb / 1024))
-        }
-        Some(Pagefile::Custom(mb)) => Check::new(
-            "pagefile",
-            title,
-            Status::Bad,
-            format!(
-                "Custom and small (up to {} GB; commit limit ~{} GB). The game and shader compiler can crash with os error 1455 / 0xC0000409 when commit runs out.",
-                mb / 1024,
-                (ram_mb + mb) / 1024
-            ),
-        )
-        .fix("Set to System Managed", true, true),
-        Some(Pagefile::None) => Check::new("pagefile", title, Status::Bad, "Turned off. The game needs one: crashes with os error 1455 are likely.")
-            .fix("Set to System Managed", true, true),
-        None => Check::new("pagefile", title, Status::Info, "Could not be read."),
-    }
+    let managed_free = if entries.iter().any(|e| e.max_mb.is_none()) {
+        let existing = reg_value(MEMORY_KEY, "ExistingPageFiles");
+        managed_pagefile_drives(&raw, existing.as_deref(), &sys_drive)
+            .into_iter()
+            .filter_map(|d| free_gb(Path::new(&format!("{d}\\"))).map(|free| (d, free)))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+    } else {
+        None
+    };
+    let (status, detail) = judge_pagefile(&entries, wanted_mb, ram_mb, managed_free.as_ref().map(|(d, f)| (d.as_str(), *f)));
+    let check = Check::new("pagefile", title, status, detail);
+    if status == Status::Bad { check.fix("Set to System Managed", true, true) } else { check }
 }
 
 fn check_gpu(facts: &Facts) -> Check {
@@ -897,6 +936,19 @@ mod tests {
         assert_eq!(parse_pagefile(r"C:\pagefile.sys 16 4096"), Pagefile::Custom(4096));
         assert_eq!(parse_pagefile(r"C:\pagefile.sys 1024 2048\0D:\pagefile.sys 8192 32768"), Pagefile::Custom(32768));
         assert_eq!(parse_pagefile(""), Pagefile::None);
+        // A small system-managed page file on C: next to a big fixed one on E: is fine.
+        let mixed = pagefile_entries(r"C:\pagefile.sys 0 0\0E:\pagefile.sys 32768 65536");
+        assert_eq!(mixed, vec![PagefileEntry { drive: Some("C:".into()), max_mb: None }, PagefileEntry { drive: Some("E:".into()), max_mb: Some(65536) }]);
+        assert_eq!(judge_pagefile(&mixed, 16384, 32768, Some(("C:", 17.4))).0, Status::Ok);
+        // System managed only, low on space: warn.
+        let managed = pagefile_entries(r"C:\pagefile.sys 0 0");
+        assert_eq!(judge_pagefile(&managed, 16384, 32768, Some(("C:", 17.4))).0, Status::Warn);
+        assert_eq!(judge_pagefile(&managed, 16384, 32768, Some(("C:", 120.0))).0, Status::Ok);
+        // Small fixed plus managed on a full drive: warn, small fixed alone: bad, none: bad.
+        let small_mixed = pagefile_entries(r"C:\pagefile.sys 0 0\0E:\pagefile.sys 1024 4096");
+        assert_eq!(judge_pagefile(&small_mixed, 16384, 32768, Some(("C:", 10.0))).0, Status::Warn);
+        assert_eq!(judge_pagefile(&pagefile_entries(r"E:\pagefile.sys 1024 4096"), 16384, 32768, None).0, Status::Bad);
+        assert_eq!(judge_pagefile(&pagefile_entries(""), 16384, 32768, None).0, Status::Bad);
         // Issue #236: configured non-C: managed pagefile drive is respected instead of assuming C:.
         assert_eq!(managed_pagefile_drives(r"g:\pagefile.sys 0 0", None, "C:"), vec!["G:"]);
         assert_eq!(
