@@ -10,6 +10,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { ENGINE_INFO, S, engine, esc, icons, notice, on, redraw, errorText, confirmDialog, usesControlsIni } from './core'
 import type { Bindings, BindingsPayload } from './types'
+import { MOUSE_PARTS, renderMap, renderPick, type Layout, type OnKey } from './controls-map'
 
 /* ---------- key names ---------- */
 const LABELS: Record<string, string> = {
@@ -61,6 +62,8 @@ function keyName(code: string): string {
     ControlLeft: ['CTRL', 'Ctrl'], ControlRight: ['CTRL', 'Ctrl'], AltLeft: ['ALT', 'Alt'], AltRight: ['ALT', 'Alt'],
     ArrowUp: ['UP', 'Up'], ArrowDown: ['DOWN', 'Down'], ArrowLeft: ['LEFT', 'Left'], ArrowRight: ['RIGHT', 'Right'],
     Home: ['HOME', 'Home'], End: ['END', 'End'], PageUp: ['PGUP', 'PageUp'], PageDown: ['PGDN', 'PageDown'], Insert: ['INSERT', 'Insert'],
+    // (Not through Change, where Esc cancels and Delete clears; the keyboard picture can bind them.)
+    Escape: ['ESC', 'Esc'], Delete: ['DELETE', 'Delete'],
   }
   if (both[code]) return larp ? both[code][0] : both[code][1]
   return (larp ? PUNCT_LARP : PUNCT_VK)[code] ?? ''
@@ -200,6 +203,26 @@ const VODKA_BINDS: Bind[] = [
   ['AircraftYawLeft', 'flying', 'Yaw left', ''],
   ['AircraftYawRight', 'flying', 'Yaw right', ''],
 ]
+/** What a VODKA bind does in each situation, short, for the keyboard picture (from the
+ *  descriptions above). VODKA sends one controller button per key, so the same key does the
+ *  button's job in every situation; a bind shows in the situations listed here. */
+const VODKA_SHORT: Record<string, Partial<Record<string, string>>> = {
+  MoveUp: { foot: 'Forward', driving: 'Gas' }, MoveDown: { foot: 'Back', driving: 'Brake' },
+  MoveLeft: { foot: 'Left', driving: 'Steer left' }, MoveRight: { foot: 'Right', driving: 'Steer right' },
+  A: { foot: 'Jump', menus: 'Confirm' }, LS: { foot: 'Sprint', driving: 'Horn' }, X: { foot: 'Melee' },
+  B: { foot: 'Reload / crouch', menus: 'Back' }, Y: { foot: 'Enter vehicle', driving: 'Exit vehicle' },
+  LB: { foot: 'Weapon wheel' }, RB: { foot: 'Cover' }, RS: { foot: 'Look behind', driving: 'Look behind' },
+  RT: { foot: 'Shoot', driving: 'Gas' }, LT: { foot: 'Aim', driving: 'Brake' }, Focus: { foot: 'Focus' },
+  Sprint: { foot: 'Auto-sprint' }, QuickThrow: { foot: 'Quick throw' }, SwitchShoulder: { foot: 'Shoulder' }, Dive: { foot: 'Dive' },
+  Handbrake: { driving: 'Handbrake' }, Headlights: { driving: 'Headlights' }, VehicleAim: { driving: 'Drive-by aim' },
+  Menu: { foot: 'Pause', driving: 'Pause', menus: 'Pause', flying: 'Pause' }, View: { foot: 'Camera', driving: 'Camera', menus: 'View', flying: 'Camera' },
+  DpadUp: { foot: 'Phone', driving: 'Phone', menus: 'Up' }, DpadDown: { menus: 'Down' },
+  DpadLeft: { foot: 'Radio', driving: 'Radio', menus: 'Left' }, DpadRight: { foot: 'Interact', menus: 'Right' },
+  RightStickMouse: { puzzle: 'Mouse as stick' }, LookUp: { puzzle: 'Stick up' }, LookDown: { puzzle: 'Stick down' },
+  LookLeft: { puzzle: 'Stick left' }, LookRight: { puzzle: 'Stick right' },
+  AircraftYawLeft: { flying: 'Yaw left' }, AircraftYawRight: { flying: 'Yaw right' },
+}
+
 /** LarpCity's Classic PC layout, written as VODKA pad buttons. */
 const VODKA_LARP_STYLE: Record<string, string[]> = {
   Handbrake: ['Space'], Headlights: ['H'], QuickThrow: ['G'], SwitchShoulder: [], Dive: ['Ctrl'], VehicleAim: ['Mouse2'],
@@ -231,6 +254,10 @@ let vodkaEdit: Bindings | null = null
 let loadError = ''
 let loading = false
 let loadedKey = ''
+// The keyboard and mouse picture
+let mapPick = ''
+let mapLayout: Layout = (() => { try { return localStorage.getItem('hotwire.keyboardLayout') === 'tkl' ? 'tkl' : 'full' } catch { return 'full' } })()
+let mapShown = (() => { try { return localStorage.getItem('hotwire.keyboardMap') !== 'hidden' } catch { return true } })()
 
 function loadKey(): string {
   return `${engine()}|${S.config.paths.larpExe}|${S.config.paths.bindings}|${S.config.paths.gameDir}`
@@ -411,6 +438,64 @@ function renderVodkaOptions(): string {
   ].join('')
 }
 
+/* ---------- the keyboard and mouse picture ---------- */
+const RESERVED_F = () => (usesControlsIni() ? [7, 8, 9, 10] : [5, 6, 7, 8, 9, 10])
+/** The situation the picture shows: the chosen tab's, On foot for the others. */
+function situation(): string {
+  return ['options', 'all', 'other'].includes(group) ? 'foot' : group
+}
+/** Whether bind `b` works in situation `sit`, and what to call it there. */
+function inSituation(b: Bind, sit: string): string | null {
+  if (!usesControlsIni() && VODKA_SHORT[b[0]]) return VODKA_SHORT[b[0]][sit] ?? null
+  if (b[1] !== sit) return null
+  const t = b[2].replace(/\s+\(.*$/, '').split(' / ')[0]
+  return t.length > 14 ? `${t.slice(0, 13)}…` : t
+}
+function onKey(binds: Bind[], name: string, sit: string): OnKey[] {
+  const out: OnKey[] = []
+  for (const b of binds) {
+    const shortName = inSituation(b, sit)
+    if (shortName && bindValue(b[0]).some(k => k.toUpperCase() === name.toUpperCase())) out.push({ key: b[0], short: shortName, title: b[2].replace(/\s+\(.*$/, '') })
+  }
+  return out
+}
+function renderKeyboardMap(binds: Bind[]): string {
+  const sit = situation()
+  const sitName = GROUPS.find(g => g[0] === sit)?.[1] ?? 'On foot'
+  const larp = usesControlsIni()
+  const map = renderMap({
+    layout: mapLayout,
+    situation: sit,
+    situations: [],
+    keyName,
+    mouseName: part => (larp ? part[2] : part[1]),
+    on: name => onKey(binds, name, sit),
+    blocked: code => {
+      const f = code.match(/^F(\d{1,2})$/)
+      return f && RESERVED_F().includes(Number(f[1])) ? `${code} is one of the engine's own hotkeys` : ''
+    },
+    selected: mapPick,
+  })
+  let pick = ''
+  if (mapPick) {
+    const acts = onKey(binds, mapPick, sit)
+    const choices = binds
+      .filter(b => inSituation(b, sit) && !bindValue(b[0]).some(k => k.toUpperCase() === mapPick.toUpperCase()))
+      .map(b => [b[0], b[2].replace(/\s+\(.*$/, '')] as [string, string])
+    pick = renderPick(keyLabel(mapPick), sitName, acts, choices)
+  }
+  return `<div class="card kbm-card">
+    <div class="hstack" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+      <div><b>${esc(sitName)}</b> <span class="small">Hover a key to see what it does. Click it to change it.${larp ? '' : ' VODKA-style keys press one controller button each, so a key does that button\'s job in every situation.'}</span></div>
+      <div class="hstack">
+        <div class="seg">${([['full', 'Full size'], ['tkl', 'Tenkeyless']] as [Layout, string][]).map(([v, l]) => `<button data-seg="ctl-maplayout" data-value="${v}" aria-pressed="${mapLayout === v}">${l}</button>`).join('')}</div>
+        <button class="btn sm ghost" data-action="ctl-maptoggle" data-tip="Hide the picture">Hide</button>
+      </div>
+    </div>
+    ${map}${pick}
+  </div>`
+}
+
 export function renderControls(): string {
   if (!S.ready) return `<div class="card empty"><strong>Set up the engine first</strong>Point Hotwire at the game and the engine on the Play page.</div>`
   if (loading) return `<div class="card empty">Loading your keys...</div>`
@@ -444,7 +529,8 @@ export function renderControls(): string {
         ${larp ? `<button class="btn sm ghost" data-action="ctl-open" data-tip="Open controls.ini in Notepad">${icons.folder} File</button>` : ''}
       </div>
     </div>
-    <div class="pills">${groups.map(([id, name]) => `<button class="pill" data-action="ctl-group" data-group="${id}" aria-pressed="${id === group}">${esc(name)}</button>`).join('')}<button class="pill" data-action="ctl-group" data-group="all" aria-pressed="${group === 'all'}">All keys</button></div>
+    <div class="pills">${groups.map(([id, name]) => `<button class="pill" data-action="ctl-group" data-group="${id}" aria-pressed="${id === group}">${esc(name)}</button>`).join('')}<button class="pill" data-action="ctl-group" data-group="all" aria-pressed="${group === 'all'}">All keys</button>${mapShown ? '' : '<button class="pill" data-action="ctl-maptoggle" data-tip="Show the keyboard and mouse picture">Show keyboard</button>'}</div>
+    ${mapShown && group !== 'options' ? renderKeyboardMap(binds) : ''}
     ${group === 'all' ? groups.filter(([id]) => id !== 'options').map(([id]) => body(id)).join('') : body(group)}
     <div class="footer"><div class="footer-inner">
       <div class="footer-state${dirty ? ' dirty' : ''}"><span class="dot ${dirty ? 'bad' : 'ok'}"></span>${dirty ? `${dirty} change${dirty === 1 ? '' : 's'} not saved yet` : larp && !larpExists ? 'Using the Classic PC keys (no controls.ini yet)' : 'Everything is saved'}</div>
@@ -520,6 +606,29 @@ export function cancelCapture(): void {
 }
 
 on.action['ctl-group'] = t => { group = t.dataset.group ?? 'foot'; capture = null; redraw() }
+on.action['ctl-mapkey'] = t => { const n = t.dataset.name ?? ''; mapPick = mapPick.toUpperCase() === n.toUpperCase() ? '' : n; redraw() }
+on.action['ctl-maptoggle'] = () => {
+  mapShown = !mapShown
+  try { localStorage.setItem('hotwire.keyboardMap', mapShown ? 'shown' : 'hidden') } catch { /* only a convenience */ }
+  redraw()
+}
+on.seg['ctl-maplayout'] = (_t, value) => {
+  mapLayout = value === 'tkl' ? 'tkl' : 'full'
+  try { localStorage.setItem('hotwire.keyboardLayout', mapLayout) } catch { /* only a convenience */ }
+  redraw()
+}
+on.action['ctl-mapunbind'] = t => {
+  const key = t.dataset.key ?? ''
+  setBind(key, bindValue(key).filter(k => k.toUpperCase() !== mapPick.toUpperCase()))
+  notice(`${keyLabel(mapPick)} taken off. Press Save to keep it.`)
+  redraw()
+}
+on.select['ctl-mapassign'] = (_t, value) => {
+  if (!value || !mapPick) return
+  setBind(value, [...bindValue(value), mapPick])
+  notice(`${keyLabel(mapPick)} added. Press Save to keep it.`)
+  redraw()
+}
 on.action['ctl-change'] = t => startCapture(t.dataset.key ?? '', false)
 on.action['ctl-add'] = t => startCapture(t.dataset.key ?? '', true)
 on.action['ctl-clear'] = t => { setBind(t.dataset.key ?? '', []); redraw() }
