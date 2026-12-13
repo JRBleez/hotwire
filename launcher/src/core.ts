@@ -53,13 +53,13 @@ export const ENGINE_INFO: Record<EngineId, { name: string; exe: string; short: s
   hotwire: {
     name: 'Hotwire',
     exe: 'hotwire-core.exe',
-    short: 'Hotwire\'s own engine: built from VODKA, with the best of LarpCity added one piece at a time. Comes with Hotwire.',
-    tip: 'Hotwire\'s engine (hotwire-core), built from VODKA by skuza with features from LarpCity. It ships in the engine folder beside Hotwire.exe and updates with Hotwire.',
+    short: 'Hotwire\'s own engine. Based on VODKA, with quality-of-life features from LarpCity and features you won\'t find anywhere else. Included with Hotwire.',
+    tip: 'hotwire-core: based on VODKA by skuza, with quality-of-life features from LarpCity and Hotwire\'s own, such as separate keys for each situation and a native PC mouse. It ships beside Hotwire.exe and updates with Hotwire.',
   },
   vodka: {
     name: 'VODKA',
     exe: 'vodka.exe',
-    short: 'The backup: plain VODKA, downloaded and updated from its official releases.',
+    short: 'Plain VODKA, kept as a backup. Switch to it if something isn\'t working right on Hotwire\'s engine.',
     tip: 'VODKA by skuza. Its keys live in bindings.ini.',
   },
 }

@@ -207,7 +207,7 @@ function hotwireCard(): string {
       <div class="upd-head">
         <div>
           <div class="upd-title">Hotwire engine ${active ? '<span class="chip ok">In use</span>' : ''}</div>
-          <div class="small">hotwire-core · built from VODKA by skuza, with features from LarpCity</div>
+          <div class="small">hotwire-core · based on VODKA by skuza, with quality-of-life features from LarpCity and Hotwire's own</div>
         </div>
         ${inst?.found ? '<span class="chip ok">Comes with Hotwire</span>' : '<span class="chip warn">Missing</span>'}
       </div>
