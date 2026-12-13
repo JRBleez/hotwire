@@ -170,7 +170,7 @@ function renderPlay(): string {
   const quick = [
     row('Console', 'Which Xbox the game thinks it runs on. Series X looks better; Series S uses less video memory.', `<div class="seg">${[['series-x', 'Series X'], ['series-s', 'Series S']].map(([v, n]) => `<button data-seg="launch:console" data-value="${v}" aria-pressed="${l.console === v}">${n}</button>`).join('')}</div>`),
     row('Skip the intro videos', 'Goes straight to the game\'s menu.', toggle('launch:skipIntro', l.skipIntro)),
-    row('Performance panel at start', 'Shows the small F9 fps counter when the game starts. F9 changes it in game.', toggle('launch:perfOverlay', l.perfOverlay)),
+    row('FPS counter at start', 'Shows the small FPS counter when the game starts (also on the FPS Counter page). F9 changes it in game.', toggle('launch:perfOverlay', l.perfOverlay)),
     row('Frame-generation unlocker', 'More generated frames on RTX cards (MFG). Needs the Streamline files from Mods & DLLs.', toggle('launch:useMfgUnlocker', l.useMfgUnlocker)),
     row('V-Sync', 'Stops screen tearing; adds a little input delay.', toggle('launch:vsync', l.vsync)),
     row('DualSense adaptive triggers', 'Trigger resistance on a PlayStation 5 controller.', toggle('launch:dsTriggers', l.dsTriggers)),

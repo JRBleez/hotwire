@@ -4,7 +4,7 @@
  * a reset per row, and nothing written until Save.
  * ============================================================================ */
 import { invoke } from '@tauri-apps/api/core'
-import { S, esc, icons, notice, on, redraw, el, errorText, engine } from './core'
+import { S, esc, icons, notice, on, redraw, el, errorText, engine, toggle } from './core'
 import type { Definition, Values } from './types'
 
 const CATS: [string, string][] = [
@@ -158,7 +158,7 @@ export function renderSettings(): string {
       .map(([id, name]) => `<button class="pill" data-action="set-cat" data-cat="${id}" aria-pressed="${id === cat}">${esc(name)}${counts.get(id) ? `<span class="n">${counts.get(id)}</span>` : ''}</button>`)
       .join('')}</div>
     ${query ? `<div class="small" style="margin:0 0 8px 2px">${shown.length} setting(s) match "${esc(query)}", from every category.</div>` : ''}
-    ${!query && cat === 'counter' ? counterPreview() : ''}
+    ${!query && cat === 'counter' ? counterAtStart() + counterPreview() : ''}
     <div id="set-list">${shown.length ? shown.map(settingRow).join('') : `<div class="card empty">${onlyChanged ? '<strong>Everything here is at default</strong>Turn off "Only what I changed" to see all of them.' : `<strong>Nothing matches</strong>Try a shorter word, like shadow or water.`}</div>`}</div>
     <div class="footer"><div class="footer-inner">
       <div class="footer-state${dirty ? ' dirty' : ''}"><span class="dot ${dirty ? 'bad' : 'ok'}"></span>${dirty ? `${dirty} change${dirty === 1 ? '' : 's'} not saved yet` : `Everything is saved <span class="small">&nbsp;· ${customCount} setting(s) not at default</span>`}</div>
@@ -255,6 +255,14 @@ function counterValue(key: string): string {
 function percentOf(key: string, fallback: number): number {
   const n = parseFloat(counterValue(key))
   return Number.isFinite(n) ? n : fallback
+}
+
+/** The launch option that shows the small counter from the start (the Play page has it too). */
+function counterAtStart(): string {
+  const on = S.config.launch.perfOverlay
+  return `<div class="row"><div class="row-info"><div class="row-title">Show when the game starts</div>
+    <div class="row-desc">The small FPS counter is up as soon as the game starts. F9 still switches it in game (small, full panel, off).</div></div>
+    <div class="row-ctl">${toggle('launch:perfOverlay', on)}</div></div>`
 }
 
 function counterPreview(): string {
