@@ -2,7 +2,7 @@ name: Build Hotwire
 
 on:
   push:
-    branches: [main]
+    branches: [main, engine]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -10,8 +10,12 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
 jobs:
-  windows:
+  launcher:
     runs-on: windows-latest
     defaults:
       run:
@@ -48,13 +52,84 @@ jobs:
       - name: Build Hotwire.exe
         run: npx tauri build --no-bundle
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-exe
+          path: launcher/src-tauri/target/release/hotwire.exe
+          retention-days: 3
+
+  # hotwire-core: the engine in engine/ (VODKA-based). Built the way VODKA builds its releases:
+  # Rust from engine/rust-toolchain.toml, fat LTO, one codegen unit, x86-64-v3. build.rs compiles the
+  # replacement shaders with DXC from the runner's Windows SDK.
+  engine:
+    runs-on: windows-2025
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain (engine/rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine -> target
+          key: engine-release
+
+      - name: Engine tests (input and settings crates)
+        run: cargo test --locked --lib -p larp-hle -p larp-game
+
+      - name: Build hotwire-core
+        env:
+          RUSTFLAGS: -C target-cpu=x86-64-v3
+          CARGO_PROFILE_RELEASE_LTO: fat
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '1'
+        run: |
+          $env:VODKA_BUILD_ID = "hotwire-$($env:GITHUB_SHA.Substring(0,12))-$((Get-Date).ToUniversalTime().ToString('yyyyMMddHHmmss'))"
+          cargo build --release --locked -p larp --target x86_64-pc-windows-msvc
+
+      - name: Package the engine
+        working-directory: .
+        run: ./tools/package-engine.ps1 -Out out/engine
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hotwire-core
+          path: out/engine
+          retention-days: 3
+
+  package:
+    needs: [launcher, engine]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-exe
+          path: dl/launcher
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: hotwire-core
+          path: dl/engine
+
+      # One package: Hotwire.exe with its engine in engine\ beside it.
       - name: Package
         shell: pwsh
         run: |
           $out = "$env:GITHUB_WORKSPACE\out\Hotwire"
           New-Item -ItemType Directory -Force $out | Out-Null
-          Copy-Item src-tauri\target\release\hotwire.exe "$out\Hotwire.exe"
-          Copy-Item ..\LICENSE, ..\README.md, ..\CREDITS.md $out
+          Copy-Item dl\launcher\hotwire.exe "$out\Hotwire.exe"
+          Copy-Item LICENSE, README.md, CREDITS.md $out
+          Copy-Item dl\engine "$out\engine" -Recurse
+          if (-not (Test-Path "$out\engine\hotwire-core.exe")) { throw 'hotwire-core.exe missing from the package.' }
+          Get-Content "$out\engine\BUILD.txt" -TotalCount 1
           Compress-Archive -Path $out -DestinationPath "$env:GITHUB_WORKSPACE\out\Hotwire-windows-x64.zip" -Force
 
       - uses: actions/upload-artifact@v4
@@ -62,8 +137,8 @@ jobs:
           name: Hotwire-windows-x64
           path: out/Hotwire-windows-x64.zip
 
-      # A tag like v0.1.0 publishes a release. GitHub attaches the matching source
-      # archive to every release, which is the "corresponding source" GPL-3.0 asks for.
+      # A tag like v0.5.0 publishes a release. GitHub attaches the matching source archive
+      # (launcher + engine) to every release: the "corresponding source" GPL-3.0 asks for.
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
