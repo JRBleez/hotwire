@@ -163,6 +163,11 @@ struct Ui {
     lmb: Held,
     mmb: Held,
     rmb: bool,
+    /// Hotwire: the right button on the map: a drag turns the map (the right stick),
+    /// a click without one is B.
+    rdrag: Held,
+    /// Hotwire: the right drag's pixels since the poll last took them.
+    turn: (i32, i32),
     xb1: bool,
     xb2: bool,
     pulses: Vec<(u32, Instant)>,
@@ -179,6 +184,8 @@ static UI: Mutex<Ui> = Mutex::new(Ui {
     lmb: Held { down: false, origin: (0, 0), last: (0, 0), origin_norm: [0.5; 2], last_norm: [0.5; 2], dragged: false },
     mmb: Held { down: false, origin: (0, 0), last: (0, 0), origin_norm: [0.5; 2], last_norm: [0.5; 2], dragged: false },
     rmb: false,
+    rdrag: Held { down: false, origin: (0, 0), last: (0, 0), origin_norm: [0.5; 2], last_norm: [0.5; 2], dragged: false },
+    turn: (0, 0),
     xb1: false,
     xb2: false,
     pulses: Vec::new(),
@@ -284,6 +291,11 @@ pub(super) fn window_message(mode: UiMode, hwnd: *mut std::ffi::c_void, message:
                     place(norm);
                 }
                 set_map_cursor_active(true);
+                // Hotwire: a right drag turns the map instead of panning it.
+                if let Some(((dx, dy), _)) = ui.rdrag.moved(at, norm) {
+                    ui.turn = (ui.turn.0.saturating_add(dx), ui.turn.1.saturating_add(dy));
+                    return true;
+                }
                 let step = ui.lmb.moved(at, norm).or_else(|| ui.mmb.moved(at, norm));
                 if let Some(((dx, dy), prev)) = step {
                     let mut drag = lock(&DRAG);
@@ -331,12 +343,21 @@ pub(super) fn window_message(mode: UiMode, hwnd: *mut std::ffi::c_void, message:
         wm::WM_MBUTTONDOWN | wm::WM_MBUTTONUP => {}
         wm::WM_RBUTTONDOWN => {
             if map {
+                // Hotwire: B when let go without a drag; a drag turns the map.
                 set_map_cursor_active(true);
+                ui.rdrag.press(at, norm);
+            } else {
+                ui.rmb = true;
+                ui.pulse(B);
             }
-            ui.rmb = true;
-            ui.pulse(B);
         }
-        wm::WM_RBUTTONUP => ui.rmb = false,
+        wm::WM_RBUTTONUP => {
+            ui.rmb = false;
+            let was = std::mem::take(&mut ui.rdrag);
+            if map && was.down && !was.dragged {
+                ui.pulse(B);
+            }
+        }
         wm::WM_XBUTTONDOWN | wm::WM_XBUTTONUP => {
             let down = message == wm::WM_XBUTTONDOWN;
             let (held, button) =
@@ -378,6 +399,7 @@ pub(super) fn pad(mode: UiMode, buttons_held: u32) -> PadState {
     }
     if !held(2) {
         ui.rmb = false;
+        ui.rdrag = Held::default();
     }
     if !held(4) {
         ui.mmb = Held::default();
@@ -416,6 +438,15 @@ pub(super) fn pad(mode: UiMode, buttons_held: u32) -> PadState {
         ui.wheel_now = Some((up, now));
     }
     let mut pad = PadState { buttons, ..Default::default() };
+    // Hotwire: the right drag on the map as the right stick, from this poll's motion
+    // (still mouse, centred stick).
+    if mode == UiMode::Map && ui.rdrag.down {
+        let (dx, dy) = std::mem::take(&mut ui.turn);
+        pad.right_x = turn_stick(dx);
+        pad.right_y = turn_stick(-dy);
+    } else {
+        ui.turn = (0, 0);
+    }
     if let Some((up, _)) = ui.wheel_now {
         match mode {
             UiMode::Menu => pad.buttons |= if up { UP } else { DOWN },
@@ -432,9 +463,25 @@ pub(super) fn pad(mode: UiMode, buttons_held: u32) -> PadState {
     pad
 }
 
+/// Hotwire: pixels a poll dragged, as a stick deflection (6 pixels a poll: full).
+fn turn_stick(pixels: i32) -> f32 {
+    (pixels as f32 / 6.0).clamp(-1.0, 1.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_right_drag_on_the_map_turns_it_and_a_right_click_is_still_b() {
+        assert_eq!(turn_stick(0), 0.0);
+        assert_eq!(turn_stick(3), 0.5);
+        assert_eq!(turn_stick(-40), -1.0);
+        let mut held = Held::default();
+        held.press((100, 100), [0.5; 2]);
+        assert!(held.moved((101, 101), [0.5; 2]).is_none(), "a twitch is still a click");
+        assert_eq!(held.moved((110, 100), [0.5; 2]).map(|(d, _)| d), Some((10, 0)));
+    }
 
     #[test]
     fn presses_and_the_wheel_wait_out_the_pipeline_hold_but_releases_do_not() {

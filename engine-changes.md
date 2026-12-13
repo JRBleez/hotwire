@@ -2,6 +2,20 @@
 
 Base: VODKA 0.7.0. Each line is one `engine:` commit. Newest first.
 
+## 0.4.1
+
+- **Prompts tell the truth on the map and in menus.** The title's key-cap pictures are made once, one key per
+  controller button, from the on-foot keys, so the map showed on-foot keys (Shift, R...) while the Menus keys were
+  active. Now: the Menus & map keys fall back to the On foot keys (with their Everywhere keys) wherever a Menus key
+  doesn't take the same key, and each prompt names an On foot key that does the same in menus (the mouse counted as
+  menus use it: left A, right B, side buttons the shoulders), else the On foot one (gameplay wins), else a Menus-only
+  key (`hotwire_mnk::prompt_keys`). New files' Menus defaults no longer take On foot keys (confirm Enter; tabs left to
+  the weapon wheel and cover keys).
+- **Map: right-drag turns it** (the right stick, from the drag's motion each poll; `menumouse`), a right click
+  without a drag is still Back (now on release on the map).
+- The title's screen is logged when it changes ("hotwire: screen changed", e.g. gameplay, pause_menu, shop_menu, map).
+- VODKA files touched: `mnk.rs` (`bound_keys`), `menumouse.rs` (right drag on the map, `turn_stick`, a test).
+
 ## 0.4.0
 
 - **Native PC mouse cursor** (`modules/gameinput/hotwire_cursor.rs`, new): no cursor in gameplay, applied the

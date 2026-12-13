@@ -74,6 +74,37 @@ impl Bindings {
     }
 }
 
+/// The keys the game's prompts name, one per controller button for every situation
+/// that uses the title's own pictures (on foot and menus / the map): first the On foot
+/// keys that do the same in menus, then the other On foot keys (gameplay wins), then
+/// keys only menus have. In menus and on the map the mouse is `menumouse`'s: left click
+/// A, right click B, the side buttons the shoulders (the bindings' mouse keys do nothing
+/// there).
+pub(super) fn prompt_keys(
+    foot: Vec<(larp_core::pad::PadControl, Vec<u8>)>,
+    menus: &[(larp_core::pad::PadControl, Vec<u8>)],
+) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
+    use larp_core::pad::PadControl as C;
+    let mouse_in_menus = |vk: u8| match vk {
+        1 => Some(C::A),
+        2 => Some(C::B),
+        5 => Some(C::LeftShoulder),
+        6 => Some(C::RightShoulder),
+        _ => None,
+    };
+    let is_mouse = |vk: u8| matches!(vk, 1 | 2 | 4 | 5 | 6);
+    foot.into_iter()
+        .map(|(control, keys)| {
+            let in_menus: &[u8] = menus.iter().find(|(c, _)| *c == control).map_or(&[], |(_, k)| k.as_slice());
+            let works_in_menus = |vk: u8| if is_mouse(vk) { mouse_in_menus(vk) == Some(control) } else { in_menus.contains(&vk) };
+            let mut out: Vec<u8> = keys.iter().copied().filter(|&k| works_in_menus(k)).collect();
+            out.extend(keys.iter().copied().filter(|&k| !works_in_menus(k)));
+            out.extend(in_menus.iter().copied().filter(|k| !is_mouse(*k) && !keys.contains(k)));
+            (control, out)
+        })
+        .collect()
+}
+
 /// Keys come from `hotwire-controls.ini`.
 pub(super) fn active() -> bool {
     load_bindings().is_some_and(|b| b.hotwire.is_some())
@@ -155,10 +186,34 @@ mod tests {
         assert_eq!(driving.axes[5], [b'W']);
         assert_eq!(flying.aircraft_yaw_left, b'A');
         assert!(!flying.flight.pitch[0].is_empty(), "nose down and up both set, so W / S work the throttle");
-        assert_eq!(pressing(menus, RIGHT_SHOULDER), [b'E']);
+        // Menus take the On foot keys too (Q / Mouse5 cover = RB).
+        assert_eq!(pressing(menus, RIGHT_SHOULDER), [b'Q', 0x06]);
         // The game's PC actions read the on-foot set: every set carries them.
         assert_eq!(foot.native_actions.headlights, b'H');
         assert_eq!(foot.native_actions.quick_throw, b'G');
+    }
+
+    #[test]
+    fn prompts_name_a_key_that_works_on_foot_and_in_menus() {
+        use larp_core::pad::PadControl as C;
+        let foot = parse(&table::default_text(), false).unwrap();
+        let menus = foot.situation(Seat::None, true);
+        let keys = prompt_keys(super::super::bound_keys_of(&foot), &super::super::bound_keys_of(menus));
+        let first = |c: C| keys.iter().find(|(k, _)| *k == c).and_then(|(_, v)| v.first().copied());
+        assert_eq!(first(C::A), Some(0x10), "Shift: sprints on foot, confirms on the map");
+        assert_eq!(first(C::B), Some(b'R'), "R: reloads on foot, backs out of the map");
+        assert_eq!(first(C::Y), Some(b'F'));
+        assert_eq!(first(C::LeftShoulder), Some(0x09), "Tab");
+        // Right click is B in menus, so aim's prompt keeps the right click from gameplay.
+        assert_eq!(first(C::LeftTrigger), Some(0x02));
+        // A Menus key that takes an On foot key: that On foot key no longer leads.
+        let text = table::set_keys(&table::default_text(), Section::Menus, "confirm", &["Enter".into(), "Shift".into()]).unwrap();
+        let text = table::set_keys(&text, Section::Menus, "back", &["Backspace".into(), "Space".into()]).unwrap();
+        let foot = parse(&text, false).unwrap();
+        let keys = prompt_keys(super::super::bound_keys_of(&foot), &super::super::bound_keys_of(foot.situation(Seat::None, true)));
+        let first = |c: C| keys.iter().find(|(k, _)| *k == c).and_then(|(_, v)| v.first().copied());
+        assert_eq!(first(C::A), Some(0x10), "Shift still confirms in menus");
+        assert_eq!(first(C::X), Some(0x20), "Space jumps; in menus it's Back now, gameplay wins");
     }
 
     #[test]

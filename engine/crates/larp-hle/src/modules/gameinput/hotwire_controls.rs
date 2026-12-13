@@ -62,7 +62,7 @@ impl Section {
             Section::OnFoot => "Walking, running, swimming and fighting. Also used in the passenger seat.",
             Section::Driving => "In the driver's seat of cars, bikes and boats.",
             Section::Flying => "In the pilot's seat of planes and helicopters.",
-            Section::Menus => "The pause menu and its pages, and the map.",
+            Section::Menus => "The pause menu, shops and the map. Your On foot keys work here too (so the game's prompts stay right); a key set here takes over.",
             Section::Everywhere => "These work in every situation. A situation that uses the same key for something else wins.",
         }
     }
@@ -200,14 +200,14 @@ pub const ACTIONS: &[Action] = &[
     act(F, "exit_aircraft", "Exit aircraft", "Exit", "", "Y", "F"),
     act(F, "wheel", "Weapon / radio wheel", "Wheel", "", "LB", "Tab"),
     // Menus & map
-    act(M, "confirm", "Confirm", "Confirm", "", "A", "Enter, Space"),
+    act(M, "confirm", "Confirm", "Confirm", "", "A", "Enter"),
     act(M, "back", "Back", "Back", "", "B", "Backspace"),
     act(M, "up", "Up", "Up", "Moves the selection; pans the map.", "MoveUp", "W"),
     act(M, "down", "Down", "Down", "", "MoveDown", "S"),
     act(M, "left", "Left", "Left", "", "MoveLeft", "A"),
     act(M, "right", "Right", "Right", "", "MoveRight", "D"),
-    act(M, "tab_left", "Previous tab", "Prev tab", "", "LB", "Q"),
-    act(M, "tab_right", "Next tab", "Next tab", "", "RB", "E"),
+    act(M, "tab_left", "Previous tab", "Prev tab", "Your On foot weapon wheel key (LB) does this too.", "LB", "none"),
+    act(M, "tab_right", "Next tab", "Next tab", "Your On foot cover key (RB) does this too.", "RB", "none"),
     act(M, "option_x", "Option (X)", "Option X", "The menu's X button action.", "X", "X"),
     act(M, "option_y", "Option (Y)", "Option Y", "The menu's Y button action.", "Y", "F"),
     act(M, "zoom_out", "Zoom out / left trigger", "Zoom out", "The mouse wheel also zooms the map.", "LT", "PageDown"),
@@ -573,6 +573,22 @@ impl Controls {
                         }
                     }
                 }
+                // Menus and the map: the On foot keys work too, as on foot (with its
+                // Everywhere keys), unless a Menus key takes the same key. The game's
+                // prompts can show one key per button for both, so it must work in both.
+                if situation == Section::Menus {
+                    let foot_used = self.used_in(Section::OnFoot);
+                    let foot = self.pressing(Section::OnFoot, name).into_iter().chain(
+                        self.pressing(Section::Everywhere, name)
+                            .into_iter()
+                            .filter(|k| !foot_used.iter().any(|u| same_key(u, k))),
+                    );
+                    for k in foot.collect::<Vec<_>>() {
+                        if !used.iter().any(|u| same_key(u, &k)) {
+                            add(k, &mut keys);
+                        }
+                    }
+                }
                 // VODKA's boats and cinematic camera turn the handbrake key into X
                 // (boat jump, Auto Drive) when it presses X too.
                 if situation == Section::Driving && name == "X" {
@@ -829,7 +845,7 @@ mod tests {
     }
 
     #[test]
-    fn flying_uses_larpcity_flight_keys_and_menus_take_e_for_the_next_tab() {
+    fn flying_uses_larpcity_flight_keys_and_menus_take_the_on_foot_keys_too() {
         let c = Controls::default();
         let flying = c.vodka_text(Section::Flying);
         assert_eq!(line(&flying, "AircraftYawLeft"), "A");
@@ -838,9 +854,18 @@ mod tests {
         assert_eq!(line(&flying, "RB"), "Space, Mouse1");
         assert_eq!(line(&flying, "DpadRight"), "E, Right");
         let menus = c.vodka_text(Section::Menus);
-        assert_eq!(line(&menus, "RB"), "E");
+        // Menus take the On foot keys too: Shift (sprint, A) confirms, R (reload, B) goes back.
+        assert_eq!(line(&menus, "A"), "Enter, Shift");
+        assert_eq!(line(&menus, "B"), "Backspace, R");
+        assert_eq!(line(&menus, "LB"), "Tab");
+        assert_eq!(line(&menus, "RB"), "Q, Mouse5");
+        assert_eq!(line(&menus, "X"), "X, Space");
+        assert_eq!(line(&menus, "DpadRight"), "E, Right");
+        // A key set in Menus takes over from the On foot one.
+        let text = set_keys(&default_text(), Section::Menus, "tab_right", &["E".into()]).unwrap();
+        let menus = parse(&text).vodka_text(Section::Menus);
+        assert_eq!(line(&menus, "RB"), "E, Q, Mouse5");
         assert_eq!(line(&menus, "DpadRight"), "Right");
-        assert_eq!(line(&menus, "A"), "Enter, Space");
     }
 
     #[test]

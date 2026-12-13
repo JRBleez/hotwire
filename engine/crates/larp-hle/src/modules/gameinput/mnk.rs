@@ -1456,7 +1456,9 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
         return Vec::new();
     };
     larp_game::prompts::use_driving_keys(driving_keys_of(b.situation(Seat::Driver, false)));
-    bound_keys_of(&b)
+    let keys = bound_keys_of(&b);
+    // Hotwire: one key per button that works on foot and in menus / the map alike.
+    if b.hotwire.is_some() { hotwire::prompt_keys(keys, &bound_keys_of(b.situation(Seat::None, true))) } else { keys }
 }
 
 fn driving_caps(b: &Bindings, seat: Seat, layout: PadLayout) -> larp_game::prompts::KeyCapLayout {

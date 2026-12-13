@@ -74,6 +74,19 @@ static LAST_PAD: AtomicBool = AtomicBool::new(false);
 static LAST_UI: AtomicU8 = AtomicU8::new(UNKNOWN);
 /// The cursor last set (or asked for).
 static APPLIED: AtomicU8 = AtomicU8::new(UNKNOWN);
+/// The title's screen last logged.
+static SCREEN: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
+
+/// Logs the title's screen when it changes ("gameplay", "pause_menu", "shop_menu", "map"...),
+/// so a click that did something unexpected can be traced to the screen it was on.
+fn note_screen() {
+    let now = crate::mouselook::menu_or_paused().unwrap_or("gameplay");
+    let mut last = SCREEN.lock().unwrap_or_else(|e| e.into_inner());
+    if *last != Some(now) {
+        *last = Some(now);
+        tracing::info!(screen = now, "hotwire: screen changed");
+    }
+}
 
 fn opted_out() -> bool {
     static OFF: OnceLock<bool> = OnceLock::new();
@@ -259,6 +272,7 @@ pub(super) fn poll(hwnd: HWND, ui: UiMode) {
         // A key or a click.
         PAD_HIDES.store(false, Relaxed);
     }
+    note_screen();
     let ui = effective(ui);
     let before = LAST_UI.swap(ui_code(ui), Relaxed);
     if before == ui_code(UiMode::None) && ui != UiMode::None {
