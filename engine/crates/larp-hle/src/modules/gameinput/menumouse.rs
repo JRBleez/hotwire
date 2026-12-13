@@ -69,6 +69,13 @@ pub fn cursor_norm() -> [f32; 2] {
     [f32::from_bits(CURSOR_X.load(Ordering::Relaxed)), f32::from_bits(CURSOR_Y.load(Ordering::Relaxed))]
 }
 
+/// Hotwire: the cursor put at `norm` by the engine (`hotwire_cursor`), without it
+/// counting as a move: the menu item under it isn't selected for it.
+pub(crate) fn place_quietly(norm: [f32; 2]) {
+    CURSOR_X.store(norm[0].to_bits(), Ordering::Relaxed);
+    CURSOR_Y.store(norm[1].to_bits(), Ordering::Relaxed);
+}
+
 /// The cursor, if it moved since a menu last took it.
 pub fn take_hover_if_moved() -> Option<[f32; 2]> {
     let seq = HOVER_SEQ.load(Ordering::Acquire);

@@ -2,6 +2,23 @@
 
 Base: VODKA 0.7.0. Each line is one `engine:` commit. Newest first.
 
+## 0.4.0
+
+- **Native PC mouse cursor** (`modules/gameinput/hotwire_cursor.rs`, new): no cursor in gameplay, applied the
+  moment a menu or the map closes (VODKA waited for the next mouse movement, so the arrow lingered); on the map only
+  the game's own map cursor (VODKA also showed the Windows arrow over it), with a pointer only over the map's side
+  list; Hotwire's own pointer in the game's menus (`hotwire_cursor_art.rs`: white arrow, ring in the in-game menu
+  colour from `LARP_OVERLAY_THEME`, sized from Windows' cursor size); hidden while the controller is in use, back on
+  mouse movement or a key. Coming out of gameplay the hidden cursor goes to the middle, where the map's cursor starts,
+  so it doesn't jump; between the map and a menu it stays put. F10, F6 and builds without the look hook keep VODKA's
+  cursor; `HOTWIRE_SYSTEM_CURSOR=1` turns it all off.
+- Map side list detection (`src/hotwire_map_hover.rs`, new, child of `mouselook`): VODKA's menu hover walk, look
+  only (never moves a selection); a list item or a small focusable widget under the mouse counts. Logged when it
+  changes ("hotwire cursor: mouse over the map's side list").
+- VODKA files touched: `mnk.rs` (module line, 3 lines at the top of `window_message`, 1 call in `sample`),
+  `mouselook.rs` (module + re-export, `ui_screens_before` routes the map to the side-list check),
+  `menumouse.rs` (`place_quietly`).
+
 ## 0.3.1
 
 - Your keys are never changed by an update: an action added later only gets its default keys where they're free

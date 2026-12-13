@@ -1059,6 +1059,11 @@ thread_local! {
 
 use crate::modules::gameinput::menumouse::{self as mm, UiMode};
 
+// Hotwire: whether the mouse is over the map's side list (the only place the map shows a pointer).
+#[path = "hotwire_map_hover.rs"]
+mod hotwire_map_hover;
+pub use hotwire_map_hover::pointer_over_list as map_pointer_over_list;
+
 /// What the mouse is for now: the map, a menu, or the world (also with F10
 /// open, or without the hooks).
 pub fn ui_mode() -> UiMode {
@@ -1655,8 +1660,18 @@ unsafe fn walk_focus(
 /// The title's screens take their focus (`0x1422bf310`, `ecx` the count,
 /// `rdx` the screens): first, what the cursor moved onto is selected.
 unsafe extern "C" fn ui_screens_before(regs: *mut Regs) {
-    if ui_mode() != UiMode::Menu {
-        return;
+    // Hotwire: on the map, only look for the side list under the mouse.
+    match ui_mode() {
+        UiMode::Map => {
+            // SAFETY: this hook's registers.
+            unsafe { hotwire_map_hover::screens(regs) };
+            return;
+        }
+        UiMode::None => {
+            hotwire_map_hover::clear();
+            return;
+        }
+        UiMode::Menu => hotwire_map_hover::clear(),
     }
     let Some([nx, ny]) = mm::take_hover_if_moved() else { return };
     let base = BASE.load(Ordering::Acquire);

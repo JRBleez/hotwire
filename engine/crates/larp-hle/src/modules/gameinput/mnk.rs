@@ -29,6 +29,9 @@ use crate::native_actions::{PadLayout, StickContext};
 // Hotwire: separate keys per situation from hotwire-controls.ini.
 #[path = "hotwire_mnk.rs"]
 pub(crate) mod hotwire;
+// Hotwire: the native PC cursor (none in gameplay, one on the map, Hotwire's own in menus).
+#[path = "hotwire_cursor.rs"]
+pub(crate) mod hotwire_cursor;
 use crate::vehicle::{AutoCenterMode, Seat};
 
 /// The settings menu (F10) takes the input: the mouse rests and the cursor
@@ -2345,6 +2348,8 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<Sample> {
     let in_world = ui == UiMode::None && crate::mouselook::menu_or_paused().is_none();
     let native_eligible = crate::mouselook::installed() && in_world && !unlocked;
     crate::mouselook::set_captured(hwnd, native_eligible);
+    // Hotwire: the cursor follows the mode and the controller at once.
+    hotwire_cursor::poll(hwnd, ui);
     let radial_wheel = crate::mouselook::radial_wheel_active();
     let rs_mouse = native_eligible && rs_mouse_held;
     crate::mouselook::set_right_stick_override(rs_mouse);
@@ -2700,6 +2705,10 @@ pub(super) fn update_pad_cursor(pad: bool, keyboard: bool) {
 /// the cursor hidden over the client area while the look holds it. Every
 /// message but a hidden cursor's goes on to the window as before.
 pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lparam: isize) -> Option<isize> {
+    // Hotwire: its cursor answers WM_SETCURSOR (else VODKA's below).
+    if let Some(result) = hotwire_cursor::window_message(hwnd, message, wparam, lparam) {
+        return Some(result);
+    }
     if message == wm::WM_KILLFOCUS {
         PAD_CURSOR_HIDDEN.store(false, Relaxed);
     } else if message == wm::WM_SETCURSOR && PAD_CURSOR_HIDDEN.load(Relaxed) {
