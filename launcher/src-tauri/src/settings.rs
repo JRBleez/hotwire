@@ -7,8 +7,10 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 
+// The engine's own settings table (engine/crates/larp-game/src/settings.rs), so the launcher always
+// offers exactly what hotwire-core reads.
 #[allow(dead_code)]
-#[path = "title_settings.rs"]
+#[path = "../../../engine/crates/larp-game/src/settings.rs"]
 mod title;
 pub use title::{Page, SETTINGS};
 

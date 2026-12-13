@@ -470,7 +470,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         )
         .env(
             "LARP_PERF_OVERLAY",
-            if launch.perf_overlay { "1" } else { "0" },
+            if launch.perf_overlay { "simple" } else { "0" },
         )
         .env("LARP_ULTRAWIDE", if launch.ultrawide { "1" } else { "0" });
     if launch.hide_pipeline_banner {
