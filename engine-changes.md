@@ -2,6 +2,14 @@
 
 Base: VODKA 0.7.0. Each line is one `engine:` commit. Newest first.
 
+## 0.5.1
+
+- **Right-drag turns the map** (the game turns it with the right stick when zoomed in). 0.4.1's drag never reached
+  the game: `mnk::eval_pad` took the map mouse's buttons and triggers but not its right stick; now it does (after
+  keyboard look keys). The drag's stick holds 40 ms between mouse messages so turning is smooth; a right click without
+  a drag is still Back (on release on the map).
+- VODKA files touched: `mnk.rs` (`eval_pad` right stick), `menumouse.rs` (right drag back).
+
 ## 0.5.0
 
 - **Map side list by mouse**: the item under the mouse is selected (VODKA's pause-menu hover, now also on the map's
@@ -10,8 +18,7 @@ Base: VODKA 0.7.0. Each line is one `engine:` commit. Newest first.
 - **W/A/S/D in Menus & map press the D-pad** (`up`/`down`/`left`/`right` now `DpadUp`...): they move through menus and
   the map's side list and no longer slide the map; the mouse moves the map.
 - The View-button action is labelled "Map" (it opens the map in GTA VI).
-- Right-drag on the map removed again (the game has no rotate control on the right stick); right click is Back on
-  press, as VODKA.
+- (Right-drag on the map was taken out here and put back in 0.5.1.)
 - VODKA files touched: `menumouse.rs` (wheel over the side list; right-drag reverted).
 
 ## 0.4.2

@@ -2237,8 +2237,21 @@ fn eval_pad(
         left_x,
         left_y,
         // Keyboard look keys override the mouse while held; normalized to unit circle.
-        right_x: if look_x != 0.0 || look_y != 0.0 { look_x } else { mouse_stick[0] },
-        right_y: if look_x != 0.0 || look_y != 0.0 { look_y } else { mouse_stick[1] },
+        // Hotwire: then the map's right drag (`menumouse`, which turns the map).
+        right_x: if look_x != 0.0 || look_y != 0.0 {
+            look_x
+        } else if ui_pad.right_x != 0.0 || ui_pad.right_y != 0.0 {
+            ui_pad.right_x
+        } else {
+            mouse_stick[0]
+        },
+        right_y: if look_x != 0.0 || look_y != 0.0 {
+            look_y
+        } else if ui_pad.right_x != 0.0 || ui_pad.right_y != 0.0 {
+            ui_pad.right_y
+        } else {
+            mouse_stick[1]
+        },
     }
 }
 
