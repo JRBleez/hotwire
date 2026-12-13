@@ -202,10 +202,10 @@ pub const ACTIONS: &[Action] = &[
     // Menus & map
     act(M, "confirm", "Confirm", "Confirm", "", "A", "Enter"),
     act(M, "back", "Back", "Back", "", "B", "Backspace"),
-    act(M, "up", "Up", "Up", "Moves the selection; pans the map.", "MoveUp", "W"),
-    act(M, "down", "Down", "Down", "", "MoveDown", "S"),
-    act(M, "left", "Left", "Left", "", "MoveLeft", "A"),
-    act(M, "right", "Right", "Right", "", "MoveRight", "D"),
+    act(M, "up", "Up", "Up", "Moves through menus and the map's side list (the D-pad). The mouse moves the map.", "DpadUp", "W"),
+    act(M, "down", "Down", "Down", "", "DpadDown", "S"),
+    act(M, "left", "Left", "Left", "", "DpadLeft", "A"),
+    act(M, "right", "Right", "Right", "", "DpadRight", "D"),
     act(M, "tab_left", "Previous tab", "Prev tab", "Your On foot weapon wheel key (LB) does this too.", "LB", "none"),
     act(M, "tab_right", "Next tab", "Next tab", "Your On foot cover key (RB) does this too.", "RB", "none"),
     act(M, "option_x", "Option (X)", "Option X", "The menu's X button action.", "X", "X"),
@@ -214,7 +214,7 @@ pub const ACTIONS: &[Action] = &[
     act(M, "zoom_in", "Zoom in / right trigger", "Zoom in", "", "RT", "PageUp"),
     // Everywhere
     act(E, "pause", "Pause menu", "Pause", "", "Menu", "Esc"),
-    act(E, "camera", "Camera / map", "Camera", "Changes the camera; opens the map in aircraft.", "View", "V"),
+    act(E, "camera", "Map", "Map", "Opens the map (the controller's View button).", "View", "V"),
     act(E, "phone", "Phone", "Phone", "D-pad up.", "DpadUp", "Up"),
     act(E, "quick_nav", "Quick navigation", "Quick nav", "D-pad down. Hold for markers and the camera overlay.", "DpadDown", "Down"),
     act(E, "dpad_left", "D-pad left", "D-pad left", "Radio and context menus.", "DpadLeft", "Left"),
@@ -874,12 +874,15 @@ mod tests {
         assert_eq!(line(&menus, "LB"), "Tab");
         assert_eq!(line(&menus, "RB"), "Q, Mouse5");
         assert_eq!(line(&menus, "X"), "X, Space");
-        assert_eq!(line(&menus, "DpadRight"), "E, Right");
+        assert_eq!(line(&menus, "DpadRight"), "D, E, Right");
+        // W/A/S/D work the menus and the side list (the D-pad), never slide the map.
+        assert_eq!(line(&menus, "DpadUp"), "W, Up");
+        assert_eq!(line(&menus, "MoveUp"), "none");
         // A key set in Menus takes over from the On foot one.
         let text = set_keys(&default_text(), Section::Menus, "tab_right", &["E".into()]).unwrap();
         let menus = parse(&text).vodka_text(Section::Menus);
         assert_eq!(line(&menus, "RB"), "E, Q, Mouse5");
-        assert_eq!(line(&menus, "DpadRight"), "Right");
+        assert_eq!(line(&menus, "DpadRight"), "D, Right");
     }
 
     #[test]

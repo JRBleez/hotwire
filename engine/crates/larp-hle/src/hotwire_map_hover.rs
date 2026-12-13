@@ -2,8 +2,10 @@
 //
 // Whether the mouse is over the map's side list (missions, waypoints, ammunition,
 // Pay 'n' Spray...), so Hotwire's pointer shows there and nowhere else on the map
-// (`modules/gameinput/hotwire_cursor.rs`). It looks only: it never moves the map's
-// or the list's selection.
+// (`modules/gameinput/hotwire_cursor.rs`), and the item under the mouse is selected,
+// as VODKA does on the pause menu (a click is then A, the wheel scrolls the list).
+// The places come from the game's own widgets, so the text size and each category's
+// layout don't matter.
 //
 // It walks the same focus trees as VODKA's menu hover (`walk_focus`): a list item
 // under the cursor, or a small focusable widget (not the map itself, which covers
@@ -12,7 +14,10 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::{BASE, Hover, Regs, mm, ptr_ok, top_root_widget, walk_focus, widget_bounds, widget_from_holder, widget_visible};
+use super::{
+    BASE, FWUI_CTRL_PROCESS_FOCUS, FWUI_CTRL_SET_TARGET, FWUI_MGR_PROCESS_FOCUS, FWUI_MGR_SET_TARGET, HitTarget, Hover, Regs,
+    mm, ptr_ok, top_root_widget, walk_focus, widget_bounds, widget_from_holder, widget_visible,
+};
 
 /// A widget smaller than this share of the screen is part of the side list, not the map.
 const SMALL_WIDGET: f32 = 0.15;
@@ -82,16 +87,55 @@ pub(super) unsafe fn screens(regs: *mut Regs) {
                 };
                 walk_focus(base, kind == 1, obj, obj, px, py, 0, &mut best);
             }
-            match best {
+            let found = match best {
                 Some((_, Hover::ListItem { .. })) => (true, "list item", 0.0),
                 Some((area, Hover::Widget { .. })) if screen_area > 0.0 => {
                     let share = area / screen_area;
                     (share < SMALL_WIDGET, "widget", share)
                 }
                 _ => (false, "nothing", 0.0),
+            };
+            if found.0
+                && let Some((_, hover)) = best
+            {
+                select(base, hover);
             }
+            found
         }
     });
     let (over, what, share) = found.unwrap_or((false, "failed", 0.0));
     set(over, what, share);
+}
+
+/// Selects the hovered item, as VODKA's menu hover does (`ui_screens_before`).
+///
+/// # Safety
+/// `hover` found this frame in the screens' live focus trees; the functions' prologues
+/// were checked at install.
+unsafe fn select(base: usize, hover: Hover) {
+    // SAFETY: as above.
+    unsafe {
+        let set_target = |mgr: bool, root: u64, widget: u64| {
+            let (at, how) = if mgr { (FWUI_MGR_SET_TARGET, 2) } else { (FWUI_CTRL_SET_TARGET, 3) };
+            let f: unsafe extern "C" fn(u64, *const HitTarget, u32) = std::mem::transmute(base + at);
+            let target = HitTarget::widget(widget);
+            f(root, &target, how);
+        };
+        match hover {
+            Hover::Widget { mgr, root, widget } => set_target(mgr, root, widget),
+            Hover::ListItem { mgr, root, list, list_widget, id0 } => {
+                if list != root {
+                    set_target(mgr, root, list_widget);
+                }
+                let (current, wanted, how, process) =
+                    if mgr { (0x190, 0x178, 2, FWUI_MGR_PROCESS_FOCUS) } else { (0x19c, 0x180, 3, FWUI_CTRL_PROCESS_FOCUS) };
+                if ((list + current) as *const i32).read_unaligned() != id0 {
+                    ((list + wanted) as *mut u32).write_unaligned(id0 as u32);
+                    ((list + wanted + 4) as *mut u32).write_unaligned(u32::MAX);
+                    let f: unsafe extern "C" fn(u64, u32, u8) = std::mem::transmute(base + process);
+                    f(list, how, 1);
+                }
+            }
+        }
+    }
 }
