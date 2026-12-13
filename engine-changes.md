@@ -2,6 +2,13 @@
 
 Base: VODKA 0.7.0. Each line is one `engine:` commit. Newest first.
 
+## 0.2.1
+
+- FPS counter laid out as `FPS 30 | FG 120 | ms 33.3 | 1% 29` (label, then number; `|` dividers; FG only with frame
+  generation, ms and 1% with `counter_detail`). Numbers, labels and dividers each have their own colour:
+  `counter_text`, `counter_labels` (new), `counter_dividers` (new), from one list of 12 colours. Settings renamed
+  "FPS counter ..." in F10 -> Picture and the launcher.
+
 ## 0.2.0
 
 - **Small F9 counter** (LarpCity's): F9 now goes Off -> small counter -> full panel -> Off. One line (FPS, with frame

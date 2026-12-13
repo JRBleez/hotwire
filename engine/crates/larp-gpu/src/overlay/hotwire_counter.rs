@@ -6,7 +6,8 @@
 //! Ported from LarpCity (github.com/larpcity/larp, GPL-3.0-or-later): `overlay/painted.rs`,
 //! `painted/*` and the overlay's blend pass. Hotwire's own part is the look: the counter sits
 //! anywhere on the screen (`counter_x` / `counter_y`, how far across and down, 0 to 100 %), and
-//! its background (`counter_background`, `counter_opacity`), text colour (`counter_text`), size
+//! its background (`counter_background`, `counter_opacity`), colours of the numbers, labels and
+//! dividers (`counter_text`, `counter_labels`, `counter_dividers`), size
 //! (`counter_size`) and the frame time and 1 % low (`counter_detail`) are settings of the F10
 //! menu and the launcher (`larp_game::settings`, `Target::Counter`), applied at once.
 //!
@@ -52,26 +53,35 @@ pub enum Setting {
     Opacity,
     /// The background's colour, an index into [`BACKGROUNDS`].
     Background,
-    /// The text's colour, an index into [`TEXTS`].
+    /// The numbers' colour, an index into [`COLOURS`].
     Text,
+    /// The labels' colour (FPS, FG, ms, 1%), an index into [`COLOURS`].
+    Labels,
+    /// The dividers' colour (the `|` between the parts), an index into [`COLOURS`].
+    Dividers,
     /// The size, 50 to 200 %.
     Size,
     /// The frame time and the 1 % low after the rate: 0 hidden, 1 shown.
     Detail,
 }
 
-/// The defaults: near the top left corner, half see-through black, white text, normal size,
-/// with the frame time and the 1 % low.
+/// The defaults: near the top left corner, half see-through black, white numbers, grey labels and
+/// dark grey dividers, normal size, with the frame time and the 1 % low.
 const DEFAULT_X: u8 = 1;
 const DEFAULT_Y: u8 = 1;
 const DEFAULT_OPACITY: u8 = 50;
 const DEFAULT_SIZE: u8 = 100;
+const DEFAULT_TEXT: u8 = 0;
+const DEFAULT_LABELS: u8 = 8;
+const DEFAULT_DIVIDERS: u8 = 11;
 
 static X: AtomicU8 = AtomicU8::new(DEFAULT_X);
 static Y: AtomicU8 = AtomicU8::new(DEFAULT_Y);
 static OPACITY: AtomicU8 = AtomicU8::new(DEFAULT_OPACITY);
 static BACKGROUND: AtomicU8 = AtomicU8::new(0);
-static TEXT: AtomicU8 = AtomicU8::new(0);
+static TEXT: AtomicU8 = AtomicU8::new(DEFAULT_TEXT);
+static LABELS: AtomicU8 = AtomicU8::new(DEFAULT_LABELS);
+static DIVIDERS: AtomicU8 = AtomicU8::new(DEFAULT_DIVIDERS);
 static SIZE: AtomicU8 = AtomicU8::new(DEFAULT_SIZE);
 static DETAIL: AtomicBool = AtomicBool::new(true);
 
@@ -100,36 +110,36 @@ pub const BACKGROUNDS: [[[f32; 3]; 4]; 10] = [
     [[236.0, 236.0, 238.0], [255.0, 255.0, 255.0], [224.0, 224.0, 228.0], [240.0, 240.0, 242.0]],
 ];
 
-/// The text colours, in the order of the setting's choices: the figures' and the labels'.
-pub const TEXTS: [([u8; 3], [u8; 3]); 8] = [
-    // white
-    ([255, 255, 255], [190, 190, 198]),
-    // red (Hotwire)
-    ([229, 56, 59], [240, 150, 152]),
-    // cyan
-    ([90, 220, 255], [170, 225, 240]),
-    // yellow
-    ([255, 214, 10], [240, 222, 150]),
-    // green
-    ([80, 230, 120], [170, 230, 185]),
-    // pink (LarpCity)
-    ([253, 116, 175], [213, 162, 212]),
-    // orange
-    ([255, 140, 40], [245, 190, 140]),
-    // black
-    ([12, 12, 14], [70, 70, 78]),
+/// The text colours, in the order of the settings' choices (numbers, labels and dividers each
+/// pick one; new colours go at the end so saved choices keep their colour).
+pub const COLOURS: [[u8; 3]; 12] = [
+    [255, 255, 255], // white
+    [229, 56, 59],   // red (Hotwire)
+    [90, 220, 255],  // cyan
+    [255, 214, 10],  // yellow
+    [80, 230, 120],  // green
+    [253, 116, 175], // pink
+    [255, 140, 40],  // orange
+    [12, 12, 14],    // black
+    [190, 190, 198], // grey
+    [168, 85, 247],  // purple
+    [59, 130, 246],  // blue
+    [110, 110, 120], // dark grey
 ];
 
 /// Sets one of the counter's settings (`None`: back to its default), from the next paint on.
 pub fn set(setting: Setting, value: Option<f64>) {
     let percent = |v: Option<f64>, default: u8, lo: f64, hi: f64| v.map_or(default, |v| (v * 100.0).round().clamp(lo, hi) as u8);
     let index = |v: Option<f64>, count: usize| v.map_or(0, |v| (v.round().max(0.0) as usize).min(count - 1) as u8);
+    let colour = |v: Option<f64>, default: u8| v.map_or(default, |v| (v.round().max(0.0) as usize).min(COLOURS.len() - 1) as u8);
     match setting {
         Setting::X => X.store(percent(value, DEFAULT_X, 0.0, 100.0), Ordering::Relaxed),
         Setting::Y => Y.store(percent(value, DEFAULT_Y, 0.0, 100.0), Ordering::Relaxed),
         Setting::Opacity => OPACITY.store(percent(value, DEFAULT_OPACITY, 0.0, 100.0), Ordering::Relaxed),
         Setting::Background => BACKGROUND.store(index(value, BACKGROUNDS.len()), Ordering::Relaxed),
-        Setting::Text => TEXT.store(index(value, TEXTS.len()), Ordering::Relaxed),
+        Setting::Text => TEXT.store(colour(value, DEFAULT_TEXT), Ordering::Relaxed),
+        Setting::Labels => LABELS.store(colour(value, DEFAULT_LABELS), Ordering::Relaxed),
+        Setting::Dividers => DIVIDERS.store(colour(value, DEFAULT_DIVIDERS), Ordering::Relaxed),
         Setting::Size => SIZE.store(percent(value, DEFAULT_SIZE, 50.0, 200.0), Ordering::Relaxed),
         Setting::Detail => DETAIL.store(value.is_none_or(|v| v >= 0.5), Ordering::Relaxed),
     }
@@ -292,12 +302,13 @@ fn paint_loop(from: Receiver<Snapshot>) {
         if !ACTIVE.load(Ordering::Acquire) {
             continue;
         }
-        let (figures, labels) = TEXTS[usize::from(TEXT.load(Ordering::Relaxed)).min(TEXTS.len() - 1)];
+        let pick = |c: &AtomicU8| COLOURS[usize::from(c.load(Ordering::Relaxed)).min(COLOURS.len() - 1)];
         let style = small::Style {
             size: f32::from(SIZE.load(Ordering::Relaxed)) / 100.0,
             detail: DETAIL.load(Ordering::Relaxed),
-            figures,
-            labels,
+            figures: pick(&TEXT),
+            labels: pick(&LABELS),
+            dividers: pick(&DIVIDERS),
         };
         let mut canvas = small::paint(&s, s.height, &style);
         let background = BACKGROUNDS[usize::from(BACKGROUND.load(Ordering::Relaxed)).min(BACKGROUNDS.len() - 1)];
@@ -431,6 +442,11 @@ mod tests {
         assert!(!DETAIL.load(Ordering::Relaxed));
         set(Setting::Detail, None);
         assert!(DETAIL.load(Ordering::Relaxed));
+        set(Setting::Dividers, Some(1.0));
+        assert_eq!(DIVIDERS.load(Ordering::Relaxed), 1);
+        set(Setting::Dividers, None);
+        assert_eq!(DIVIDERS.load(Ordering::Relaxed), DEFAULT_DIVIDERS);
+        assert_eq!(COLOURS[usize::from(DEFAULT_LABELS)], [190, 190, 198]);
     }
 
     #[test]

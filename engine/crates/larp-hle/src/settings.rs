@@ -328,6 +328,8 @@ fn ours(target: Target, value: Option<f64>) {
                     Counter::Opacity => CounterSetting::Opacity,
                     Counter::Background => CounterSetting::Background,
                     Counter::Text => CounterSetting::Text,
+                    Counter::Labels => CounterSetting::Labels,
+                    Counter::Dividers => CounterSetting::Dividers,
                     Counter::Size => CounterSetting::Size,
                     Counter::Detail => CounterSetting::Detail,
                 },

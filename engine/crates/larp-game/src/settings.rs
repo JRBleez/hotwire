@@ -95,8 +95,12 @@ pub enum Counter {
     Opacity,
     /// Its background colour, the choice's index.
     Background,
-    /// Its text colour, the choice's index.
+    /// Its numbers' colour, the choice's index.
     Text,
+    /// Its labels' colour (FPS, FG, ms, 1%), the choice's index.
+    Labels,
+    /// Its dividers' colour (the `|` between the parts), the choice's index.
+    Dividers,
     /// Its size, 50 to 200 % (a fraction).
     Size,
     /// The frame time and the 1 % low after the rate: 0 off, 1 on.
@@ -131,6 +135,8 @@ impl Target {
                 Counter::Opacity => "50%",
                 Counter::Background => "black",
                 Counter::Text => "white",
+                Counter::Labels => "grey",
+                Counter::Dividers => "dark grey",
                 Counter::Size => "100%",
                 Counter::Detail => "on",
             }),
@@ -336,7 +342,7 @@ const fn c(text: &'static str, value: f64) -> Choice {
     Choice { text, value }
 }
 
-/// Hotwire: one of the small F9 counter's settings, live on the Picture page.
+/// Hotwire: one of the FPS counter's settings (the small F9 counter), live on the Picture page.
 const fn counter(key: &'static str, label: &'static str, about: &'static str, which: Counter, choices: &'static [Choice]) -> Setting {
     Setting { key, page: Page::Picture, label, about, target: Target::Counter(which), choices, when: When::Now, env: None }
 }
@@ -476,8 +482,8 @@ const COUNTER_BACKGROUND: &[Choice] = &[
     c("forest", 5.0), c("wine", 6.0), c("violet", 7.0), c("midnight", 8.0), c("white", 9.0),
 ];
 const COUNTER_TEXT: &[Choice] = &[
-    c("white", 0.0), c("red", 1.0), c("cyan", 2.0), c("yellow", 3.0), c("green", 4.0),
-    c("pink", 5.0), c("orange", 6.0), c("black", 7.0),
+    c("white", 0.0), c("grey", 8.0), c("dark grey", 11.0), c("black", 7.0), c("red", 1.0), c("pink", 5.0),
+    c("orange", 6.0), c("yellow", 3.0), c("green", 4.0), c("cyan", 2.0), c("blue", 10.0), c("purple", 9.0),
 ];
 const PANEL_SCALES: &[Choice] = &[
     c("75%", 0.75),
@@ -921,14 +927,16 @@ pub const SETTINGS: &[Setting] = &[
         when: When::Now,
         env: Some("LARP_PANEL_SCALE"),
     },
-    // Hotwire: the small F9 counter (F9's first press).
-    counter("counter_x", "F9 counter across", "How far across the screen the small F9 counter sits: 0% left edge, 100% right edge.", Counter::X, COUNTER_PLACE),
-    counter("counter_y", "F9 counter down", "How far down the screen the small F9 counter sits: 0% top, 100% bottom.", Counter::Y, COUNTER_PLACE),
-    counter("counter_opacity", "F9 counter background", "How solid the small F9 counter's background is. 0% shows only the text.", Counter::Opacity, COUNTER_OPACITY),
-    counter("counter_background", "F9 counter colour", "The colour of the small F9 counter's background.", Counter::Background, COUNTER_BACKGROUND),
-    counter("counter_text", "F9 counter text colour", "The colour of the small F9 counter's numbers and labels.", Counter::Text, COUNTER_TEXT),
-    counter("counter_size", "F9 counter size", "The size of the small F9 counter.", Counter::Size, COUNTER_SIZE),
-    counter("counter_detail", "F9 counter detail", "Show the frame time and the 1% low after the frame rate.", Counter::Detail, SWITCH),
+    // Hotwire: the FPS counter (F9's first press).
+    counter("counter_x", "FPS counter across", "How far across the screen the FPS counter sits: 0% left edge, 100% right edge.", Counter::X, COUNTER_PLACE),
+    counter("counter_y", "FPS counter down", "How far down the screen the FPS counter sits: 0% top, 100% bottom.", Counter::Y, COUNTER_PLACE),
+    counter("counter_opacity", "FPS counter background", "How solid the FPS counter's background is. 0% shows only the text.", Counter::Opacity, COUNTER_OPACITY),
+    counter("counter_background", "FPS counter background colour", "The colour of the FPS counter's background.", Counter::Background, COUNTER_BACKGROUND),
+    counter("counter_text", "FPS counter numbers", "The colour of the FPS counter's numbers.", Counter::Text, COUNTER_TEXT),
+    counter("counter_labels", "FPS counter labels", "The colour of the FPS counter's labels: FPS, FG, ms and 1%.", Counter::Labels, COUNTER_TEXT),
+    counter("counter_dividers", "FPS counter dividers", "The colour of the | lines between the FPS counter's parts.", Counter::Dividers, COUNTER_TEXT),
+    counter("counter_size", "FPS counter size", "The size of the FPS counter.", Counter::Size, COUNTER_SIZE),
+    counter("counter_detail", "FPS counter detail", "Show the frame time (ms) and the 1% low after the frame rate.", Counter::Detail, SWITCH),
     untested("desired_fps", "Desired frame rate", "A frame rate the title keeps beside the cap; no reader of it was found.", 0x49c, Kind::U32, &[c("30", 30.0), c("40", 40.0), c("60", 60.0)], When::Now),
     untested("directional_shadow_quality", "Sun shadow quality", "Quality of the sun's shadows.", 0x4a0, Kind::I32, QUALITY, When::Reset),
     untested("global_illumination_quality", "Global illumination quality", "Quality of the global illumination.", 0x4a8, Kind::I32, QUALITY, When::Reset),
@@ -1105,7 +1113,7 @@ mod tests {
     #[test]
     fn the_f9_counter_settings_are_live_picture_settings_with_defaults_among_their_choices() {
         let counters: Vec<_> = SETTINGS.iter().filter(|s| matches!(s.target, Target::Counter(_))).collect();
-        assert_eq!(counters.len(), 7);
+        assert_eq!(counters.len(), 9);
         for def in counters {
             assert_eq!(def.page, Page::Picture, "{}", def.key);
             assert_eq!(def.when, When::Now, "{}", def.key);
