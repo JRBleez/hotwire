@@ -26,6 +26,9 @@ use super::{
     VIEW, X, Y,
 };
 use crate::native_actions::{PadLayout, StickContext};
+// Hotwire: separate keys per situation from hotwire-controls.ini.
+#[path = "hotwire_mnk.rs"]
+pub(crate) mod hotwire;
 use crate::vehicle::{AutoCenterMode, Seat};
 
 /// The settings menu (F10) takes the input: the mouse rests and the cursor
@@ -510,7 +513,7 @@ pub(crate) fn pilot_native_actions(cfg: NativeActionSettings, held: impl Fn(u8) 
         Seat::AircraftPilot, crate::vehicle::keyboard_driving(), force_on_foot_mode() || manual,
         crate::native_actions::right_stick_context(|| Seat::AircraftPilot),
     );
-    if seat == Seat::AircraftPilot { b.flight.native(cfg) } else { cfg }
+    if seat == Seat::AircraftPilot { b.situation(Seat::AircraftPilot, false).flight.native(cfg) } else { cfg }
 }
 
 fn flag(input: &str) -> Option<bool> {
@@ -556,6 +559,10 @@ struct Bindings {
     /// LT/RT holds and their top-row decrease/increase keys. Zero means unavailable.
     light_triggers: [u8; 2],
     trigger_trim: [[u8; 2]; 2],
+    /// Hotwire: lean forward / back keys while driving (VODKA: Shift / Ctrl).
+    lean: [Vec<u8>; 2],
+    /// Hotwire: the other situations' key sets (`hotwire-controls.ini`).
+    hotwire: Option<Box<hotwire::Situations>>,
 }
 
 /// Resolve collisions once per bindings revision. Keep the original lists for
@@ -702,6 +709,25 @@ fn key(name: &str) -> Option<u8> {
         "F10" => 0x79,
         "F11" => 0x7A,
         "F12" => 0x7B,
+        // Hotwire: F13-F24 (what G Hub and similar software give extra mouse
+        // buttons) and the numpad operators.
+        "F13" => 0x7C,
+        "F14" => 0x7D,
+        "F15" => 0x7E,
+        "F16" => 0x7F,
+        "F17" => 0x80,
+        "F18" => 0x81,
+        "F19" => 0x82,
+        "F20" => 0x83,
+        "F21" => 0x84,
+        "F22" => 0x85,
+        "F23" => 0x86,
+        "F24" => 0x87,
+        "NUMADD" | "NUMPLUS" => 0x6B,
+        "NUMSUBTRACT" | "NUMMINUS" => 0x6D,
+        "NUMMULTIPLY" => 0x6A,
+        "NUMDIVIDE" => 0x6F,
+        "NUMDECIMAL" => 0x6E,
         "SEMICOLON" => 0xBA,
         "EQUALS" | "PLUS" => 0xBB,
         "COMMA" => 0xBC,
@@ -755,7 +781,12 @@ pub(crate) fn vk_name(vk: u8) -> String {
         0x2D => "Insert".to_owned(),
         0x2E => "Delete".to_owned(),
         0x60..=0x69 => format!("Num{}", vk - 0x60),
-        0x70..=0x7B => format!("F{}", vk - 0x6F),
+        0x70..=0x87 => format!("F{}", vk - 0x6F),
+        0x6A => "NumMultiply".to_owned(),
+        0x6B => "NumAdd".to_owned(),
+        0x6D => "NumSubtract".to_owned(),
+        0x6E => "NumDecimal".to_owned(),
+        0x6F => "NumDivide".to_owned(),
         0xBA => "Semicolon".to_owned(),
         0xBB => "Equals".to_owned(),
         0xBC => "Comma".to_owned(),
@@ -826,6 +857,9 @@ fn parse(file: &str) -> Result<Bindings, String> {
 }
 
 fn parse_bindings(file: &str, live: bool) -> Result<Bindings, String> {
+    if hotwire::is_hotwire(file) {
+        return hotwire::parse(file, live);
+    }
     let (b, has_actions) = decode_bindings(file)?;
     if live && !b.enabled {
         return Err("disabling keyboard input requires a restart".to_owned());
@@ -881,7 +915,10 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool), String> {
         right_stick_mouse: 0x12,
         light_triggers: [0; 2],
         trigger_trim: [[0; 2]; 2],
+        lean: [vec![0x10], vec![0x11]],
+        hotwire: None,
     };
+    let mut lean_explicit = [false; 2];
     let mut focus_explicit = false;
     let mut horn_explicit = false;
     let mut pitch_explicit = false;
@@ -970,6 +1007,17 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool), String> {
         }
         if out.eq_ignore_ascii_case("VehicleAim") || out.eq_ignore_ascii_case("vehicle_aim") {
             b.native_actions.vehicle_aim = single()?;
+            continue;
+        }
+        if out.eq_ignore_ascii_case("LeanForward") || out.eq_ignore_ascii_case("LeanBack") {
+            let i = usize::from(out.eq_ignore_ascii_case("LeanBack"));
+            if !std::mem::replace(&mut lean_explicit[i], true) {
+                b.lean[i].clear();
+            }
+            if !is_unbound(input) {
+                let keys = input.split(',').map(|k| key(k).ok_or_else(err)).collect::<Result<Vec<_>, _>>()?;
+                b.lean[i].extend(keys);
+            }
             continue;
         }
         if out.eq_ignore_ascii_case("Focus") {
@@ -1188,10 +1236,13 @@ fn store() -> Option<&'static LiveStore> {
             } else {
                 // Auto-create default bindings.ini so MnK works out of the box even
                 // without a pre-copied bindings.ini.
-                if let Err(e) = save_atomic(&path, DEFAULT_BINDINGS_INI) {
+                let default_text = hotwire::default_for(&path).unwrap_or_else(|| DEFAULT_BINDINGS_INI.to_owned());
+                if let Err(e) = save_atomic(&path, &default_text) {
                     if let Some(base) = fallback_base() {
-                        let fallback = base.join("larp").join("bindings.ini");
-                        if save_atomic(&fallback, DEFAULT_BINDINGS_INI).is_ok() {
+                        // Hotwire: keep the file's own name (never Hotwire's text in a VODKA bindings.ini).
+                        let name = path.file_name().map_or_else(|| "bindings.ini".into(), ToOwned::to_owned);
+                        let fallback = base.join("larp").join(name);
+                        if save_atomic(&fallback, &default_text).is_ok() {
                             path = fallback;
                             tracing::info!(file = %path.display(), "mouse and keyboard: created default bindings.ini");
                         } else {
@@ -1203,7 +1254,7 @@ fn store() -> Option<&'static LiveStore> {
                 } else {
                     tracing::info!(file = %path.display(), "mouse and keyboard: created default bindings.ini");
                 }
-                DEFAULT_BINDINGS_INI.to_owned()
+                default_text
             };
             match parse(&raw_text) {
                 Ok(b) if !b.enabled => {
@@ -1351,7 +1402,7 @@ fn save_edit(edit: impl FnOnce(&str) -> Result<String, String>) -> Result<PathBu
     };
     // Only expand the unchanged settings-only file that was loaded at boot.
     // An external editor may currently be writing a different, incomplete map.
-    let text = if disk == *raw && matches!(decode_bindings(&disk), Ok((_, false))) {
+    let text = if disk == *raw && !hotwire::is_hotwire(&disk) && matches!(decode_bindings(&disk), Ok((_, false))) {
         edit(&with_default_keys(&disk))?
     } else {
         edit(&disk)?
@@ -1401,7 +1452,7 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
     let Some(b) = load_bindings() else {
         return Vec::new();
     };
-    larp_game::prompts::use_driving_keys(driving_keys_of(&b));
+    larp_game::prompts::use_driving_keys(driving_keys_of(b.situation(Seat::Driver, false)));
     bound_keys_of(&b)
 }
 
@@ -1422,8 +1473,8 @@ fn driving_caps(b: &Bindings, seat: Seat, layout: PadLayout) -> larp_game::promp
     }, literal)
 }
 
-fn lean_key(vk: u8) -> bool {
-    matches!(vk, 0x10 | 0x11 | 0xA0..=0xA3)
+fn lean_key(b: &Bindings, vk: u8) -> bool {
+    b.lean.iter().flatten().any(|&lean| key_sides(lean).iter().any(|side| key_sides(vk).contains(side)))
 }
 
 // Mouse RT fires while driving. Keyboard RT accelerates instead, with
@@ -1431,11 +1482,11 @@ fn lean_key(vk: u8) -> bool {
 fn driving_fire_keys(b: &Bindings, handbrake: u8) -> impl Iterator<Item = u8> + '_ {
     b.axes[1].iter().copied().filter(|&vk| is_mouse_button(vk))
         .chain(b.buttons.iter().filter_map(|&(vk, bit)| (bit == RIGHT_SHOULDER).then_some(vk)))
-        .filter(move |&vk| vk != 0 && vk != b.horn && vk != handbrake && !lean_key(vk))
+        .filter(move |&vk| vk != 0 && vk != b.horn && vk != handbrake && !lean_key(b, vk))
 }
 
 fn reserved_land_key(b: &Bindings, vk: u8) -> bool {
-    vk == b.handbrake || vk == b.horn || lean_key(vk)
+    vk == b.handbrake || vk == b.horn || lean_key(b, vk)
 }
 
 fn literal_keys(b: &Bindings, bit: u32) -> impl Iterator<Item = u8> + '_ {
@@ -1451,7 +1502,7 @@ fn driving_keys_of(b: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
     let mut horn = key(b.horn);
     if horn.is_empty() {
         horn.extend(b.buttons.iter().filter_map(|&(vk, button)| {
-            (button == LEFT_STICK && !lean_key(vk)).then_some(vk)
+            (button == LEFT_STICK && !lean_key(b, vk)).then_some(vk)
         }));
     }
     let mut fire = Vec::new();
@@ -1627,20 +1678,22 @@ pub(crate) fn format_binding(control_key: &str) -> String {
     if control_key.eq_ignore_ascii_case("Focus") {
         return fmt_list(&b.focus);
     }
+    let drive = b.situation(Seat::Driver, false);
+    let fly = b.situation(Seat::AircraftPilot, false);
     if control_key.eq_ignore_ascii_case("Horn") {
-        return fmt_one(b.horn);
+        return fmt_one(drive.horn);
     }
     if control_key.eq_ignore_ascii_case("Handbrake") {
-        return fmt_one(b.handbrake);
+        return fmt_one(drive.handbrake);
     }
     if control_key.eq_ignore_ascii_case("AircraftYawLeft") {
-        return fmt_one(b.aircraft_yaw_left);
+        return fmt_one(fly.aircraft_yaw_left);
     }
     if control_key.eq_ignore_ascii_case("AircraftYawRight") {
-        return fmt_one(b.aircraft_yaw_right);
+        return fmt_one(fly.aircraft_yaw_right);
     }
     if control_key.eq_ignore_ascii_case("AircraftGear") {
-        return fmt_one(b.aircraft_gear);
+        return fmt_one(fly.aircraft_gear);
     }
     if control_key.eq_ignore_ascii_case("Headlights") {
         return fmt_one(b.native_actions.headlights);
@@ -1671,6 +1724,9 @@ pub(crate) fn format_binding(control_key: &str) -> String {
 }
 
 pub(crate) fn set_binding(control_key: &str, vk: Option<u8>) -> Result<PathBuf, String> {
+    if hotwire::active() {
+        return Err("Hotwire keys are set per situation in the launcher's Controls page for now".to_owned());
+    }
     let aliases = CONTROLS
         .iter()
         .find(|m| m.key.eq_ignore_ascii_case(control_key))
@@ -1680,6 +1736,9 @@ pub(crate) fn set_binding(control_key: &str, vk: Option<u8>) -> Result<PathBuf, 
 }
 
 pub(crate) fn reset_defaults() -> Result<PathBuf, String> {
+    if hotwire::active() {
+        return save_edit(|_| Ok(hotwire::table::default_text()));
+    }
     save_edit(|_| Ok(DEFAULT_BINDINGS_INI.to_owned()))
 }
 
@@ -2028,7 +2087,7 @@ fn eval_pad(
         .buttons
         .iter()
         .filter(|&&(vk, bit)| {
-            !(driving && lean_key(vk))
+            !(driving && lean_key(b, vk))
                 && !(horn_active && vk == b.horn)
                 && !(handbrake_active && vk == b.handbrake)
                 && !(yaw_left_vk != 0 && vk == yaw_left_vk)
@@ -2139,12 +2198,14 @@ fn eval_pad(
         }
         // A side-specific horn or handbrake consumes just that side. A
         // generic Shift/Ctrl binding consumes both physical keys.
-        let lean_held = |generic, left, right| {
-            !driving_key(generic)
-                && [left, right].into_iter().any(|vk| !driving_key(vk) && key_held(keys, vk))
+        let lean_held = |lean: &[u8]| {
+            lean.iter().any(|&generic| {
+                !driving_key(generic)
+                    && key_sides(generic).into_iter().any(|vk| !driving_key(vk) && key_held(keys, vk))
+            })
         };
-        let lean_fwd = u8::from(lean_held(0x10, 0xA0, 0xA1)) as f32;
-        let lean_back = u8::from(lean_held(0x11, 0xA2, 0xA3)) as f32;
+        let lean_fwd = u8::from(lean_held(&b.lean[0])) as f32;
+        let lean_back = u8::from(lean_held(&b.lean[1])) as f32;
         let lean = lean_fwd - lean_back;
         // In Cinematic / scripted vehicle cameras, let W/S also drive left_y when
         // Shift/Ctrl are not held so scripted vehicle minigames keep W/S on Left Stick.
@@ -2357,10 +2418,12 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<Sample> {
     );
     let driving = matches!(seat, Seat::Driver | Seat::BoatDriver);
     let cinematic = driving && any_cinematic;
+    // Hotwire: the keys for this situation (the same set throughout with a VODKA bindings.ini).
+    let sb = b.situation(seat, !in_world);
     let (sprint_buttons, sprint_tap_release) =
         lock_sprint().sample(b, held, ui == UiMode::None && !driving && seat != Seat::AircraftPilot, now);
 
-    let quick_nav = b.buttons.iter().any(|&(vk, bit)| bit == DOWN && vk != 0 && held(vk));
+    let quick_nav = sb.buttons.iter().any(|&(vk, bit)| bit == DOWN && vk != 0 && held(vk));
     let gameplay = in_world && !radial_wheel && !quick_nav
         && (actual_seat == Seat::None || rs_mouse_held) && crate::vehicle::in_world();
     let foot_gameplay = gameplay && actual_seat == Seat::None;
@@ -2388,7 +2451,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<Sample> {
     let caps = if on_foot && layout != PadLayout::default() {
         KeyCapLayout::foot(|source| layout.source(source))
     } else if in_world && driving && !radial_wheel && !quick_nav && !any_cinematic {
-        driving_caps(b, seat, layout)
+        driving_caps(sb, seat, layout)
     } else {
         KeyCapLayout::default()
     };
@@ -2397,7 +2460,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<Sample> {
         gameplay_controls.blocked_triggers = m.triggers.held_over;
     }
     let pad = eval_pad(
-        b,
+        sb,
         held,
         keys,
         seat,

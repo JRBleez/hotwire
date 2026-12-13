@@ -2,6 +2,25 @@
 
 Base: VODKA 0.7.0. Each line is one `engine:` commit. Newest first.
 
+## 0.3.0
+
+- **Separate keys for each situation** (keyboard & mouse port, step 1): Hotwire's own key file
+  `hotwire-controls.ini` with `[On foot]`, `[Driving]`, `[Flying]`, `[Menus & map]` and `[Everywhere]` sections,
+  every action named for what it does (`walk_forward` and `gas` are separate binds). Defaults: LarpCity's Classic
+  PC feel (Shift sprint, Ctrl crouch, Tab weapon wheel; LarpCity's flight keys; G horn). An Everywhere key steps
+  aside where a situation uses the same key. The launcher points `LARP_MNK_BINDINGS` at it; a VODKA
+  `bindings.ini` still works exactly as before.
+- How: no second input system. Each section becomes a complete VODKA bindings text, read by VODKA's own decoder;
+  `mnk::sample` presses the set for the seat (driver / boat -> Driving, pilot -> Flying, menus or map up -> Menus,
+  else On foot), and the game's native PC actions (headlights, quick throw, shoulder, dive) work only in their own
+  situation. New files `larp-hle/src/modules/gameinput/hotwire_controls.rs` (the action table, std only; the
+  launcher compiles it too) and `hotwire_mnk.rs` (child of `mnk`).
+- Lean keys are bindable (`LeanForward` / `LeanBack`, VODKA's Shift / Ctrl by default). Key names F13-F24 (what
+  G Hub gives extra mouse buttons) and NumAdd / NumSubtract / NumMultiply / NumDivide / NumDecimal.
+- VODKA files touched: `mnk.rs` (module line, 2 `Bindings` fields, Lean parse, `lean_key` takes the bindings,
+  routing in `parse_bindings`, default file by name, `sample` uses the situation's set in 3 spots, prompts' driving
+  keys, pilot actions, F10 rebind/reset/display, key names), `native_actions.rs` (1 call).
+
 ## 0.2.1
 
 - FPS counter laid out as `FPS 30 | FG 120 | ms 33.3 | 1% 29` (label, then number; `|` dividers; FG only with frame

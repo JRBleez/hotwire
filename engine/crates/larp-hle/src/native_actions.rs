@@ -784,11 +784,8 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
         }
 
         if subscribed {
-            let cfg = if seat == Seat::AircraftPilot {
-                mnk::pilot_native_actions(cfg, vk_down)
-            } else {
-                cfg
-            };
+            // Hotwire: each of these works only in its own situation with hotwire-controls.ini.
+            let cfg = mnk::hotwire::situation_native_actions(cfg, seat, vk_down);
             // SAFETY: verified `KBM_SET_SOURCE` & `KBM_DEVICE` on input-update thread.
             unsafe { feed_slots(base, cfg, in_world, vehicle_aim_seat.is_some()) };
         }

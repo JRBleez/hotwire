@@ -1,0 +1,865 @@
+// Hotwire (hotwire-core): new file, not part of VODKA.
+//
+// Hotwire's own key file, `hotwire-controls.ini`: separate keys for each
+// situation (on foot, driving, flying, menus & map) plus keys that work
+// everywhere. Every action is named for what it does, so "walk forward" and
+// "gas" are two binds that can sit on the same key or on different ones.
+//
+// Plain std only: the Hotwire launcher compiles this same file (`#[path]`), so
+// its Controls page always lists exactly the actions the engine reads.
+//
+// The engine does not get a second input system. `vodka_text` turns one
+// situation into a complete VODKA bindings text (VODKA's pad-button names),
+// VODKA's own decoder reads it, and `mnk` swaps between the situations' key
+// sets as the seat changes (`hotwire_mnk.rs`). VODKA's tested driving,
+// flying, sprint and prompt handling stays underneath.
+
+// The engine and the launcher each use part of this file.
+#![allow(dead_code)]
+
+use std::collections::BTreeMap;
+
+/// The file's name, beside the game (the launcher points `LARP_MNK_BINDINGS` at it).
+pub const FILE_NAME: &str = "hotwire-controls.ini";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Section {
+    OnFoot,
+    Driving,
+    Flying,
+    Menus,
+    Everywhere,
+}
+
+impl Section {
+    /// File and Controls page order.
+    pub const ALL: [Section; 5] = [Section::OnFoot, Section::Driving, Section::Flying, Section::Menus, Section::Everywhere];
+
+    /// The id the launcher uses.
+    pub fn id(self) -> &'static str {
+        match self {
+            Section::OnFoot => "foot",
+            Section::Driving => "driving",
+            Section::Flying => "flying",
+            Section::Menus => "menus",
+            Section::Everywhere => "everywhere",
+        }
+    }
+
+    /// The `[header]` in the file and the tab's name.
+    pub fn title(self) -> &'static str {
+        match self {
+            Section::OnFoot => "On foot",
+            Section::Driving => "Driving",
+            Section::Flying => "Flying",
+            Section::Menus => "Menus & map",
+            Section::Everywhere => "Everywhere",
+        }
+    }
+
+    pub fn about(self) -> &'static str {
+        match self {
+            Section::OnFoot => "Walking, running, swimming and fighting. Also used in the passenger seat.",
+            Section::Driving => "In the driver's seat of cars, bikes and boats.",
+            Section::Flying => "In the pilot's seat of planes and helicopters.",
+            Section::Menus => "The pause menu and its pages, and the map.",
+            Section::Everywhere => "These work in every situation. A situation that uses the same key for something else wins.",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Section> {
+        Section::ALL.into_iter().find(|s| s.id().eq_ignore_ascii_case(id))
+    }
+
+    /// `[On foot]`, `[onfoot]`, `[Menus & map]`, `[menus]`...: letters and digits only, any case.
+    fn from_header(header: &str) -> Option<Section> {
+        let squashed: String = header.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase();
+        match squashed.as_str() {
+            "onfoot" | "foot" => Some(Section::OnFoot),
+            "driving" | "drive" | "vehicle" => Some(Section::Driving),
+            "flying" | "fly" | "aircraft" => Some(Section::Flying),
+            "menusmap" | "menus" | "menu" | "menusandmap" => Some(Section::Menus),
+            "everywhere" | "always" | "global" => Some(Section::Everywhere),
+            _ => None,
+        }
+    }
+}
+
+/// The controller input an action presses, by VODKA's `bindings.ini` name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Out {
+    Pad(&'static str),
+    /// Mouse buttons to the first, keyboard keys to the second (drive-by shooting:
+    /// VODKA fires with a mouse RT at the wheel, but a keyboard RT accelerates).
+    MouseOr { mouse: &'static str, keys: &'static str },
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Action {
+    pub section: Section,
+    /// The name in the file.
+    pub id: &'static str,
+    pub label: &'static str,
+    /// For the keyboard picture, at most 14 characters.
+    pub short: &'static str,
+    pub about: &'static str,
+    pub out: Out,
+    pub default: &'static str,
+    /// Takes one key only (VODKA reads one).
+    pub single: bool,
+}
+
+const fn act(
+    section: Section,
+    id: &'static str,
+    label: &'static str,
+    short: &'static str,
+    about: &'static str,
+    out: &'static str,
+    default: &'static str,
+) -> Action {
+    Action { section, id, label, short, about, out: Out::Pad(out), default, single: false }
+}
+
+const fn one(
+    section: Section,
+    id: &'static str,
+    label: &'static str,
+    short: &'static str,
+    about: &'static str,
+    out: &'static str,
+    default: &'static str,
+) -> Action {
+    Action { section, id, label, short, about, out: Out::Pad(out), default, single: true }
+}
+
+use Section::{Driving as D, Everywhere as E, Flying as F, Menus as M, OnFoot as O};
+
+/// Every action, with LarpCity's Classic PC feel as the defaults (Shift sprints,
+/// Ctrl crouches, Tab opens the weapon wheel).
+pub const ACTIONS: &[Action] = &[
+    // On foot
+    act(O, "walk_forward", "Walk forward", "Forward", "", "MoveUp", "W"),
+    act(O, "walk_back", "Walk back", "Back", "", "MoveDown", "S"),
+    act(O, "walk_left", "Walk left", "Left", "", "MoveLeft", "A"),
+    act(O, "walk_right", "Walk right", "Right", "", "MoveRight", "D"),
+    act(O, "sprint", "Sprint", "Sprint", "Hold to run. Also swims faster.", "A", "Shift"),
+    act(O, "jump", "Jump / climb", "Jump", "", "X", "Space"),
+    act(O, "crouch", "Crouch", "Crouch", "", "LS", "Ctrl"),
+    act(O, "reload", "Reload", "Reload", "", "B", "R"),
+    act(O, "enter_vehicle", "Enter vehicle", "Enter vehicle", "Get in, or take, the nearest vehicle.", "Y", "F"),
+    act(O, "weapon_wheel", "Weapon wheel", "Weapon wheel", "Hold to open the weapon and item wheel.", "LB", "Tab"),
+    act(O, "cover", "Take cover", "Cover", "Also the next item panel while the wheel is open.", "RB", "Q, Mouse5"),
+    act(O, "aim", "Aim", "Aim", "", "LT", "Mouse2"),
+    act(O, "shoot", "Shoot", "Shoot", "", "RT", "Mouse1"),
+    act(O, "focus", "Focus / special", "Focus", "Presses both sticks together.", "Focus", "CapsLock, Mouse4"),
+    one(O, "quick_throw", "Quick throw / detonate", "Quick throw", "Throws while aiming; sets off placed explosives.", "QuickThrow", "G"),
+    one(O, "switch_shoulder", "Swap camera shoulder", "Shoulder", "While aiming, without jumping.", "SwitchShoulder", "X"),
+    one(O, "dive", "Dive", "Dive", "Under water while swimming.", "Dive", "Ctrl"),
+    act(O, "auto_sprint", "Auto-sprint key", "Auto-sprint", "Optional: sprints for you the way Sprint mode says.", "Sprint", "none"),
+    act(O, "stick_up", "Right stick up (puzzles)", "Stick up", "Minigames and puzzles that use the right stick.", "LookUp", "I"),
+    act(O, "stick_down", "Right stick down (puzzles)", "Stick down", "", "LookDown", "K"),
+    act(O, "stick_left", "Right stick left (puzzles)", "Stick left", "", "LookLeft", "J"),
+    act(O, "stick_right", "Right stick right (puzzles)", "Stick right", "", "LookRight", "L"),
+    // Driving
+    act(D, "gas", "Gas", "Gas", "", "MoveUp", "W"),
+    act(D, "brake", "Brake / reverse", "Brake", "", "MoveDown", "S"),
+    act(D, "steer_left", "Steer left", "Steer left", "", "MoveLeft", "A"),
+    act(D, "steer_right", "Steer right", "Steer right", "", "MoveRight", "D"),
+    one(D, "handbrake", "Handbrake", "Handbrake", "On boats and in the cinematic camera this key jumps / Auto Drives instead.", "Handbrake", "Space"),
+    act(D, "lean_forward", "Lean forward", "Lean fwd", "Bikes, and flips in the air.", "LeanForward", "Shift"),
+    act(D, "lean_back", "Lean back", "Lean back", "Bikes, and wheelies.", "LeanBack", "Ctrl"),
+    one(D, "horn", "Horn", "Horn", "", "Horn", "G"),
+    one(D, "headlights", "Headlights", "Headlights", "", "Headlights", "H"),
+    act(D, "exit_vehicle", "Exit vehicle", "Exit", "", "Y", "F"),
+    Action {
+        section: D,
+        id: "shoot",
+        label: "Shoot (drive-by)",
+        short: "Shoot",
+        about: "",
+        out: Out::MouseOr { mouse: "RT", keys: "RB" },
+        default: "Mouse1",
+        single: false,
+    },
+    one(D, "aim", "Aim (drive-by)", "Aim", "Aims out of the window without braking.", "VehicleAim", "Mouse2"),
+    act(D, "wheel", "Weapon / radio wheel", "Wheel", "", "LB", "Tab"),
+    act(D, "vehicle_menu", "Radio / vehicle menu", "Radio", "Radio, indicators and the vehicle menu.", "DpadLeft", "Q"),
+    // Flying
+    act(F, "throttle_up", "Throttle up / climb", "Throttle", "", "MoveUp", "W"),
+    act(F, "throttle_down", "Throttle down / descend", "Throttle down", "", "MoveDown", "S"),
+    one(F, "yaw_left", "Yaw left", "Yaw left", "Rudder.", "AircraftYawLeft", "A"),
+    one(F, "yaw_right", "Yaw right", "Yaw right", "", "AircraftYawRight", "D"),
+    act(F, "pitch_down", "Nose down", "Nose down", "Needs Nose up set too.", "AircraftPitchForward", "I, Num8"),
+    act(F, "pitch_up", "Nose up", "Nose up", "Needs Nose down set too.", "AircraftPitchBack", "K, Num5"),
+    act(F, "roll_left", "Roll left", "Roll left", "", "MoveLeft", "J, Num4"),
+    act(F, "roll_right", "Roll right", "Roll right", "", "MoveRight", "L, Num6"),
+    act(F, "fire", "Fire weapons", "Fire", "", "RB", "Space, Mouse1"),
+    one(F, "landing_gear", "Landing gear", "Gear", "", "AircraftGear", "G"),
+    act(F, "exit_aircraft", "Exit aircraft", "Exit", "", "Y", "F"),
+    act(F, "wheel", "Weapon / radio wheel", "Wheel", "", "LB", "Tab"),
+    // Menus & map
+    act(M, "confirm", "Confirm", "Confirm", "", "A", "Enter, Space"),
+    act(M, "back", "Back", "Back", "", "B", "Backspace"),
+    act(M, "up", "Up", "Up", "Moves the selection; pans the map.", "MoveUp", "W"),
+    act(M, "down", "Down", "Down", "", "MoveDown", "S"),
+    act(M, "left", "Left", "Left", "", "MoveLeft", "A"),
+    act(M, "right", "Right", "Right", "", "MoveRight", "D"),
+    act(M, "tab_left", "Previous tab", "Prev tab", "", "LB", "Q"),
+    act(M, "tab_right", "Next tab", "Next tab", "", "RB", "E"),
+    act(M, "option_x", "Option (X)", "Option X", "The menu's X button action.", "X", "X"),
+    act(M, "option_y", "Option (Y)", "Option Y", "The menu's Y button action.", "Y", "F"),
+    act(M, "zoom_out", "Zoom out / left trigger", "Zoom out", "The mouse wheel also zooms the map.", "LT", "PageDown"),
+    act(M, "zoom_in", "Zoom in / right trigger", "Zoom in", "", "RT", "PageUp"),
+    // Everywhere
+    act(E, "pause", "Pause menu", "Pause", "", "Menu", "Esc"),
+    act(E, "camera", "Camera / map", "Camera", "Changes the camera; opens the map in aircraft.", "View", "V"),
+    act(E, "phone", "Phone", "Phone", "D-pad up.", "DpadUp", "Up"),
+    act(E, "quick_nav", "Quick navigation", "Quick nav", "D-pad down. Hold for markers and the camera overlay.", "DpadDown", "Down"),
+    act(E, "dpad_left", "D-pad left", "D-pad left", "Radio and context menus.", "DpadLeft", "Left"),
+    act(E, "interact", "Interact", "Interact", "D-pad right.", "DpadRight", "E, Right"),
+    act(E, "look_behind", "Look behind", "Look behind", "", "RS", "C, Mouse3"),
+    act(E, "confirm", "Confirm", "Confirm", "Phone and pop-ups the engine can't see as menus.", "A", "Enter"),
+    act(E, "back", "Back / cancel", "Back", "", "B", "Backspace"),
+    one(E, "mouse_stick", "Mouse moves the right stick (hold)", "Mouse as stick", "For hotwiring, lockpicking and fishing; WASD stays on foot while held.", "RightStickMouse", "Alt"),
+];
+
+/// The settings VODKA reads, with Hotwire's defaults. Read from any section,
+/// written under `[Settings]`.
+pub const SETTINGS: &[(&str, &str)] = &[
+    ("Enabled", "1"),
+    ("AimSensitivity", "0.0015"),
+    ("NativeAim", "1"),
+    ("Sensitivity", "0.135"),
+    ("InvertY", "0"),
+    ("MenuMouse", "1"),
+    ("Prompts", "auto"),
+    ("KeyboardDriving", "1"),
+    ("VehicleAutoCenter", "auto"),
+    ("NativeActions", "1"),
+    ("WheelWeaponSwitch", "1"),
+    ("SprintMode", "tap"),
+];
+
+/// Every VODKA name `vodka_text` writes, so none falls back to a VODKA default.
+const VODKA_NAMES: &[&str] = &[
+    "MoveUp", "MoveDown", "MoveLeft", "MoveRight", "Sprint", "RT", "LT", "A", "B", "X", "Y", "LB", "RB", "LS", "RS",
+    "Focus", "Menu", "View", "DpadUp", "DpadDown", "DpadLeft", "DpadRight", "LookUp", "LookDown", "LookLeft",
+    "LookRight", "Horn", "Handbrake", "LeanForward", "LeanBack", "AircraftYawLeft", "AircraftYawRight",
+    "AircraftPitchForward", "AircraftPitchBack", "AircraftGear", "Headlights", "QuickThrow", "SwitchShoulder", "Dive",
+    "VehicleAim", "RightStickMouse",
+];
+
+/// VODKA reads one key for these.
+const VODKA_SINGLE: &[&str] = &[
+    "Horn", "Handbrake", "AircraftYawLeft", "AircraftYawRight", "AircraftGear", "Headlights", "QuickThrow",
+    "SwitchShoulder", "Dive", "VehicleAim", "RightStickMouse",
+];
+
+/// Actions VODKA runs through the game's own PC controls. Their keys are read from
+/// the on-foot set in every seat, so each situation's text carries the owner's
+/// keys; `mnk::situation_native_actions` then lets each work only in its situation.
+const NATIVE: &[&str] = &["Headlights", "QuickThrow", "SwitchShoulder", "Dive", "VehicleAim"];
+
+/// The key names the engine reads, canonical spelling (the launcher writes these).
+/// `None` for a name the engine doesn't know.
+pub fn canonical_key(token: &str) -> Option<String> {
+    let t = token.trim();
+    let u = t.to_ascii_uppercase();
+    if u.len() == 1 && u.as_bytes()[0].is_ascii_alphanumeric() {
+        return Some(u);
+    }
+    if let Some(hex) = u.strip_prefix("0X") {
+        let code = u8::from_str_radix(hex, 16).ok().filter(|v| *v > 0 && *v < 255)?;
+        return Some(format!("0x{code:02X}"));
+    }
+    if let Some(n) = u.strip_prefix('F').and_then(|r| r.parse::<u8>().ok()) {
+        return (1..=24).contains(&n).then(|| format!("F{n}"));
+    }
+    if let Some(d) = u.strip_prefix("NUMPAD").or_else(|| u.strip_prefix("NUM"))
+        && d.len() == 1
+        && d.as_bytes()[0].is_ascii_digit()
+    {
+        return Some(format!("Num{d}"));
+    }
+    let name = match u.as_str() {
+        "MOUSE1" | "LMB" | "LEFTMOUSE" => "Mouse1",
+        "MOUSE2" | "RMB" | "RIGHTMOUSE" => "Mouse2",
+        "MOUSE3" | "MMB" => "Mouse3",
+        "MOUSE4" | "XBUTTON1" | "MB4" => "Mouse4",
+        "MOUSE5" | "XBUTTON2" | "MB5" => "Mouse5",
+        "WHEELUP" => "WheelUp",
+        "WHEELDOWN" => "WheelDown",
+        "BACKSPACE" | "BACK" | "BKSP" => "Backspace",
+        "TAB" => "Tab",
+        "ENTER" | "RETURN" => "Enter",
+        "SHIFT" => "Shift",
+        "LSHIFT" | "LEFTSHIFT" | "LEFT_SHIFT" => "LShift",
+        "RSHIFT" | "RIGHTSHIFT" | "RIGHT_SHIFT" => "RShift",
+        "CTRL" | "CONTROL" => "Ctrl",
+        "LCTRL" | "LCONTROL" | "LEFTCTRL" | "LEFT_CTRL" => "LCtrl",
+        "RCTRL" | "RCONTROL" | "RIGHTCTRL" | "RIGHT_CTRL" => "RCtrl",
+        "ALT" => "Alt",
+        "LALT" | "LEFTALT" | "LEFT_ALT" => "LAlt",
+        "RALT" | "RIGHTALT" | "RIGHT_ALT" => "RAlt",
+        "CAPSLOCK" | "CAPS" => "CapsLock",
+        "ESC" | "ESCAPE" => "Esc",
+        "SPACE" | "SPACEBAR" => "Space",
+        "PAGEUP" | "PGUP" => "PageUp",
+        "PAGEDOWN" | "PGDN" => "PageDown",
+        "END" => "End",
+        "HOME" => "Home",
+        "INSERT" | "INS" => "Insert",
+        "DELETE" | "DEL" => "Delete",
+        "LEFT" | "ARROW_LEFT" => "Left",
+        "UP" | "ARROW_UP" => "Up",
+        "RIGHT" | "ARROW_RIGHT" => "Right",
+        "DOWN" | "ARROW_DOWN" => "Down",
+        "NUMADD" | "NUMPLUS" => "NumAdd",
+        "NUMSUBTRACT" | "NUMMINUS" => "NumSubtract",
+        "NUMMULTIPLY" => "NumMultiply",
+        "NUMDIVIDE" => "NumDivide",
+        "NUMDECIMAL" => "NumDecimal",
+        "SEMICOLON" => "Semicolon",
+        "EQUALS" | "PLUS" => "Equals",
+        "COMMA" => "Comma",
+        "MINUS" => "Minus",
+        "PERIOD" | "DOT" => "Period",
+        "SLASH" => "Slash",
+        "GRAVE" | "TILDE" => "Grave",
+        "LBRACKET" => "LBracket",
+        "BACKSLASH" => "Backslash",
+        "RBRACKET" => "RBracket",
+        "QUOTE" | "APOSTROPHE" => "Quote",
+        _ => return None,
+    };
+    Some(name.to_owned())
+}
+
+fn is_mouse_button(key: &str) -> bool {
+    matches!(canonical_key(key).as_deref(), Some("Mouse1" | "Mouse2" | "Mouse3" | "Mouse4" | "Mouse5"))
+}
+
+fn same_key(a: &str, b: &str) -> bool {
+    match (canonical_key(a), canonical_key(b)) {
+        (Some(a), Some(b)) => a == b,
+        _ => a.trim().eq_ignore_ascii_case(b.trim()),
+    }
+}
+
+fn is_unbound(value: &str) -> bool {
+    matches!(value.trim().to_ascii_lowercase().as_str(), "" | "none" | "unbound" | "off")
+}
+
+/// One value's keys: comma separated, `none` for no key, duplicates dropped.
+pub fn split_keys(value: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for part in value.split(',') {
+        let k = part.trim();
+        if !is_unbound(k) && !out.iter().any(|o| same_key(o, k)) {
+            out.push(k.to_owned());
+        }
+    }
+    out
+}
+
+pub fn action(section: Section, id: &str) -> Option<&'static Action> {
+    ACTIONS.iter().find(|a| a.section == section && a.id.eq_ignore_ascii_case(id))
+}
+
+fn setting_name(name: &str) -> Option<&'static str> {
+    // The old spellings VODKA also reads.
+    let name = match name.trim() {
+        n if n.eq_ignore_ascii_case("MouseSensitivity") => "AimSensitivity",
+        n if n.eq_ignore_ascii_case("keyboard_driving") => "KeyboardDriving",
+        n if n.eq_ignore_ascii_case("vehicle_auto_center") => "VehicleAutoCenter",
+        n if n.eq_ignore_ascii_case("native_actions") => "NativeActions",
+        n if n.eq_ignore_ascii_case("wheel_weapon_switch") => "WheelWeaponSwitch",
+        n => n,
+    };
+    SETTINGS.iter().map(|(n, _)| *n).find(|n| n.eq_ignore_ascii_case(name))
+}
+
+/// A read `hotwire-controls.ini`: every action's keys (defaults for the ones the
+/// file leaves out) and the settings it sets.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Controls {
+    binds: BTreeMap<(Section, &'static str), Vec<String>>,
+    settings: BTreeMap<&'static str, String>,
+    /// Lines the file has that Hotwire doesn't know (kept, not used).
+    pub ignored: Vec<String>,
+}
+
+impl Default for Controls {
+    fn default() -> Self {
+        parse("")
+    }
+}
+
+/// Whether `text` is a Hotwire controls file (it has a situation header).
+pub fn is_hotwire(text: &str) -> bool {
+    text.lines().any(|line| {
+        let line = strip(line);
+        line.starts_with('[') && line.ends_with(']') && Section::from_header(&line[1..line.len() - 1]).is_some()
+    })
+}
+
+fn strip(line: &str) -> &str {
+    let line = line.trim_start_matches('\u{FEFF}');
+    let end = line.find(['#', ';']).unwrap_or(line.len());
+    line[..end].trim()
+}
+
+/// Which part of the file a line is in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Top,
+    Settings,
+    Situation(Section),
+    Unknown,
+}
+
+fn header(line: &str) -> Option<Part> {
+    let inner = line.strip_prefix('[')?.strip_suffix(']')?;
+    Some(if inner.trim().eq_ignore_ascii_case("settings") {
+        Part::Settings
+    } else {
+        Section::from_header(inner).map_or(Part::Unknown, Part::Situation)
+    })
+}
+
+/// Reads a controls file. Never fails: an unknown line is listed in `ignored`
+/// and a missing action keeps its default key.
+pub fn parse(text: &str) -> Controls {
+    let mut c = Controls { binds: BTreeMap::new(), settings: BTreeMap::new(), ignored: Vec::new() };
+    for a in ACTIONS {
+        c.binds.insert((a.section, a.id), split_keys(a.default));
+    }
+    let mut part = Part::Top;
+    for raw in text.lines() {
+        let line = strip(raw);
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(p) = header(line) {
+            part = p;
+            continue;
+        }
+        let Some((name, value)) = line.split_once('=') else {
+            c.ignored.push(raw.trim().to_owned());
+            continue;
+        };
+        if let Some(setting) = setting_name(name) {
+            c.settings.insert(setting, value.trim().to_owned());
+            continue;
+        }
+        match part {
+            Part::Situation(section) => match action(section, name.trim()) {
+                Some(a) => {
+                    let mut keys = split_keys(value);
+                    if a.single {
+                        keys.truncate(1);
+                    }
+                    c.binds.insert((a.section, a.id), keys);
+                }
+                None => c.ignored.push(raw.trim().to_owned()),
+            },
+            _ => c.ignored.push(raw.trim().to_owned()),
+        }
+    }
+    c
+}
+
+impl Controls {
+    pub fn keys(&self, section: Section, id: &str) -> &[String] {
+        action(section, id).and_then(|a| self.binds.get(&(a.section, a.id))).map_or(&[], Vec::as_slice)
+    }
+
+    /// The setting's value, or Hotwire's default.
+    pub fn setting(&self, name: &str) -> Option<&str> {
+        let name = setting_name(name)?;
+        Some(self.settings.get(name).map(String::as_str).unwrap_or_else(|| {
+            SETTINGS.iter().find(|(n, _)| *n == name).map_or("", |(_, v)| v)
+        }))
+    }
+
+    /// Drops every key `keep` refuses (one the engine can't read), returning them.
+    pub fn retain_keys(&mut self, keep: impl Fn(&str) -> bool) -> Vec<String> {
+        let mut dropped = Vec::new();
+        for keys in self.binds.values_mut() {
+            keys.retain(|k| keep(k) || {
+                dropped.push(k.clone());
+                false
+            });
+        }
+        dropped
+    }
+
+    /// The keys of `section`'s actions that press `name` (in action order).
+    fn pressing(&self, section: Section, name: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        for a in ACTIONS.iter().filter(|a| a.section == section) {
+            let keys = &self.binds[&(a.section, a.id)];
+            match a.out {
+                Out::Pad(n) if n == name => out.extend(keys.iter().cloned()),
+                Out::MouseOr { mouse, keys: other } => {
+                    if mouse == name {
+                        out.extend(keys.iter().filter(|k| is_mouse_button(k)).cloned());
+                    }
+                    if other == name {
+                        out.extend(keys.iter().filter(|k| !is_mouse_button(k)).cloned());
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn used_in(&self, section: Section) -> Vec<&String> {
+        ACTIONS.iter().filter(|a| a.section == section).flat_map(|a| &self.binds[&(a.section, a.id)]).collect()
+    }
+
+    /// `situation` (not `Everywhere`) as a complete VODKA bindings text: its own
+    /// actions, then the Everywhere actions whose keys it doesn't use.
+    pub fn vodka_text(&self, situation: Section) -> String {
+        let used = self.used_in(situation);
+        let mut out = String::from("# Made by Hotwire from hotwire-controls.ini\n");
+        for (name, default) in SETTINGS {
+            let value = self.settings.get(name).map_or(*default, String::as_str);
+            out.push_str(&format!("{name} = {value}\n"));
+        }
+        for &name in VODKA_NAMES {
+            let mut keys: Vec<String> = Vec::new();
+            let add = |k: String, keys: &mut Vec<String>| {
+                if !keys.iter().any(|o| same_key(o, &k)) {
+                    keys.push(k);
+                }
+            };
+            if NATIVE.contains(&name) {
+                // Read from this set in every seat: the owner's key.
+                for a in ACTIONS.iter().filter(|a| a.out == Out::Pad(name)) {
+                    for k in &self.binds[&(a.section, a.id)] {
+                        add(k.clone(), &mut keys);
+                    }
+                }
+            } else {
+                for k in self.pressing(situation, name) {
+                    add(k, &mut keys);
+                }
+                if situation != Section::Everywhere {
+                    for k in self.pressing(Section::Everywhere, name) {
+                        if !used.iter().any(|u| same_key(u, &k)) {
+                            add(k, &mut keys);
+                        }
+                    }
+                }
+                // VODKA's boats and cinematic camera turn the handbrake key into X
+                // (boat jump, Auto Drive) when it presses X too.
+                if situation == Section::Driving && name == "X" {
+                    for k in self.keys(Section::Driving, "handbrake").to_vec() {
+                        add(k, &mut keys);
+                    }
+                }
+            }
+            if VODKA_SINGLE.contains(&name) {
+                keys.truncate(1);
+            }
+            let value = if keys.is_empty() { "none".to_owned() } else { keys.join(", ") };
+            out.push_str(&format!("{name} = {value}\n"));
+        }
+        out
+    }
+
+    /// Keys used twice inside one situation (Everywhere keys included where they
+    /// still apply): `(section, key, action ids)`.
+    pub fn clashes(&self) -> Vec<(Section, String, Vec<&'static str>)> {
+        let mut out = Vec::new();
+        for section in Section::ALL {
+            let mut by_key: Vec<(String, Vec<&'static str>)> = Vec::new();
+            for a in ACTIONS.iter().filter(|a| a.section == section) {
+                for k in &self.binds[&(a.section, a.id)] {
+                    let k = canonical_key(k).unwrap_or_else(|| k.clone());
+                    match by_key.iter_mut().find(|(o, _)| *o == k) {
+                        Some((_, ids)) => ids.push(a.id),
+                        None => by_key.push((k, vec![a.id])),
+                    }
+                }
+            }
+            for (k, ids) in by_key {
+                if ids.len() > 1 {
+                    out.push((section, k, ids));
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Hotwire's default file.
+pub fn default_text() -> String {
+    let mut out = String::from(
+        "# Hotwire controls: separate keys for each situation.\n\
+         # The Hotwire launcher's Controls page edits this file. Save it while playing and\n\
+         # the game picks it up.\n\
+         # Keys: A-Z, 0-9, F1-F24, Space, Enter, Esc, Tab, Backspace, CapsLock, Shift, Ctrl,\n\
+         # Alt (LShift, RCtrl... for one side), Up, Down, Left, Right, Insert, Delete, Home,\n\
+         # End, PageUp, PageDown, Num0-Num9, NumAdd, NumSubtract, Comma, Period, Slash...\n\
+         # Mouse1 left, Mouse2 right, Mouse3 middle, Mouse4 back, Mouse5 forward, WheelUp,\n\
+         # WheelDown. Several keys: separate with commas. none = no key.\n\
+         # F5-F10 are the engine's own hotkeys.\n\n[Settings]\n",
+    );
+    for (name, value) in SETTINGS {
+        out.push_str(&format!("{name} = {value}\n"));
+    }
+    for section in Section::ALL {
+        out.push_str(&format!("\n[{}]\n", section.title()));
+        for a in ACTIONS.iter().filter(|a| a.section == section) {
+            out.push_str(&format!("{} = {}\n", a.id, a.default));
+        }
+    }
+    out
+}
+
+fn eol(text: &str) -> &'static str {
+    if text.contains("\r\n") { "\r\n" } else { "\n" }
+}
+
+/// `text` with `name = value` in the part `target` picks (replacing the line
+/// already there, else at the end of that part, adding the part if missing).
+/// Comments and unknown lines stay.
+fn upsert(text: &str, target: Part, title: &str, matches: impl Fn(Part, &str) -> bool, line_out: String) -> String {
+    let nl = eol(text);
+    let mut lines: Vec<String> = text.trim_start_matches('\u{FEFF}').lines().map(str::to_owned).collect();
+    let mut part = Part::Top;
+    let mut replaced = false;
+    let mut last_in_target: Option<usize> = None;
+    let mut i = 0;
+    while i < lines.len() {
+        let code = strip(&lines[i]).to_owned();
+        if let Some(p) = header(&code) {
+            part = p;
+            if part == target {
+                last_in_target = Some(i);
+            }
+            i += 1;
+            continue;
+        }
+        if part == target && !code.is_empty() {
+            last_in_target = Some(i);
+        }
+        if let Some((name, _)) = code.split_once('=')
+            && matches(part, name.trim())
+        {
+            if replaced {
+                lines.remove(i);
+                continue;
+            }
+            lines[i] = line_out.clone();
+            replaced = true;
+        }
+        i += 1;
+    }
+    if !replaced {
+        match last_in_target {
+            Some(at) => lines.insert(at + 1, line_out),
+            None => {
+                while lines.last().is_some_and(|l| l.trim().is_empty()) {
+                    lines.pop();
+                }
+                if !lines.is_empty() {
+                    lines.push(String::new());
+                }
+                lines.push(format!("[{title}]"));
+                lines.push(line_out);
+            }
+        }
+    }
+    let mut joined = lines.join(nl);
+    joined.push_str(nl);
+    joined
+}
+
+/// `text` with action `id` of `section` bound to `keys` (none for no key).
+pub fn set_keys(text: &str, section: Section, id: &str, keys: &[String]) -> Result<String, String> {
+    let a = action(section, id).ok_or_else(|| format!("{} has no action called {id}", section.title()))?;
+    let mut keys: Vec<String> = keys.iter().map(|k| k.trim().to_owned()).filter(|k| !is_unbound(k)).collect();
+    if a.single {
+        keys.truncate(1);
+    }
+    let value = if keys.is_empty() { "none".to_owned() } else { keys.join(", ") };
+    Ok(upsert(
+        text,
+        Part::Situation(section),
+        section.title(),
+        |part, name| part == Part::Situation(section) && name.eq_ignore_ascii_case(a.id),
+        format!("{} = {value}", a.id),
+    ))
+}
+
+/// `text` with setting `name` set to `value` (any old line for it replaced).
+pub fn set_setting(text: &str, name: &str, value: &str) -> Result<String, String> {
+    let name = setting_name(name).ok_or_else(|| format!("unknown setting {name}"))?;
+    Ok(upsert(
+        text,
+        Part::Settings,
+        "Settings",
+        |_, n| setting_name(n) == Some(name),
+        format!("{name} = {}", value.trim()),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line<'a>(text: &'a str, name: &str) -> &'a str {
+        text.lines()
+            .find_map(|l| l.split_once(" = ").filter(|(n, _)| *n == name).map(|(_, v)| v))
+            .unwrap_or_else(|| panic!("{name} missing from\n{text}"))
+    }
+
+    #[test]
+    fn every_action_has_a_unique_id_a_short_name_and_readable_defaults() {
+        for a in ACTIONS {
+            assert!(a.short.len() <= 14, "{} short name too long", a.id);
+            assert_eq!(ACTIONS.iter().filter(|b| b.section == a.section && b.id == a.id).count(), 1, "{} twice", a.id);
+            for k in split_keys(a.default) {
+                assert!(canonical_key(&k).is_some(), "{}: default key {k} unknown", a.id);
+            }
+            if a.single {
+                assert!(split_keys(a.default).len() <= 1, "{} is one key only", a.id);
+            }
+            let names: Vec<&str> = match a.out {
+                Out::Pad(n) => vec![n],
+                Out::MouseOr { mouse, keys } => vec![mouse, keys],
+            };
+            for n in names {
+                assert!(VODKA_NAMES.contains(&n), "{}: {n} is not written", a.id);
+            }
+        }
+    }
+
+    #[test]
+    fn the_default_file_reads_back_as_the_defaults() {
+        let text = default_text();
+        assert!(is_hotwire(&text));
+        let c = parse(&text);
+        assert_eq!(c.binds, Controls::default().binds);
+        assert!(c.ignored.is_empty(), "{:?}", c.ignored);
+        for (name, value) in SETTINGS {
+            assert_eq!(c.setting(name), Some(*value));
+        }
+        assert_eq!(c.keys(Section::OnFoot, "sprint"), ["Shift"]);
+        assert_eq!(c.keys(Section::Driving, "gas"), ["W"]);
+        assert_eq!(c.setting("AimSensitivity"), Some("0.0015"));
+    }
+
+    #[test]
+    fn walk_forward_and_gas_are_separate_binds() {
+        let text = set_keys(&default_text(), Section::Driving, "gas", &["Up".into(), "Mouse1".into()]).unwrap();
+        let c = parse(&text);
+        assert_eq!(c.keys(Section::OnFoot, "walk_forward"), ["W"]);
+        assert_eq!(c.keys(Section::Driving, "gas"), ["Up", "Mouse1"]);
+        assert_eq!(line(&c.vodka_text(Section::OnFoot), "MoveUp"), "W");
+        // Up is the phone everywhere, but driving uses it for gas, so there it's gas only.
+        let driving = c.vodka_text(Section::Driving);
+        assert_eq!(line(&driving, "MoveUp"), "Up, Mouse1");
+        assert_eq!(line(&driving, "DpadUp"), "none");
+        assert_eq!(line(&c.vodka_text(Section::OnFoot), "DpadUp"), "Up");
+    }
+
+    #[test]
+    fn on_foot_keys_do_not_leak_into_driving() {
+        let c = Controls::default();
+        let foot = c.vodka_text(Section::OnFoot);
+        let driving = c.vodka_text(Section::Driving);
+        assert_eq!(line(&foot, "A"), "Shift, Enter");
+        assert_eq!(line(&driving, "A"), "Enter");
+        assert_eq!(line(&foot, "LS"), "Ctrl");
+        assert_eq!(line(&driving, "LS"), "none");
+        assert_eq!(line(&driving, "Horn"), "G");
+        assert_eq!(line(&foot, "Horn"), "none");
+        assert_eq!(line(&driving, "LeanForward"), "Shift");
+        assert_eq!(line(&driving, "Y"), "F");
+        // Drive-by: the mouse fires through RT (VODKA turns it into RB at the wheel).
+        assert_eq!(line(&driving, "RT"), "Mouse1");
+        // Space presses X too: boats jump and the cinematic camera Auto Drives.
+        assert_eq!(line(&driving, "X"), "Space");
+        assert_eq!(line(&driving, "Handbrake"), "Space");
+    }
+
+    #[test]
+    fn a_keyboard_key_for_drive_by_shooting_fires_instead_of_accelerating() {
+        let text = set_keys(&default_text(), Section::Driving, "shoot", &["Mouse1".into(), "Z".into()]).unwrap();
+        let driving = parse(&text).vodka_text(Section::Driving);
+        assert_eq!(line(&driving, "RT"), "Mouse1");
+        assert_eq!(line(&driving, "RB"), "Z");
+    }
+
+    #[test]
+    fn native_actions_carry_their_owners_keys_in_every_set() {
+        let c = Controls::default();
+        for s in [Section::OnFoot, Section::Driving, Section::Flying, Section::Menus] {
+            let t = c.vodka_text(s);
+            assert_eq!(line(&t, "Headlights"), "H");
+            assert_eq!(line(&t, "QuickThrow"), "G");
+            assert_eq!(line(&t, "VehicleAim"), "Mouse2");
+            assert_eq!(line(&t, "RightStickMouse"), "Alt");
+        }
+    }
+
+    #[test]
+    fn flying_uses_larpcity_flight_keys_and_menus_take_e_for_the_next_tab() {
+        let c = Controls::default();
+        let flying = c.vodka_text(Section::Flying);
+        assert_eq!(line(&flying, "AircraftYawLeft"), "A");
+        assert_eq!(line(&flying, "AircraftPitchForward"), "I, Num8");
+        assert_eq!(line(&flying, "MoveLeft"), "J, Num4");
+        assert_eq!(line(&flying, "RB"), "Space, Mouse1");
+        assert_eq!(line(&flying, "DpadRight"), "E, Right");
+        let menus = c.vodka_text(Section::Menus);
+        assert_eq!(line(&menus, "RB"), "E");
+        assert_eq!(line(&menus, "DpadRight"), "Right");
+        assert_eq!(line(&menus, "A"), "Enter, Space");
+    }
+
+    #[test]
+    fn edits_keep_comments_and_unknown_lines_and_settings_land_under_settings() {
+        let text = "# mine\n[On foot]\nsprint = Shift # run\nwhatever = 1\n";
+        let text = set_keys(text, Section::OnFoot, "jump", &["Space".into()]).unwrap();
+        let text = set_keys(&text, Section::OnFoot, "sprint", &["LShift".into()]).unwrap();
+        let text = set_setting(&text, "InvertY", "1").unwrap();
+        let text = set_keys(&text, Section::Driving, "horn", &["N".into(), "B".into()]).unwrap();
+        assert!(text.starts_with("# mine\n[On foot]\nsprint = LShift\nwhatever = 1\njump = Space\n"), "{text}");
+        assert!(text.contains("\n[Settings]\nInvertY = 1\n"), "{text}");
+        assert!(text.contains("\n[Driving]\nhorn = N\n"), "{text}");
+        let c = parse(&text);
+        assert_eq!(c.ignored, ["whatever = 1"]);
+        assert_eq!(c.setting("InvertY"), Some("1"));
+        // F10 writes VODKA settings anywhere; they still count.
+        let c = parse(&format!("{text}AimSensitivity = 0.002\n"));
+        assert_eq!(c.setting("AimSensitivity"), Some("0.002"));
+    }
+
+    #[test]
+    fn unknown_keys_can_be_dropped_before_the_engine_reads_them() {
+        let text = set_keys(&default_text(), Section::OnFoot, "jump", &["Space".into(), "Banana".into()]).unwrap();
+        let mut c = parse(&text);
+        assert_eq!(c.retain_keys(|k| canonical_key(k).is_some()), ["Banana"]);
+        assert_eq!(c.keys(Section::OnFoot, "jump"), ["Space"]);
+    }
+
+    #[test]
+    fn clashes_are_per_situation() {
+        let c = Controls::default();
+        // Ctrl crouches and dives on foot (one swims, one walks): VODKA's own default.
+        assert_eq!(c.clashes(), vec![(Section::OnFoot, "Ctrl".to_owned(), vec!["crouch", "dive"])]);
+    }
+
+    #[test]
+    fn a_vodka_bindings_file_is_not_a_hotwire_file() {
+        assert!(!is_hotwire("A = Shift\n[Something]\n"));
+        assert!(is_hotwire("[menus & map]\n"));
+    }
+}
