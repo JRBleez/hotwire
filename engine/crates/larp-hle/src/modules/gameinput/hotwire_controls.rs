@@ -157,10 +157,11 @@ pub const ACTIONS: &[Action] = &[
     one(O, "switch_shoulder", "Swap camera shoulder", "Shoulder", "While aiming, without jumping.", "SwitchShoulder", "X"),
     one(O, "dive", "Dive", "Dive", "Under water while swimming.", "Dive", "Ctrl"),
     act(O, "auto_sprint", "Auto-sprint key", "Auto-sprint", "Optional: sprints for you the way Sprint mode says.", "Sprint", "none"),
-    act(O, "stick_up", "Right stick up (puzzles)", "Stick up", "Minigames and puzzles that use the right stick.", "LookUp", "I"),
-    act(O, "stick_down", "Right stick down (puzzles)", "Stick down", "", "LookDown", "K"),
-    act(O, "stick_left", "Right stick left (puzzles)", "Stick left", "", "LookLeft", "J"),
-    act(O, "stick_right", "Right stick right (puzzles)", "Stick right", "", "LookRight", "L"),
+    // The mouse is the right stick. These keyboard stand-ins stay available, unbound.
+    act(O, "stick_up", "Right stick up (keyboard)", "Stick up", "Optional. The mouse already works the right stick in puzzles.", "LookUp", "none"),
+    act(O, "stick_down", "Right stick down (keyboard)", "Stick down", "Optional.", "LookDown", "none"),
+    act(O, "stick_left", "Right stick left (keyboard)", "Stick left", "Optional.", "LookLeft", "none"),
+    act(O, "stick_right", "Right stick right (keyboard)", "Stick right", "Optional.", "LookRight", "none"),
     // Driving
     act(D, "gas", "Gas", "Gas", "", "MoveUp", "W"),
     act(D, "brake", "Brake / reverse", "Brake", "", "MoveDown", "S"),
@@ -221,7 +222,7 @@ pub const ACTIONS: &[Action] = &[
     act(E, "look_behind", "Look behind", "Look behind", "", "RS", "C, Mouse3"),
     act(E, "confirm", "Confirm", "Confirm", "Phone and pop-ups the engine can't see as menus.", "A", "Enter"),
     act(E, "back", "Back / cancel", "Back", "", "B", "Backspace"),
-    one(E, "mouse_stick", "Mouse moves the right stick (hold)", "Mouse as stick", "For hotwiring, lockpicking and fishing; WASD stays on foot while held.", "RightStickMouse", "Alt"),
+    one(E, "mouse_stick", "Force mouse-as-stick (hold)", "Mouse as stick", "Optional. The engine switches the mouse to stick mode by itself in hotwiring, lockpicking, fishing and wheels; this is only for one it misses.", "RightStickMouse", "none"),
 ];
 
 /// The settings VODKA reads, with Hotwire's defaults. Read from any section,
@@ -436,6 +437,7 @@ pub fn parse(text: &str) -> Controls {
         c.binds.insert((a.section, a.id), split_keys(a.default));
     }
     let mut part = Part::Top;
+    let mut seen: Vec<(Section, &'static str)> = Vec::new();
     for raw in text.lines() {
         let line = strip(raw);
         if line.is_empty() {
@@ -461,11 +463,28 @@ pub fn parse(text: &str) -> Controls {
                         keys.truncate(1);
                     }
                     c.binds.insert((a.section, a.id), keys);
+                    seen.push((a.section, a.id));
                 }
                 None => c.ignored.push(raw.trim().to_owned()),
             },
             _ => c.ignored.push(raw.trim().to_owned()),
         }
+    }
+    // An action the file doesn't name yet (one added in a later Hotwire) gets its default
+    // keys only where they are free: never a key the player already uses in that situation
+    // or everywhere. The file itself is never rewritten for it.
+    if !seen.is_empty() {
+        let taken = |section: Section, key: &str| {
+            seen.iter()
+                .filter(|(s, _)| *s == section || *s == Section::Everywhere || section == Section::Everywhere)
+                .any(|id| c.binds[id].iter().any(|k| same_key(k, key)))
+        };
+        let fills: Vec<((Section, &'static str), Vec<String>)> = ACTIONS
+            .iter()
+            .filter(|a| !seen.contains(&(a.section, a.id)))
+            .map(|a| ((a.section, a.id), split_keys(a.default).into_iter().filter(|k| !taken(a.section, k)).collect()))
+            .collect();
+        c.binds.extend(fills);
     }
     c
 }
@@ -805,7 +824,7 @@ mod tests {
             assert_eq!(line(&t, "Headlights"), "H");
             assert_eq!(line(&t, "QuickThrow"), "G");
             assert_eq!(line(&t, "VehicleAim"), "Mouse2");
-            assert_eq!(line(&t, "RightStickMouse"), "Alt");
+            assert_eq!(line(&t, "RightStickMouse"), "none");
         }
     }
 
@@ -855,6 +874,51 @@ mod tests {
         let c = Controls::default();
         // Ctrl crouches and dives on foot (one swims, one walks): VODKA's own default.
         assert_eq!(c.clashes(), vec![(Section::OnFoot, "Ctrl".to_owned(), vec!["crouch", "dive"])]);
+    }
+
+    /// Players' files name these. Renaming or removing one would silently drop their key,
+    /// so this list only ever grows.
+    #[test]
+    fn action_names_are_never_renamed_or_removed() {
+        const KEPT: &[(&str, &[&str])] = &[
+            ("foot", &["walk_forward", "walk_back", "walk_left", "walk_right", "sprint", "jump", "crouch", "reload",
+                "enter_vehicle", "weapon_wheel", "cover", "aim", "shoot", "focus", "quick_throw", "switch_shoulder",
+                "dive", "auto_sprint", "stick_up", "stick_down", "stick_left", "stick_right"]),
+            ("driving", &["gas", "brake", "steer_left", "steer_right", "handbrake", "lean_forward", "lean_back", "horn",
+                "headlights", "exit_vehicle", "shoot", "aim", "wheel", "vehicle_menu"]),
+            ("flying", &["throttle_up", "throttle_down", "yaw_left", "yaw_right", "pitch_down", "pitch_up", "roll_left",
+                "roll_right", "fire", "landing_gear", "exit_aircraft", "wheel"]),
+            ("menus", &["confirm", "back", "up", "down", "left", "right", "tab_left", "tab_right", "option_x", "option_y",
+                "zoom_out", "zoom_in"]),
+            ("everywhere", &["pause", "camera", "phone", "quick_nav", "dpad_left", "interact", "look_behind", "confirm",
+                "back", "mouse_stick"]),
+        ];
+        for (section, ids) in KEPT {
+            let section = Section::from_id(section).unwrap();
+            for id in *ids {
+                assert!(action(section, id).is_some(), "{} / {id} was renamed or removed", section.title());
+            }
+        }
+        let headers: Vec<_> = Section::ALL.iter().map(|s| Section::from_header(s.title())).collect();
+        assert_eq!(headers, Section::ALL.map(Some), "section headers still read");
+    }
+
+    #[test]
+    fn your_keys_survive_and_a_new_action_never_takes_a_key_you_use() {
+        // A file from before `horn` existed, with G given to the headlights.
+        let mine = "[Driving]\nheadlights = G\ngas = Up\n[On foot]\nsprint = Mouse4\n";
+        let c = parse(mine);
+        assert_eq!(c.keys(Section::Driving, "gas"), ["Up"]);
+        assert_eq!(c.keys(Section::OnFoot, "sprint"), ["Mouse4"]);
+        assert!(c.keys(Section::Driving, "horn").is_empty(), "G is yours, so the new horn waits for a key");
+        // Defaults that are still free arrive as usual.
+        assert_eq!(c.keys(Section::Driving, "handbrake"), ["Space"]);
+        // An Everywhere key in use blocks it in every situation, and the other way round.
+        let c = parse("[Everywhere]\npause = H\n");
+        assert!(c.keys(Section::Driving, "headlights").is_empty());
+        // Editing one row rewrites only that row.
+        let edited = set_keys(mine, Section::Driving, "gas", &["W".into()]).unwrap();
+        assert_eq!(edited, "[Driving]\nheadlights = G\ngas = W\n[On foot]\nsprint = Mouse4\n");
     }
 
     #[test]

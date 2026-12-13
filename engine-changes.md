@@ -2,6 +2,15 @@
 
 Base: VODKA 0.7.0. Each line is one `engine:` commit. Newest first.
 
+## 0.3.1
+
+- Your keys are never changed by an update: an action added later only gets its default keys where they're free
+  (never a key you already use in that situation or everywhere), and the file is never rewritten for it. Action
+  names are locked by a test (renaming one would drop players' keys).
+- The mouse is the right stick: the keyboard right-stick keys (I/J/K/L) and the mouse-as-stick hold (Alt) are
+  unbound by default (still there for anyone who wants them). The engine already switches the mouse to stick mode
+  by itself in hotwiring, lockpicking, fishing and the wheels.
+
 ## 0.3.0
 
 - **Separate keys for each situation** (keyboard & mouse port, step 1): Hotwire's own key file

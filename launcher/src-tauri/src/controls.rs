@@ -150,9 +150,18 @@ fn check_setting(name: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
+/// The copy of the file as it was before Hotwire's last write (`hotwire-controls.ini.bak`).
+pub fn backup_path(path: &Path) -> PathBuf {
+    path.with_extension("ini.bak")
+}
+
 fn write(path: &Path, text: &str) -> Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).ok();
+    }
+    // Keep the previous version, so no save or reset can lose your keys for good.
+    if path.is_file() && fs::read_to_string(path).is_ok_and(|old| old != text) {
+        fs::copy(path, backup_path(path)).with_context(|| format!("Backing up {}", path.display()))?;
     }
     let temp = path.with_extension("ini.hotwire-tmp");
     fs::write(&temp, text).with_context(|| format!("Writing {}", temp.display()))?;
@@ -259,6 +268,23 @@ mod tests {
         assert!(save(&file, &BTreeMap::new(), &BTreeMap::from([("Prompts".to_owned(), "maybe".to_owned())])).is_err());
         assert!(load(Path::new("C:/Game/bindings.ini")).is_err());
         assert!(!file.exists(), "nothing written by a refused save");
+    }
+
+    #[test]
+    fn every_write_keeps_the_previous_file_as_a_backup() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join(FILE_NAME);
+        let one = |v: &str| BTreeMap::from([("foot.jump".to_owned(), vec![v.to_owned()])]);
+        save(&file, &one("J"), &BTreeMap::new()).unwrap();
+        assert!(!backup_path(&file).exists(), "nothing to back up the first time");
+        save(&file, &one("K"), &BTreeMap::new()).unwrap();
+        assert!(fs::read_to_string(backup_path(&file)).unwrap().contains("jump = J"));
+        reset_keys(&file).unwrap();
+        assert!(fs::read_to_string(backup_path(&file)).unwrap().contains("jump = K"));
+        // Starting the game never touches an existing file.
+        let before = fs::read_to_string(&file).unwrap();
+        ensure_file(&file).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), before);
     }
 
     #[test]

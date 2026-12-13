@@ -646,7 +646,7 @@ on.action['ctl-undo'] = () => {
 on.action['ctl-preset'] = async t => {
   const which = t.dataset.preset
   if (which === 'hotwire') {
-    if (!(await confirmDialog('Hotwire defaults', 'Put every key in every situation back to Hotwire\'s defaults? Your mouse settings stay. This saves straight away.', 'Reset keys'))) return
+    if (!(await confirmDialog('Hotwire defaults', 'Put every key in every situation back to Hotwire\'s defaults? Your mouse settings stay, and your current keys are kept in hotwire-controls.ini.bak. This saves straight away.', 'Reset keys'))) return
     try {
       takeHotwire(await invoke<HwPayload>('reset_controls', { config: S.config }))
       notice('Hotwire\'s default keys saved.')
