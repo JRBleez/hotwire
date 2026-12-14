@@ -1,6 +1,23 @@
 # hotwire-core changes from VODKA
 
-Base: VODKA 0.7.1. Each line is one `engine:` commit. Newest first.
+Base: VODKA 0.7.3. Each line is one `engine:` commit. Newest first.
+
+## 0.7.0
+
+- **Updated to VODKA 0.7.3** (with 0.7.2; `git-subtree-split: 8ae22b0`). Upstream: shaders bound straight through
+  the root signature (+8–15% GPU-bound FPS in VODKA's prologue tests), shared constant buffers (less VRAM),
+  ray-tracing lifetime and barrier fixes, the RTX 40 dark 16×16 tile hotfix, faster texture streaming and BCPack
+  decompression, better CPU scheduling on 6–8 core CPUs, SMT audio fixes, and opt-in DLSS 5 Neural Rendering
+  (RTX 50 signed runtime; RTX 20/30/40 through a pinned openNR loader).
+- Merge conflicts in `mnk.rs`, resolved keeping both sides:
+  - `parse_bindings`: Hotwire files still go to `hotwire::parse`; VODKA's new rule (old custom bindings.ini files
+    read literally unless `AutoPadLayout` is set) applies to plain VODKA files. Hotwire writes `AutoPadLayout`
+    explicitly in every key set (default 1, the launcher switch), so its behaviour is unchanged.
+  - VODKA's held-key layout routing (`HeldLayout::select`) and its foot/driving caps use the situation set (`sb`).
+  - `save_edit` keeps the Hotwire guard; `decode_bindings` now returns three values (also in `hotwire_mnk.rs`).
+- `tools/package-engine.ps1` ships VODKA 0.7.2's binding sidecars (`.cbvs .srvs .tsrvs .tuavs`) beside the
+  replacement shaders and checks each is identical to its source. Without them the four faster shaders fall back
+  to translation.
 
 ## 0.6.0
 

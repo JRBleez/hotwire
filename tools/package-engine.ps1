@@ -49,7 +49,8 @@ if ($block) {
     }
 }
 $sources = @(Get-ChildItem -LiteralPath $shaderSource -File |
-    Where-Object Extension -In '.hlsl', '.views', '.interface' |
+    # VODKA 0.7.2+: the binding sidecars (.cbvs .srvs .tsrvs .tuavs) must ship beside their shaders.
+    Where-Object Extension -In '.hlsl', '.views', '.interface', '.cbvs', '.srvs', '.tsrvs', '.tuavs' |
     Where-Object { $retired -notcontains [IO.Path]::GetFileNameWithoutExtension($_.Name).ToLowerInvariant() })
 if (-not ($sources | Where-Object Extension -EQ '.hlsl')) { throw 'No replacement shader sources found.' }
 
@@ -63,6 +64,9 @@ foreach ($source in $sources) {
     $built = Join-Path $shaderOutput $name
     if (-not (Test-Path -LiteralPath $built -PathType Leaf)) { throw "Missing shader output '$built'." }
     if ($source.Extension -eq '.hlsl' -and (Get-Item -LiteralPath $built).Length -lt 32) { throw "Shader output '$built' is incomplete." }
+    if ($source.Extension -ne '.hlsl' -and (Get-FileHash -LiteralPath $built).Hash -ne (Get-FileHash -LiteralPath $source.FullName).Hash) {
+        throw "Shader metadata '$built' differs from its source."
+    }
     Copy-Item -LiteralPath $built -Destination (Join-Path $shaderDest $name)
     $count++
     # The one shader with an unoptimized Blackwell variant.
