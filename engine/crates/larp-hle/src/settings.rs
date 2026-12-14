@@ -23,6 +23,8 @@
 //! the menu (`larp_game::settings::Setting::at_launch`).
 
 mod file;
+// Hotwire: launcher changes to settings.ini apply while the game runs.
+mod hotwire_watch;
 mod menu;
 
 use std::path::{Path, PathBuf};
@@ -545,6 +547,8 @@ pub fn load(path: PathBuf) {
         };
         println!("resolution     the title's output size this run: {given}");
     }
+    // Hotwire: from here on, launcher saves apply while the game runs.
+    hotwire_watch::start(path.clone());
     *state() = Some(State {
         path,
         file,

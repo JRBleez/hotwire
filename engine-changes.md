@@ -2,6 +2,15 @@
 
 Base: VODKA 0.7.0. Each line is one `engine:` commit. Newest first.
 
+## 0.5.2
+
+- **Launcher changes apply while the game runs** (`settings/hotwire_watch.rs`, new, child of `settings`): settings.ini
+  is checked every 0.4 s; each option whose value changed is given to the title as F10 gives it (at once, at its
+  frame reset, or at the next start, as the option allows). Logged as "settings  launcher: key old -> new, when".
+  The engine's own F10 saves are no-ops there. Launch options and options a variable fixes stay as started.
+- Map turning faster: 2.5 px of right drag per poll is full stick (was 6).
+- VODKA files touched: `settings.rs` (module line, starts the watcher in `load`), `menumouse.rs` (`turn_stick`).
+
 ## 0.5.1
 
 - **Right-drag turns the map** (the game turns it with the right stick when zoomed in). 0.4.1's drag never reached

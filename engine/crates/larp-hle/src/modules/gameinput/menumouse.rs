@@ -477,9 +477,10 @@ pub(super) fn pad(mode: UiMode, buttons_held: u32) -> PadState {
 /// Hotwire: how long a right drag's stick holds between the mouse's messages.
 const TURN_HOLD: Duration = Duration::from_millis(40);
 
-/// Hotwire: pixels a poll dragged, as a stick deflection (6 pixels a poll: full).
+/// Hotwire: pixels a poll dragged, as a stick deflection (2.5 pixels a poll: full;
+/// the game caps how fast the map turns).
 fn turn_stick(pixels: i32) -> f32 {
-    (pixels as f32 / 6.0).clamp(-1.0, 1.0)
+    (pixels as f32 / 2.5).clamp(-1.0, 1.0)
 }
 
 #[cfg(test)]
@@ -489,7 +490,7 @@ mod tests {
     #[test]
     fn a_right_drag_on_the_map_turns_it_and_a_right_click_is_still_b() {
         assert_eq!(turn_stick(0), 0.0);
-        assert_eq!(turn_stick(3), 0.5);
+        assert_eq!(turn_stick(1), 0.4);
         assert_eq!(turn_stick(-40), -1.0);
         let mut held = Held::default();
         held.press((100, 100), [0.5; 2]);
