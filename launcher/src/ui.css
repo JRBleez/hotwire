@@ -547,3 +547,9 @@ body.pad :focus { outline: 3px solid var(--accent) !important; outline-offset: 2
 .chip-x { border: 0; background: none; color: var(--fg-muted); cursor: pointer; padding: 0 0 0 2px; font-size: 14px; line-height: 1; }
 .chip-x:hover { color: var(--danger); }
 .kbm-pick-add { display: flex; align-items: center; gap: 8px; }
+
+/* ---------- Steam ---------- */
+.steam-card { display: flex; gap: 16px; align-items: flex-start; }
+.steam-art { width: 230px; aspect-ratio: 920 / 430; border-radius: 10px; flex: none; object-fit: cover; border: 1px solid var(--border); }
+@media (max-width: 900px) { .steam-art { width: 160px; } }
+.steam-card + .row { margin-top: 10px; }

@@ -10,6 +10,7 @@ mod pcsetup;
 mod process;
 mod runtimes;
 mod settings;
+mod steam;
 /// VODKA's own self-updater. Hotwire keeps only its version and clean-up helpers: installing a
 /// VODKA release through it would replace hotwire.exe with VODKA's launcher.
 #[allow(dead_code)]
@@ -25,7 +26,7 @@ use anyhow::{Context, Result, ensure};
 use config::{Config, LaunchOptions, validate_path};
 use serde::Serialize;
 use settings::Values;
-use tauri::{AppHandle, Manager, State, WindowEvent, async_runtime};
+use tauri::{AppHandle, Listener, Manager, State, WindowEvent, async_runtime};
 
 #[derive(Clone)]
 struct Launcher {
@@ -33,6 +34,8 @@ struct Launcher {
     operations: Arc<Mutex<()>>,
     settings_io: Arc<Mutex<()>>,
     runner: process::Runner,
+    /// Hotwire: why a start from Steam opened the launcher instead of the game.
+    steam_notice: Arc<Mutex<Option<String>>>,
 }
 
 type Reply<T> = std::result::Result<T, String>;
@@ -58,6 +61,7 @@ fn bootstrap(state: State<'_, Launcher>) -> Bootstrap {
         Ok(config) => (config, None),
         Err(error) => (Config::initial(&state.base), Some(format!("{error:#}"))),
     };
+    let notice = notice.or_else(|| state.steam_notice.lock().unwrap().take());
     Bootstrap {
         app_version: updater::CURRENT_VERSION.to_owned(),
         config,
@@ -288,10 +292,15 @@ fn start_process(
     kind: process::Kind,
     changes: Values,
 ) -> Reply<()> {
+    reply(start(app, &state, config, kind, changes))
+}
+
+/// Starts the game or a shader run (the Play button, and Steam's direct start).
+fn start(app: AppHandle, state: &Launcher, config: Config, kind: process::Kind, changes: Values) -> Result<()> {
     let _operation = state
         .operations
         .try_lock()
-        .map_err(|_| "Runtime installation is in progress".to_owned())?;
+        .map_err(|_| anyhow::anyhow!("Runtime installation is in progress"))?;
     let _settings = state.settings_io.lock().unwrap();
     // Hotwire: Kerosene's clean / Ghost Observer / noclip / first-person hotkeys start unbound.
     if config.engine == "hotwire"
@@ -300,7 +309,66 @@ fn start_process(
     {
         eprintln!("Kerosene hotkeys: {error:#}");
     }
-    reply(state.runner.start(app, &state.base, config, kind, changes))
+    state.runner.start(app, &state.base, config, kind, changes)
+}
+
+/* ------------------------------------------------------------------ Steam */
+
+#[tauri::command]
+async fn steam_status(state: State<'_, Launcher>) -> Reply<steam::SteamStatus> {
+    let base = state.base.clone();
+    async_runtime::spawn_blocking(move || steam::status(&base)).await.map_err(|e| e.to_string())
+}
+
+/// Adds Hotwire to Steam (closing Steam for a moment when it's open).
+#[tauri::command]
+async fn steam_add(state: State<'_, Launcher>, start: steam::StartMode) -> Reply<steam::SteamStatus> {
+    let base = state.base.clone();
+    async_runtime::spawn_blocking(move || reply(steam::add(&base, start))).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn steam_remove(state: State<'_, Launcher>) -> Reply<steam::SteamStatus> {
+    let base = state.base.clone();
+    async_runtime::spawn_blocking(move || reply(steam::remove(&base))).await.map_err(|e| e.to_string())?
+}
+
+/// What Steam's Hotwire does: open the launcher or start the game. No Steam restart needed.
+#[tauri::command]
+fn steam_set_start(state: State<'_, Launcher>, start: steam::StartMode) -> Reply<()> {
+    reply(steam::set_start_mode(&state.base, start))
+}
+
+/// Steam started Hotwire to play: start the game with the saved settings, keep the launcher hidden,
+/// and close when the game ends. If the game can't start or ends on an error, show the launcher.
+fn steam_play(app: &AppHandle) {
+    let state = app.state::<Launcher>().inner().clone();
+    let show = |app: &AppHandle| {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+    };
+    let handle = app.clone();
+    app.listen_any("process-status", move |event| {
+        let Ok(status) = serde_json::from_str::<serde_json::Value>(event.payload()) else { return };
+        if status["kind"] != "play" || status["active"] != false {
+            return;
+        }
+        if status["failed"] == true {
+            show(&handle);
+        } else {
+            handle.exit(0);
+        }
+    });
+    let result = Config::load(&state.base)
+        .context("The launcher's settings couldn't be read")
+        .and_then(|config| start(app.clone(), &state, config, process::Kind::Play, Values::default()));
+    if let Err(error) = result {
+        *state.steam_notice.lock().unwrap() = Some(format!("Steam asked Hotwire to start the game, but it couldn't: {error:#}"));
+        show(app);
+    }
 }
 
 #[tauri::command]
@@ -554,9 +622,16 @@ static BUILD_ID: &str = concat!("VODKA-BUILD-ID:", env!("VODKA_BUILD_ID"), ";");
 
 fn main() {
     std::hint::black_box(BUILD_ID);
+    // Hotwire: Steam starts `Hotwire.exe --steam`. An older copy hands off to the newest one.
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let from_steam = args.iter().any(|a| a == steam::STEAM_ARG);
+    if from_steam && let Some(code) = steam::hand_off(&args) {
+        std::process::exit(code);
+    }
+    steam::note_this_copy();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+        .setup(move |app| {
             updater::cleanup_old_launcher();
             let user_data = Path::new("F:/UserData");
             let portable = std::env::current_exe()
@@ -571,17 +646,26 @@ fn main() {
                 app.path().app_config_dir()?
             };
             let webview_data = base.join("webview");
+            let base_for_steam = base.clone();
             fs::create_dir_all(&webview_data)?;
             app.manage(Launcher {
                 base,
                 operations: Arc::default(),
                 settings_io: Arc::default(),
                 runner: process::Runner::default(),
+                steam_notice: Arc::default(),
             });
+            let play_now = from_steam && steam::start_mode(&base_for_steam) == steam::StartMode::Game;
             let window = &app.config().app.windows[0];
             tauri::WebviewWindowBuilder::from_config(app, window)?
                 .data_directory(webview_data)
+                .visible(!play_now)
                 .build()?;
+            if play_now {
+                steam_play(app.handle());
+            }
+            // If Steam's entry points at a Hotwire.exe that's gone, point it here (while Steam is closed).
+            std::thread::spawn(move || steam::repair_quietly(&base_for_steam));
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -629,6 +713,10 @@ fn main() {
             mods_import,
             mod_set_enabled,
             mod_remove,
+            steam_status,
+            steam_add,
+            steam_remove,
+            steam_set_start,
         ])
         .run(tauri::generate_context!())
         .expect("Hotwire failed to start");

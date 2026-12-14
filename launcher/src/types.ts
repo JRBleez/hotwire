@@ -254,3 +254,16 @@ export interface KeroseneRelease {
   zipBytes: number
   sumsUrl: string
 }
+
+/** steam.rs SteamStatus: Hotwire's entry in the Steam library. */
+export type SteamStart = 'launcher' | 'game'
+export interface SteamStatus {
+  found: boolean
+  running: boolean
+  account: string | null
+  added: boolean
+  pointsHere: boolean
+  targetMissing: boolean
+  target: string | null
+  start: SteamStart
+}

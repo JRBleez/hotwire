@@ -26,11 +26,15 @@ features from **LarpCity** ported in; see [ENGINE.md](ENGINE.md)), and keeps pla
 - Live controller / keyboard button prompts, a pink in-game menu (or a colour you pick), Kerosene with its extra
   hotkeys (clean screen, Ghost Observer, noclip, first person) left unbound until you set them.
 - Clean look by default, with optional themes (including *Neon Coast*), and a first-start credits screen.
+- **Add to Steam** in one click (Play page): a non-Steam game entry with Hotwire's own artwork (capsule, wide,
+  hero and logo), so it's in your library on this PC and on a Steam Deck through Remote Play. Steam can open the
+  launcher or start the game straight away with your saved settings. It always starts the newest Hotwire you've
+  opened, and the entry is repointed if the folder it used is gone. Artwork source: `tools/steam-art.py`.
 
 ### Planned (one at a time)
 
 - Separate keys in the in-game F10 menu too, and mouse map controls (click waypoints, drag and zoom the map).
-- Built-in Hotwire updates.
+- Built-in Hotwire updates (replacing Hotwire.exe in its own folder, so the Steam entry keeps working).
 
 ## Building
 

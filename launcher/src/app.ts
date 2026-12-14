@@ -19,6 +19,7 @@ import { loadSettings, renderSettings, resetSettingsState, settingsDirty } from 
 import { cancelCapture, captureKey, captureMouse, controlsDirty, forgetControls, loadControls, renderControls } from './page-controls'
 import { forgetMods, importFiles, refreshMods, renderModsSection, setDragOver } from './page-mods'
 import { autoCheck, renderUpdates, updateChip, updatesBadge } from './page-updates'
+import { loadSteam, renderSteamSection } from './page-steam'
 import type { Bootstrap, EngineId, Hardware, LaunchOptions, LogLine, Package, Paths, ProcessStatus, RuntimeProgress, SaveSource, SetupCheck } from './types'
 import './ui.css'
 
@@ -195,7 +196,8 @@ function renderPlay(): string {
     ${renderEngineCard()}
     <div class="section-h">Quick options</div>
     <div class="grid2">${quick.join('')}</div>
-    <div class="small" style="margin-top:10px">More in <a href="#" data-action="page" data-page="settings" style="color:var(--fg)">Game settings</a> and <a href="#" data-action="page" data-page="tools" style="color:var(--fg)">Tools → Launch options</a>.</div>`
+    <div class="small" style="margin-top:10px">More in <a href="#" data-action="page" data-page="settings" style="color:var(--fg)">Game settings</a> and <a href="#" data-action="page" data-page="tools" style="color:var(--fg)">Tools → Launch options</a>.</div>
+    ${renderSteamSection()}`
 }
 
 async function switchEngine(next: EngineId): Promise<void> {
@@ -754,6 +756,7 @@ async function main(): Promise<void> {
     .catch(() => undefined)
     .finally(() => { void autoCheck() })
   if (S.config.paths.dataDir) void loadSettings()
+  void loadSteam()
   window.setInterval(liveTick, 1000)
   pollPad()
 }
