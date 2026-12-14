@@ -1,6 +1,23 @@
 # hotwire-core changes from VODKA
 
-Base: VODKA 0.7.0. Each line is one `engine:` commit. Newest first.
+Base: VODKA 0.7.1. Each line is one `engine:` commit. Newest first.
+
+## 0.6.0
+
+- **Updated to VODKA 0.7.1** (`git-subtree-split: 0585b40`). Upstream: particle/smoke blinking fix, texture and
+  streaming stability, audio fixes, shader preparation fixes, opt-in Frame Warp, Radeon and Linux work, and keyboard
+  and mouse fixes (R and Ctrl kept apart, radial wheel keys, missed button-ups, quick map clicks, focus loss).
+- Merge conflicts, resolved keeping both sides:
+  - `mnk.rs`: VODKA's `driving_buttons` (no lean on the radial wheel) with Hotwire's lean keys (`lean_key(b, vk)`,
+    also in VODKA's new boat-literal line); VODKA's new aircraft key caps and `on_foot_layout` use the situation set
+    (`sb`) for driving and flying caps.
+  - `menumouse.rs`: VODKA's `poll_buttons` (a map click goes by message order, so a fast click is not lost) now also
+    covers Hotwire's right drag on the map; `map_move_buttons` ends a right drag whose release was missed.
+- **Your key file stays yours**: VODKA's new F10 "automatic on-foot layout" switch, and the icons switch, write
+  through Hotwire's settings writer (`hotwire_controls::set_setting`, the settings part, comments kept), never a
+  generic line at the end of the file. `AutoPadLayout` is a Hotwire setting (default 1, VODKA's default); the
+  launcher's Controls page has the switch.
+- On foot "Take cover" is now "Take cover / next wheel panel" (same action id `cover`, keys unchanged).
 
 ## 0.5.3
 

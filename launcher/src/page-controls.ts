@@ -373,7 +373,7 @@ const segRow = (id: string, cur: string, title: string, desc: string, opts: [str
     <div class="row-ctl"><div class="seg">${opts.map(([v, l]) => `<button data-seg="${esc(id)}" data-value="${v}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div></div></div>`
 
 /** The mouse and option rows: the same settings for both engines (both read VODKA's). */
-interface Opts { aim: number; stick: number; nativeAim: boolean; invertY: boolean; keyboardDriving: boolean; autoCenter: string; prompts: string; sprintMode: string; nativeActions: boolean; wheelWeapons: boolean; menuMouse: boolean }
+interface Opts { aim: number; stick: number; nativeAim: boolean; invertY: boolean; keyboardDriving: boolean; autoCenter: string; prompts: string; sprintMode: string; nativeActions: boolean; wheelWeapons: boolean; menuMouse: boolean; autoPadLayout?: boolean }
 function renderOptions(e: Opts, s: Opts, prefix: string): string {
   const aimX = e.aim / 0.0015
   const stickX = e.stick / 0.135
@@ -389,6 +389,7 @@ function renderOptions(e: Opts, s: Opts, prefix: string): string {
     switchRow(`${prefix}:nativeActions`, e.nativeActions, 'Game\'s own PC actions', 'Headlights, quick throw, shoulder swap, underwater dive and drive-by aiming keys.', e.nativeActions !== s.nativeActions),
     switchRow(`${prefix}:wheelWeaponSwitch`, e.wheelWeapons, 'Mouse wheel switches weapons', '', e.wheelWeapons !== s.wheelWeapons),
     switchRow(`${prefix}:menuMouse`, e.menuMouse, 'Mouse in menus', 'Use the mouse pointer in the game\'s menus. Needs a restart.', e.menuMouse !== s.menuMouse),
+    e.autoPadLayout === undefined ? '' : switchRow(`${prefix}:autoPadLayout`, e.autoPadLayout, 'Follow the game\'s on-foot layout', 'When the game swaps on-foot buttons (some layouts move reload), your keys follow. Turn off if you\'ve already set your keys for that layout. Vehicles aren\'t affected.', e.autoPadLayout !== s.autoPadLayout),
   ].join('')
 }
 function hwOpts(v: Record<string, string>): Opts {
@@ -397,6 +398,7 @@ function hwOpts(v: Record<string, string>): Opts {
     aim: Number(v.AimSensitivity) || 0.0015, stick: Number(v.Sensitivity) || 0.135, nativeAim: on('NativeAim'), invertY: on('InvertY'),
     keyboardDriving: on('KeyboardDriving'), autoCenter: v.VehicleAutoCenter || 'auto', prompts: v.Prompts || 'auto', sprintMode: v.SprintMode || 'tap',
     nativeActions: on('NativeActions'), wheelWeapons: on('WheelWeaponSwitch'), menuMouse: on('MenuMouse'),
+    autoPadLayout: v.AutoPadLayout !== '0',
   }
 }
 function vodkaOpts(b: Bindings): Opts {
@@ -679,6 +681,7 @@ on.action['ctl-preset'] = async t => {
 const HW_SETTING: Record<string, string> = {
   aimSensitivity: 'AimSensitivity', sensitivity: 'Sensitivity', nativeAim: 'NativeAim', invertY: 'InvertY', keyboardDriving: 'KeyboardDriving',
   vehicleAutoCenter: 'VehicleAutoCenter', prompts: 'Prompts', sprintMode: 'SprintMode', nativeActions: 'NativeActions', wheelWeaponSwitch: 'WheelWeaponSwitch', menuMouse: 'MenuMouse',
+  autoPadLayout: 'AutoPadLayout',
 }
 on.toggle['ctl-hopt'] = (t, _v, key) => { hwSettings[HW_SETTING[key]] = (t as HTMLInputElement).checked ? '1' : '0'; redraw() }
 on.seg['ctl-hopt'] = (_t, value, key) => { hwSettings[HW_SETTING[key]] = value; redraw() }

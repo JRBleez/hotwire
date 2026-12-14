@@ -1481,6 +1481,12 @@ fn save_edit(edit: impl FnOnce(&str) -> Result<String, String>) -> Result<PathBu
 }
 
 fn mutate_key(key_name: &str, aliases: &[&str], value: &str) -> Result<PathBuf, String> {
+    // Hotwire: settings go in the file's settings part, comments kept; never a key.
+    if hotwire::active() {
+        let name = key_name.to_owned();
+        let value = value.to_owned();
+        return save_edit(move |text| hotwire::table::set_setting(text, &name, &value));
+    }
     save_edit(|text| {
         parse_bindings(text, true)?;
         Ok(upsert_ini_key(text, key_name, aliases, value))
