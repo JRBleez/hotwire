@@ -43,7 +43,7 @@ pub(super) fn parse(file: &str, live: bool) -> Result<Bindings, String> {
     }
     let read = |section: Section| {
         decode_bindings(&controls.vodka_text(section))
-            .map(|(b, _)| b)
+            .map(|(b, ..)| b)
             .map_err(|e| format!("{}: {e}", section.title()))
     };
     let mut foot = read(Section::OnFoot)?;
@@ -225,7 +225,7 @@ mod tests {
 
     #[test]
     fn a_vodka_bindings_ini_is_still_one_key_set() {
-        let (b, _) = decode_bindings(super::super::DEFAULT_BINDINGS_INI).unwrap();
+        let (b, ..) = decode_bindings(super::super::DEFAULT_BINDINGS_INI).unwrap();
         assert!(b.hotwire.is_none());
         assert!(std::ptr::eq(b.situation(Seat::Driver, false), &b));
         assert!(lean_key(&b, 0x10) && lean_key(&b, 0xA3) && !lean_key(&b, b'W'));
