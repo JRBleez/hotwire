@@ -2,6 +2,12 @@
 
 Base: VODKA 0.7.0. Each line is one `engine:` commit. Newest first.
 
+## 0.5.3
+
+- Diagnostics for pop-up tips that keep keyboard glyphs on a controller: every picture-like class name the title looks
+  up is logged once ("prompts: the title looks up a picture class", with whether it was swapped for a live icon), and
+  each icon movie load is logged ("prompts: icon movie load"). VODKA file touched: `larp-game/src/prompts/hook.rs`.
+
 ## 0.5.2
 
 - **Launcher changes apply while the game runs** (`settings/hotwire_watch.rs`, new, child of `settings`): settings.ini

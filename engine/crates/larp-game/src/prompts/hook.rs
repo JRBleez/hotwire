@@ -130,6 +130,12 @@ fn choice_code(style: Option<Style>) -> u8 {
 
 /// Logs what the title loads the icon movie with, when it changed.
 fn log_choice(style: Option<Style>) {
+    // Hotwire: how often the icon movie loads (a device change shows from the next load).
+    static LOADS: AtomicU64 = AtomicU64::new(0);
+    let load = LOADS.fetch_add(1, Ordering::Relaxed) + 1;
+    if load <= 100 {
+        tracing::info!(load, look = choice_code(style), "prompts: icon movie load (hotwire diagnostics)");
+    }
     if LOGGED.swap(choice_code(style), Ordering::Relaxed) == choice_code(style) {
         return;
     }
@@ -720,6 +726,23 @@ fn redirected(name: &[u8]) -> Option<&'static [u8]> {
     live_names().get(usize::try_from(number).ok()?).map(|name| &**name)
 }
 
+/// Hotwire diagnostics, for prompts that don't follow the device (the pop-up tips):
+/// every picture-like class name the title looks up, once each, and whether it was
+/// swapped for a live icon. Not the live icons' own probes.
+fn note_lookup(name: &[u8], swapped: bool) {
+    let has = |part: &[u8]| name.windows(part.len()).any(|w| w.eq_ignore_ascii_case(part));
+    if name.starts_with(b"larp_") || !(name.starts_with(b"platform_") || has(b"icon") || has(b"button") || has(b"glyph")) {
+        return;
+    }
+    static SEEN: Mutex<Vec<Box<[u8]>>> = Mutex::new(Vec::new());
+    let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
+    if seen.len() >= 300 || seen.iter().any(|s| **s == *name) {
+        return;
+    }
+    seen.push(name.into());
+    tracing::info!(name = %String::from_utf8_lossy(name), swapped, "prompts: the title looks up a picture class (hotwire diagnostics)");
+}
+
 /// `ApplicationDomain.getDefinition` as it was.
 static CLASS_LOOKUP: AtomicUsize = AtomicUsize::new(0);
 
@@ -764,8 +787,14 @@ unsafe extern "system" fn class_lookup(vm: usize, domain: usize, out: *mut u32, 
         // SAFETY: `out` is not null, and the lookup has just written its
         // answer value there.
         if unsafe { holds_object(out) } {
+            if let Some(asked) = asked {
+                note_lookup(asked, true);
+            }
             return;
         }
+    }
+    if let Some(asked) = asked {
+        note_lookup(asked, false);
     }
     // SAFETY: the title's own call.
     unsafe { original(vm, domain, out, name, len) }
