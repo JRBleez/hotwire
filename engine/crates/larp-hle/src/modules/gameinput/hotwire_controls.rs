@@ -149,7 +149,7 @@ pub const ACTIONS: &[Action] = &[
     act(O, "reload", "Reload", "Reload", "", "B", "R"),
     act(O, "enter_vehicle", "Enter vehicle", "Enter vehicle", "Get in, or take, the nearest vehicle.", "Y", "F"),
     act(O, "weapon_wheel", "Weapon wheel", "Weapon wheel", "Hold to open the weapon and item wheel.", "LB", "Tab"),
-    act(O, "cover", "Take cover", "Cover", "Also the next item panel while the wheel is open.", "RB", "Q, Mouse5"),
+    act(O, "cover", "Take cover / next wheel panel", "Cover", "Takes cover on foot. With the weapon wheel open it moves to the next panel (weapons, outfits and so on).", "RB", "Q, Mouse5"),
     act(O, "aim", "Aim", "Aim", "", "LT", "Mouse2"),
     act(O, "shoot", "Shoot", "Shoot", "", "RT", "Mouse1"),
     act(O, "focus", "Focus / special", "Focus", "Presses both sticks together.", "Focus", "CapsLock, Mouse4"),
@@ -240,6 +240,8 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("NativeActions", "1"),
     ("WheelWeaponSwitch", "1"),
     ("SprintMode", "tap"),
+    // VODKA 0.7.1: follow the game's on-foot pad layout. Off if your keys already account for it.
+    ("AutoPadLayout", "1"),
 ];
 
 /// Every VODKA name `vodka_text` writes, so none falls back to a VODKA default.
@@ -376,6 +378,7 @@ fn setting_name(name: &str) -> Option<&'static str> {
         n if n.eq_ignore_ascii_case("vehicle_auto_center") => "VehicleAutoCenter",
         n if n.eq_ignore_ascii_case("native_actions") => "NativeActions",
         n if n.eq_ignore_ascii_case("wheel_weapon_switch") => "WheelWeaponSwitch",
+        n if n.eq_ignore_ascii_case("auto_pad_layout") => "AutoPadLayout",
         n => n,
     };
     SETTINGS.iter().map(|(n, _)| *n).find(|n| n.eq_ignore_ascii_case(name))
@@ -748,6 +751,20 @@ pub fn set_setting(text: &str, name: &str, value: &str) -> Result<String, String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_on_foot_layout_switch_is_a_setting_and_leaves_every_key_alone() {
+        let old = "[On foot]\njump = Space\ncover = Mouse5, Ctrl\n";
+        assert_eq!(parse(old).setting("AutoPadLayout"), Some("1"), "a file that never set it keeps VODKA's default");
+        let new = set_setting(old, "auto_pad_layout", "0").unwrap();
+        let (a, b) = (parse(old), parse(&new));
+        assert_eq!(b.setting("AutoPadLayout"), Some("0"));
+        for act in ACTIONS {
+            assert_eq!(a.keys(act.section, act.id), b.keys(act.section, act.id), "{}", act.id);
+        }
+        assert!(new.contains("cover = Mouse5, Ctrl"));
+        assert!(b.vodka_text(Section::OnFoot).contains("AutoPadLayout = 0"));
+    }
 
     fn line<'a>(text: &'a str, name: &str) -> &'a str {
         text.lines()
