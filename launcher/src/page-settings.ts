@@ -194,7 +194,7 @@ on.action['set-save'] = async () => {
     S.values = await invoke<Values>('save_settings', { dataDir: S.config.paths.dataDir, changes })
     pending = {}
     const restart = S.definitions.some(d => changes[d.key] !== undefined && (d.launchOnly || /next start/i.test(d.description)))
-    notice(`Game settings saved: ${Object.keys(changes).length} changed.${restart ? ' Some take effect the next time the game starts.' : ''}`)
+    notice(`Game settings saved: ${Object.keys(changes).length} changed. ${restart ? 'Some take effect the next time the game starts; the rest apply right away, even mid-game.' : 'They apply right away, even mid-game.'}`)
   } catch (error) {
     notice(error, true)
   }
