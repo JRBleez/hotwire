@@ -145,6 +145,29 @@ export interface ProcessStatus {
   done: number | null
   total: number | null
   failed: boolean
+  /** Hotwire: the crash report, when a Play run crashed (crashes.rs). */
+  crash?: CrashInfo
+}
+
+/** crashes.rs CrashInfo. */
+export interface CrashInfo {
+  id: string
+  dir: string
+  zip: string | null
+  code: string | null
+  playedSeconds: number
+  diagnosis: string
+  steps: string[]
+  recent: number
+  hasDump: boolean
+  summary: string
+}
+
+/** crashes.rs Overview. */
+export interface CrashOverview {
+  stability: { days: number, sessions: number, hours: number, crashes: number, perHour: number | null }
+  reports: { id: string, dir: string, zip: string | null, time: number, code: string | null, diagnosis: string }[]
+  folder: string
 }
 
 export interface LogLine {

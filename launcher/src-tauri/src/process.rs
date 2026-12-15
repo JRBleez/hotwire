@@ -44,6 +44,9 @@ struct Status {
     done: Option<u64>,
     total: Option<u64>,
     failed: bool,
+    /// Hotwire: the crash report, when a Play run crashed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    crash: Option<crate::crashes::CrashInfo>,
 }
 
 #[derive(Serialize, Clone)]
@@ -663,6 +666,7 @@ impl Runner {
                 done: None,
                 total: None,
                 failed: false,
+                crash: None,
             },
         };
         *active = Active {
@@ -672,8 +676,10 @@ impl Runner {
         };
         drop(active);
         let runner = self.clone();
+        let base = base.to_owned();
         output.message(format!("Starting {}", kind.label()));
         thread::spawn(move || {
+            let started = std::time::SystemTime::now();
             output.note(format!(
                 "{} • {}",
                 kind.label(),
@@ -686,7 +692,7 @@ impl Runner {
                     let _ = window.set_focus();
                 }
             }
-            let mut active = runner.active.lock().unwrap();
+            let active = runner.active.lock().unwrap();
             output.status.active = false;
             let message = if active.cancelled {
                 if kind == Kind::Play {
@@ -695,7 +701,7 @@ impl Runner {
                     "Operation canceled".into()
                 }
             } else {
-                match result {
+                match &result {
                     Ok(report) if report.exit.success() && report.compatibility_mode => {
                         "Shader translation finished in compatibility mode".into()
                     }
@@ -717,7 +723,26 @@ impl Runner {
                     }
                 }
             };
+            // Hotwire: every Play session goes in the crash history; a crash gets a report.
+            let cancelled = active.cancelled;
+            drop(active);
+            if kind == Kind::Play && !cancelled
+                && let Ok(report) = &result
+            {
+                if report.exit.success() {
+                    crate::crashes::record_clean(&base, &config.engine, started);
+                } else {
+                    match crash_report(&config, &root, &base, started, report.exit.code(), &message) {
+                        Ok(crash) => output.status.crash = Some(crash),
+                        Err(error) => output.note(format!("Crash report: {error:#}")),
+                    }
+                }
+            }
+            let mut active = runner.active.lock().unwrap();
             output.note(&message);
+            if let Some(crash) = &output.status.crash {
+                output.note(format!("Crash report: {}", crash.dir));
+            }
             output.message(message);
             *active = Active::default();
         });
@@ -892,6 +917,41 @@ impl Runner {
             fault,
         })
     }
+}
+
+/// Hotwire: the crash report of a Play run that crashed (crashes.rs).
+fn crash_report(
+    config: &Config,
+    root: &Path,
+    base: &Path,
+    started: std::time::SystemTime,
+    code: Option<i32>,
+    diagnosis: &str,
+) -> Result<crate::crashes::CrashInfo> {
+    crate::crashes::settle();
+    let engine_line = crate::engines::Engine::parse(&config.engine)
+        .ok()
+        .map(|engine| crate::engines::installed(engine, &config.paths.larp_exe, ""))
+        .and_then(|found| found.build_line.or(found.version))
+        .unwrap_or_else(|| config.engine.clone());
+    let pc = crate::pcsetup::run_checks(config, root, "", "")
+        .into_iter()
+        .filter(|check| check.id != "preset")
+        .map(|check| format!("{}: {}", check.title, check.detail))
+        .collect();
+    crate::crashes::report(
+        crate::crashes::Crash {
+            config,
+            base,
+            started,
+            ended: std::time::SystemTime::now(),
+            code,
+            diagnosis: diagnosis.to_owned(),
+            engine_line,
+        },
+        root,
+        pc,
+    )
 }
 
 fn read_recent_crash_tail(root: &Path, data_dir: &Path) -> String {

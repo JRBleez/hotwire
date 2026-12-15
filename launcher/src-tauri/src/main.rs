@@ -3,6 +3,7 @@
 mod bindings;
 mod config;
 mod controls;
+mod crashes;
 mod engines;
 mod hardware;
 mod mods;
@@ -133,6 +134,17 @@ fn open_folder(state: State<'_, Launcher>, config: Config, which: String) -> Rep
             "saves" => config.paths.data_dir.join(pcsetup::TITLE).join("saves"),
             "cache" => config.paths.cache_dir.clone(),
             "logs" => state.base.join("logs"),
+            "crashes" => {
+                let dir = crashes::dir(&state.base);
+                fs::create_dir_all(&dir).with_context(|| format!("Creating {}", dir.display()))?;
+                dir
+            }
+            // One crash report's folder, by its name.
+            report if report.starts_with("crash:") => {
+                let id = &report["crash:".len()..];
+                ensure!(!id.is_empty() && !id.contains(['/', '\\', '.']), "Unknown crash report");
+                crashes::dir(&state.base).join(id)
+            }
             "mods" => {
                 let dir = mods::Layout::for_config(&config)?.mods_dir;
                 fs::create_dir_all(&dir).with_context(|| format!("Creating {}", dir.display()))?;
@@ -148,6 +160,20 @@ fn open_folder(state: State<'_, Launcher>, config: Config, which: String) -> Rep
         process::command(explorer).arg(&dir).spawn().context("Opening the folder")?;
         Ok(())
     })())
+}
+
+/* ---------------------------------------------------------------- Hotwire: crashes */
+
+/// The crash history's figure and the kept reports (Tools page).
+#[tauri::command]
+fn crash_overview(state: State<'_, Launcher>) -> Reply<crashes::Overview> {
+    Ok(crashes::overview(&state.base))
+}
+
+/// Deletes the crash reports and the history.
+#[tauri::command]
+fn crash_clear(state: State<'_, Launcher>) -> Reply<crashes::Overview> {
+    reply(crashes::clear(&state.base).map(|()| crashes::overview(&state.base)))
 }
 
 /* ---------------------------------------------------------------- Hotwire: mods */
@@ -713,6 +739,8 @@ fn main() {
             mods_import,
             mod_set_enabled,
             mod_remove,
+            crash_overview,
+            crash_clear,
             steam_status,
             steam_add,
             steam_remove,

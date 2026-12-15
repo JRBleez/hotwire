@@ -20,6 +20,7 @@ import { cancelCapture, captureKey, captureMouse, controlsDirty, forgetControls,
 import { forgetMods, importFiles, refreshMods, renderModsSection, setDragOver } from './page-mods'
 import { autoCheck, renderUpdates, updateChip, updatesBadge } from './page-updates'
 import { loadSteam, renderSteamSection } from './page-steam'
+import { loadCrashes, renderCrashSection, showCrash } from './page-crashes'
 import type { Bootstrap, EngineId, Hardware, LaunchOptions, LogLine, Package, Paths, ProcessStatus, RuntimeProgress, SaveSource, SetupCheck } from './types'
 import './ui.css'
 
@@ -415,6 +416,8 @@ function renderTools(): string {
     ${checks}
     <div class="hstack" style="margin-top:10px"><button class="btn sm" data-action="checks"${S.ready ? '' : ' disabled'}>${icons.refresh} Check again</button></div>
 
+    ${renderCrashSection()}
+
     <div class="section-h">Look</div>
     ${row('Theme', 'Colours for Hotwire and the in-game overlays.', `<div class="hstack">${themes}</div>`)}
     ${row('In-game menu colour', 'The highlight on the chosen row in the game\'s F10 menu. Takes effect the next time the game starts.', `<div class="seg">${MENU_ACCENTS.map(([id, name, hex]) => `<button data-seg="menuaccent" data-value="${id}" aria-pressed="${(S.config.menuAccent ?? 'pink') === id}"><span class="swatch" style="background:${hex}"></span>${name}</button>`).join('')}</div>`)}
@@ -713,7 +716,9 @@ async function main(): Promise<void> {
       if (payload.active && !was) { S.startedAt = Date.now(); S.fps = null; S.frameMs = null }
       if (!payload.active) {
         S.startedAt = null
-        if (payload.message) notice(payload.message, payload.failed)
+        if (payload.crash) showCrash(payload.crash)
+        else if (payload.message) notice(payload.message, payload.failed)
+        if (was && payload.kind === 'play') void loadCrashes()
         if (was) { resetSettingsState(); forgetControls(); if (S.page === 'settings') void loadSettings(true).then(render) }
       }
       render()
@@ -757,6 +762,7 @@ async function main(): Promise<void> {
     .finally(() => { void autoCheck() })
   if (S.config.paths.dataDir) void loadSettings()
   void loadSteam()
+  void loadCrashes()
   window.setInterval(liveTick, 1000)
   pollPad()
 }

@@ -26,6 +26,9 @@ features from **LarpCity** ported in; see [ENGINE.md](ENGINE.md)), and keeps pla
 - Live controller / keyboard button prompts, a pink in-game menu (or a colour you pick), Kerosene with its extra
   hotkeys (clean screen, Ghost Observer, noclip, first person) left unbound until you set them.
 - Clean look by default, with optional themes (including *Neon Coast*), and a first-start credits screen.
+- **Crash catcher**: when the game crashes, a window says what happened and what to try, and a crash report is
+  saved (summary, the session's crash log, launcher log, settings, key file and a crash dump; your Windows user
+  name hidden) as a folder and a zip. Tools shows crashes per hour of play over the last 30 days.
 - **Add to Steam** in one click (Play page): a non-Steam game entry with Hotwire's own artwork (capsule, wide,
   hero and logo), so it's in your library on this PC and on a Steam Deck through Remote Play. Steam can open the
   launcher or start the game straight away with your saved settings. It always starts the newest Hotwire you've
