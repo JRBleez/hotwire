@@ -123,7 +123,9 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          $out = "$env:GITHUB_WORKSPACE\out\Hotwire"
+          # out\pkg holds only the Hotwire folder: the Actions download (GitHub zips every artifact) is then
+          # one zip with Hotwire\ inside. Releases get their own zip of the same folder, plus its checksum.
+          $out = "$env:GITHUB_WORKSPACE\out\pkg\Hotwire"
           New-Item -ItemType Directory -Force $out | Out-Null
           Copy-Item dl\launcher\hotwire.exe "$out\Hotwire.exe"
           Copy-Item LICENSE, README.md, CREDITS.md $out
@@ -138,9 +140,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Hotwire-windows-x64
-          path: |
-            out/Hotwire-windows-x64.zip
-            out/SHA256SUMS.txt
+          path: out/pkg/
 
       # A tag like v0.5.0 publishes a release. GitHub attaches the matching source archive
       # (launcher + engine) to every release: the "corresponding source" GPL-3.0 asks for.

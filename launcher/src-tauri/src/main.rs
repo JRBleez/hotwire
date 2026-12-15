@@ -5,6 +5,7 @@ mod config;
 mod controls;
 mod crashes;
 mod engines;
+mod hotwire_update;
 mod hardware;
 mod mods;
 mod pcsetup;
@@ -338,6 +339,29 @@ fn start(app: AppHandle, state: &Launcher, config: Config, kind: process::Kind, 
     state.runner.start(app, &state.base, config, kind, changes)
 }
 
+/* ------------------------------------------------------------ Hotwire updates */
+
+/// The newest Hotwire release (launcher and engine together).
+#[tauri::command]
+async fn hotwire_update_check() -> Reply<hotwire_update::HotwireUpdate> {
+    async_runtime::spawn_blocking(|| reply(hotwire_update::check())).await.map_err(|e| e.to_string())?
+}
+
+/// Installs the newest Hotwire over this copy and starts it again (not while the game runs).
+#[tauri::command]
+async fn hotwire_update_install(app: AppHandle, state: State<'_, Launcher>) -> Reply<()> {
+    if state.runner.busy() {
+        return Err("Close the game first, then update.".to_owned());
+    }
+    let operations = state.operations.clone();
+    async_runtime::spawn_blocking(move || {
+        let _operation = operations.try_lock().map_err(|_| "Another install is running".to_owned())?;
+        reply(hotwire_update::install(&app))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /* ------------------------------------------------------------------ Steam */
 
 #[tauri::command]
@@ -584,13 +608,14 @@ fn import_saves(state: State<'_, Launcher>, source: PathBuf, data_dir: PathBuf) 
     reply(pcsetup::import_saves(&source, &data_dir))
 }
 
-/// Hotwire: opens an engine's release page. Only the engines' own release pages are allowed.
+/// Hotwire: opens a release page: VODKA's or Hotwire's own, nothing else.
 #[tauri::command]
 fn open_release_page(url: String) -> Reply<()> {
     reply((|| {
         const ALLOWED: &[&str] = &[
             "https://github.com/skuza-oss/vodka/releases/",
             "https://git.gtahub.st/skuza/vodka/releases/",
+            "https://github.com/JRBleez/hotwire/releases/",
         ];
         ensure!(
             ALLOWED.iter().any(|p| url.starts_with(p)) && !url.contains(['"', ' ', '\n', '\r']),
@@ -740,6 +765,8 @@ fn main() {
             mods_import,
             mod_set_enabled,
             mod_remove,
+            hotwire_update_check,
+            hotwire_update_install,
             crash_overview,
             crash_clear,
             steam_status,

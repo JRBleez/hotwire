@@ -1,6 +1,7 @@
 /* Hotwire: the Updates page. Hotwire's own engine comes with Hotwire; VODKA (the backup) is
  * downloaded, updated and rolled back from its official releases. */
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
 import { S, ENGINE_INFO, confirmDialog, engine, esc, icons, notice, on, redraw, row, saveConfig, toggle } from './core'
 import type { EngineId, Paths } from './types'
@@ -47,6 +48,104 @@ const state: Record<EngineId, EngineState> = {
   vodka: { checking: false, busy: '', showNotes: false },
 }
 let checkedOnce = false
+
+/* ---------------------------------------------- Hotwire itself (hotwire_update.rs) */
+
+interface HotwireUpdate {
+  current: string
+  latest: string
+  available: boolean
+  name: string
+  page: string
+  notes: string
+  published: string
+  bytes: number | null
+  blocked: string | null
+}
+
+const hw: { info?: HotwireUpdate, error?: string, checking: boolean, installing: boolean, progress?: { message: string, bytes: number, total: number | null }, showNotes: boolean } =
+  { checking: false, installing: false, showNotes: false }
+
+async function checkHotwire(): Promise<void> {
+  hw.checking = true
+  redraw()
+  try {
+    hw.info = await invoke<HotwireUpdate>('hotwire_update_check')
+    hw.error = undefined
+  } catch (error) {
+    hw.error = String(error)
+  }
+  hw.checking = false
+  redraw()
+}
+
+void listen<{ stage: string, message: string, bytes: number, total: number | null }>('hotwire-update-progress', e => {
+  hw.progress = e.payload
+  redraw()
+})
+
+function hotwireReleaseCard(): string {
+  const info = hw.info
+  const current = S.boot?.appVersion ?? info?.current ?? ''
+  let status = '<span class="chip">Not checked</span>'
+  if (hw.checking) status = '<span class="chip">Checking…</span>'
+  else if (hw.error) status = '<span class="chip warn" data-tip="' + esc(hw.error) + '">Couldn\'t check</span>'
+  else if (info?.available) status = `<span class="chip warn">${esc(info.latest)} available</span>`
+  else if (info) status = '<span class="chip ok">Up to date</span>'
+  const busy = hw.installing || !!S.process?.active
+  const buttons: string[] = []
+  if (info?.available && !info.blocked) {
+    buttons.push(`<button class="btn sm primary" data-action="hw-update"${busy ? ' disabled' : ''}>${icons.refresh} Update to ${esc(info.latest)}</button>`)
+  }
+  if (info?.notes) buttons.push(`<button class="btn sm ghost" data-action="hw-notes">${hw.showNotes ? 'Hide' : 'What\'s new'}</button>`)
+  if (info?.page) buttons.push(`<button class="btn sm ghost" data-action="eng-page" data-url="${esc(info.page)}" data-tip="Open the release on GitHub">Release page</button>`)
+  const p = hw.progress
+  const pct = p?.total ? Math.round((p.bytes / p.total) * 100) : null
+  const progress = hw.installing
+    ? `<div class="upd-progress"><div class="bar"><span style="width:${pct ?? 100}%" class="${pct == null ? 'indeterminate' : ''}"></span></div><div class="small">${esc(p ? `${p.message}${pct != null ? ` · ${pct}%` : ''}` : 'Starting…')}</div></div>`
+    : ''
+  return `
+    <div class="card upd-card active">
+      <div class="upd-head">
+        <div>
+          <div class="upd-title">Hotwire</div>
+          <div class="small">The launcher and its engine, updated together from Hotwire's GitHub releases. Settings, saves, your key file and mods stay as they are.</div>
+        </div>
+        ${status}
+      </div>
+      <div class="upd-grid">
+        <div><span>Installed</span><b>${esc(current)}</b></div>
+        <div><span>Newest</span><b>${esc(info?.latest ?? '—')}</b>${info?.published ? `<div class="small">${esc(formatDate(info.published))}</div>` : ''}</div>
+      </div>
+      ${info?.blocked && info.available ? `<div class="small warn-text">${esc(info.blocked)}</div>` : ''}
+      ${progress}
+      ${buttons.length ? `<div class="hstack upd-actions">${buttons.join('')}</div>` : ''}
+      ${hw.showNotes && info?.notes ? `<pre class="upd-notes">${esc(plainNotes(info.notes))}</pre>` : ''}
+    </div>`
+}
+
+on.action['hw-notes'] = () => { hw.showNotes = !hw.showNotes; redraw() }
+
+on.action['hw-update'] = async () => {
+  if (!hw.info?.available || hw.installing) return
+  if (S.process?.active) { notice('Close the game first, then update.', true); return }
+  const ok = await confirmDialog(
+    `Update to Hotwire ${hw.info.latest}`,
+    'Hotwire downloads the new version, checks it against its published checksum, replaces itself and its engine in this folder, and starts again. Settings, saves, your key file, mods and the Steam entry stay as they are. The first game start afterwards may rebuild some shaders.',
+    'Update and restart',
+  )
+  if (!ok) return
+  hw.installing = true
+  hw.progress = undefined
+  redraw()
+  try {
+    await invoke('hotwire_update_install')
+  } catch (error) {
+    notice(error, true)
+  }
+  hw.installing = false
+  redraw()
+}
 
 /* ------------------------------------------------------------------ data */
 
@@ -132,6 +231,8 @@ export async function autoCheck(): Promise<void> {
     await refreshUpdates(false)
     return
   }
+  await checkHotwire()
+  if (hw.info?.available) notice(`Hotwire ${hw.info.latest} is out. Open Updates to install it.`)
   await refreshUpdates(true)
   const id = engine()
   const s = statusOf(id)
@@ -145,11 +246,12 @@ function afterChange(): void {
 /** Shown on the Updates nav button: the active engine needs attention. */
 export function updatesBadge(): number {
   const s = statusOf(engine())
-  return s === 'update' ? 1 : 0
+  return (s === 'update' ? 1 : 0) + (hw.info?.available ? 1 : 0)
 }
 
 /** A chip for the Play page. */
 export function updateChip(): string {
+  if (hw.info?.available) return `<button class="chip warn chip-btn" data-action="page" data-page="updates" data-tip="Open Updates">Hotwire ${esc(hw.info.latest)} available</button>`
   const id = engine()
   const s = statusOf(id)
   if (s === 'update') return `<button class="chip warn chip-btn" data-action="page" data-page="updates" data-tip="Open Updates">${esc(ENGINE_INFO[id].name)} ${esc(state[id].latest!.version)} available</button>`
@@ -289,18 +391,19 @@ function engineCard(id: EngineId): string {
 
 export function renderUpdates(): string {
   if (!checkedOnce && !ONLINE.some(e => state[e].checking)) void refreshUpdates(true)
+  if (!hw.info && !hw.error && !hw.checking) void checkHotwire()
   const running = S.process?.active ? '<div class="small warn-text" style="margin-bottom:10px">Close the game to install updates.</div>' : ''
   return `
-    <p class="lead">Hotwire's engine comes with Hotwire and updates with it. VODKA, the backup, downloads and updates from its official GitHub page: every download is checked against the checksum the release publishes before anything is installed, and an update keeps the version you had so you can roll back.</p>
+    <p class="lead">Hotwire updates itself and its engine from its GitHub releases. VODKA, the backup, downloads and updates from its official GitHub page: every download is checked against the checksum the release publishes before anything is installed, and an update keeps the version you had so you can roll back.</p>
     ${running}
+    ${hotwireReleaseCard()}
     ${ENGINES.map(engineCard).join('')}
     <div class="hstack" style="margin:4px 0 4px">
-      <button class="btn sm" data-action="eng-check" data-tip="Ask GitHub for the newest VODKA release again"${ONLINE.some(e => state[e].checking) ? ' disabled' : ''}>${icons.refresh} Check again</button>
+      <button class="btn sm" data-action="eng-check" data-tip="Ask GitHub for the newest Hotwire and VODKA releases again"${ONLINE.some(e => state[e].checking) || hw.checking ? ' disabled' : ''}>${icons.refresh} Check again</button>
     </div>
     <div class="section-h">Update settings</div>
-    ${row('Check for updates when Hotwire starts', 'Looks for a new VODKA in the background and tells you when one is out. Nothing installs without you.', toggle('upd:autoCheckUpdates', S.config.autoCheckUpdates !== false))}
+    ${row('Check for updates when Hotwire starts', 'Looks for a new Hotwire and VODKA in the background and tells you when one is out. Nothing installs without you.', toggle('upd:autoCheckUpdates', S.config.autoCheckUpdates !== false))}
     ${row('Include test builds', 'Also offer VODKA pre-release and test versions. Newer, but they can have bugs.', toggle('upd:includeTestBuilds', !!S.config.includeTestBuilds))}
-    ${row(`Hotwire ${S.boot?.appVersion ?? ''}`, 'New Hotwire versions (launcher and engine together) come from the GitHub repo for now; built-in Hotwire updates come later.', '')}
     <div class="small" style="margin-top:8px">VODKA updates replace only its own program files; mods, runtimes, saves and settings stay. After an update, the first start may rebuild shaders.</div>`
 }
 
@@ -352,7 +455,7 @@ async function useExe(id: EngineId, exe: string): Promise<void> {
   window.dispatchEvent(new CustomEvent('hotwire:paths-changed'))
 }
 
-on.action['eng-check'] = () => { void refreshUpdates(true) }
+on.action['eng-check'] = () => { void checkHotwire(); void refreshUpdates(true) }
 
 on.action['eng-bundled'] = async () => {
   const exe = state.hotwire.installed?.exe

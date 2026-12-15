@@ -161,7 +161,7 @@ pub fn is_newer(current: &str, latest: &str) -> bool {
     }
 }
 
-fn parse_checksum(contents: &str, filename: &str) -> Option<String> {
+pub(crate) fn parse_checksum(contents: &str, filename: &str) -> Option<String> {
     for line in contents.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -184,7 +184,7 @@ fn parse_checksum(contents: &str, filename: &str) -> Option<String> {
     None
 }
 
-fn allowed_update_url(url: &str) -> bool {
+pub(crate) fn allowed_update_url(url: &str) -> bool {
     let Some(rest) = url.strip_prefix("https://") else {
         return false;
     };
@@ -459,7 +459,7 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
     }
 }
 
-fn write_atomic_file(dest: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_atomic_file(dest: &Path, bytes: &[u8]) -> Result<()> {
     let parent = dest
         .parent()
         .context("Missing destination parent directory")?;
@@ -490,7 +490,7 @@ fn write_atomic_file(dest: &Path, bytes: &[u8]) -> Result<()> {
     }
 }
 
-fn self_replace_executable(current_exe: &Path, new_bytes: &[u8]) -> Result<()> {
+pub(crate) fn self_replace_executable(current_exe: &Path, new_bytes: &[u8]) -> Result<()> {
     let parent = current_exe
         .parent()
         .context("Current launcher path has no parent directory")?;

@@ -29,6 +29,10 @@ its zip to a [GitHub issue](../../issues).
 
 ## What it does (v0.8)
 
+- **Updates itself**: Updates shows new Hotwire releases (and checks at start if you like). One click downloads
+  the release, checks it against its `SHA256SUMS.txt`, replaces Hotwire and its engine in the same folder and
+  starts again. Settings, saves, your key file, mods and the Steam entry stay as they are.
+
 - Plays on **Hotwire's own engine** (`engine\hotwire-core.exe`, shipped in the same zip, on VODKA 0.7.3), with
   plain **VODKA** as a backup you can download, update and roll back from its official releases (checksum-verified).
 - Pages: Play, Game settings, Controls, Saves, Mods & DLLs, Updates, Tools, with tooltips and full controller navigation.
@@ -57,7 +61,6 @@ its zip to a [GitHub issue](../../issues).
 
 - Separate keys in the in-game F10 menu too.
 - A built-in benchmark (the prologue and downtown Vice City) and auto-tuning for your PC.
-- Built-in Hotwire updates (replacing Hotwire.exe in its own folder, so the Steam entry keeps working).
 
 ## Building
 
