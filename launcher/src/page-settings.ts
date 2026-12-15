@@ -21,8 +21,7 @@ const CATS: [string, string][] = [
 ]
 const ESSENTIAL = new Set([
   'resolution', 'frame_rate', 'upscaler', 'upscaler_mode', 'upscaler_sharpening', 'frame_generation',
-  'frame_generator', 'reflex', 'texture_detail', 'exposure', 'motion_blur', 'first_person', 'weather_fix',
-  'hdr', 'film_grain', 'vignette',
+  'frame_generator', 'reflex', 'texture_detail', 'motion_blur', 'first_person', 'hdr', 'vignette',
 ])
 
 let pending: Values = {}

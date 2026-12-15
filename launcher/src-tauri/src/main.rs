@@ -546,6 +546,7 @@ const COMMUNITY_LINKS: &[(&str, &str)] = &[
     ("credit-oceandrive", "https://oceanport.site/SpaYco/OceanDrive"),
     ("credit-ultrawide", "https://github.com/outcome/VI-Ultrawide"),
     ("credit-mfg", "https://github.com/dashdogy/MFG-Unlocker"),
+    ("credit-tequila", "https://github.com/recompdev/tequila"),
     ("credit-kerosene", "https://kerosene.gg/"),
 ];
 

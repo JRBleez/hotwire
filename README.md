@@ -9,10 +9,28 @@ features from **LarpCity** ported in; see [ENGINE.md](ENGINE.md)), and keeps pla
 
 **Hotwire runs on other people's work.** See [CREDITS.md](CREDITS.md). The same credits open the first time Hotwire starts.
 
-## What it does (v0.6, in progress)
+## Get started
 
-- Plays on **Hotwire's own engine** (`engine\hotwire-core.exe`, shipped in the same zip), with plain **VODKA** as a
-  backup you can download, update and roll back from its official releases (checksum-verified).
+1. Download `Hotwire-windows-x64.zip` from [Releases](../../releases/latest) and check it against `SHA256SUMS.txt`
+   if you like (`Get-FileHash Hotwire-windows-x64.zip`).
+2. Extract it anywhere (not inside the game folder) and run `Hotwire.exe`. Windows SmartScreen may warn about an
+   unsigned app: **More info → Run anyway**.
+3. On the **Play** page, point Hotwire at your own dump of the game (the folder with `game_scarlett_master.exe`).
+4. Open **Tools** and look at **PC check**: fix anything it flags (each item has its own button).
+5. Press **Play**. The first start prepares shaders and takes several minutes; later starts are quick.
+
+**Needs:** Windows 10 or 11 (64-bit), a CPU with AVX2, and a Direct3D 12 GPU with Shader Model 6.6 and a current
+driver (hardware ray tracing needs DXR). NVIDIA cards get the most testing. 16 GB of RAM and an 8 GB card or better
+are recommended.
+
+**Known issues:** the first start is slow while shaders build; some pop-up tips keep keyboard icons while you use a
+controller; ultrawide screens can show small HUD offsets. If the game crashes, Hotwire saves a crash report: attach
+its zip to a [GitHub issue](../../issues).
+
+## What it does (v0.8)
+
+- Plays on **Hotwire's own engine** (`engine\hotwire-core.exe`, shipped in the same zip, on VODKA 0.7.3), with
+  plain **VODKA** as a backup you can download, update and roll back from its official releases (checksum-verified).
 - Pages: Play, Game settings, Controls, Saves, Mods & DLLs, Updates, Tools, with tooltips and full controller navigation.
 - Streamline / DLSS / FSR / XeSS downloads, one-click Kerosene mod menu install and updates, drag-and-drop `.asi`
   add-ons, save import and backup (including from LarpCity and other launchers).
@@ -21,8 +39,9 @@ features from **LarpCity** ported in; see [ENGINE.md](ENGINE.md)), and keeps pla
 - **Separate keys for each situation**: on foot, driving, flying, menus & map and everywhere each get their own
   binds (walk forward and gas can be different keys), LarpCity's natural PC feel by default, any key or mouse button
   (F13-F24 for extra mouse buttons). The Controls page shows your keyboard and mouse for each situation.
-- A mouse that feels native: no cursor in gameplay, only the game's own cursor on the map (a pointer over its side
-  list), Hotwire's own pointer in menus in your menu colour, hidden while you use the controller.
+- A mouse that feels native: no cursor in gameplay; on the map, drag to move, scroll to zoom, right-drag to turn and
+  point at the side list to pick from it; Hotwire's own pointer in menus in your menu colour, hidden while you use
+  the controller. Launcher settings apply while the game runs.
 - Live controller / keyboard button prompts, a pink in-game menu (or a colour you pick), Kerosene with its extra
   hotkeys (clean screen, Ghost Observer, noclip, first person) left unbound until you set them.
 - Clean look by default, with optional themes (including *Neon Coast*), and a first-start credits screen.
@@ -36,7 +55,8 @@ features from **LarpCity** ported in; see [ENGINE.md](ENGINE.md)), and keeps pla
 
 ### Planned (one at a time)
 
-- Separate keys in the in-game F10 menu too, and mouse map controls (click waypoints, drag and zoom the map).
+- Separate keys in the in-game F10 menu too.
+- A built-in benchmark (the prologue and downtown Vice City) and auto-tuning for your PC.
 - Built-in Hotwire updates (replacing Hotwire.exe in its own folder, so the Steam entry keeps working).
 
 ## Building
@@ -50,7 +70,7 @@ npm ci
 npx tauri build --no-bundle   # -> launcher\src-tauri\target\release\hotwire.exe
 ```
 
-Every push builds both on GitHub Actions into one `Hotwire-windows-x64.zip` (`Hotwire.exe` plus `engine\hotwire-core.exe`). Tags like `v0.5.0` publish a release.
+Every push builds both on GitHub Actions into one `Hotwire-windows-x64.zip` (`Hotwire.exe` plus `engine\hotwire-core.exe`). Tags like `v0.8.0` publish a release with the zip and its `SHA256SUMS.txt`.
 
 ## License
 

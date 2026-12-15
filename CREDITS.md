@@ -31,6 +31,7 @@ It lives in `launcher/src/credits.ts`. Keep the two in step.
 - **MiniXS** (Androtim), **DropItLikeItsHot** (RicerBoy) and **Boxon** (CaullenOmdahl) (GPL-3.0-or-later).
 - **CNF-Mouse-Keyboard** and **NativeKeyboardandMouse** (Night6767) (GPL-3.0-or-later): native PC controls and the live F10 controls editor.
 - **Universal MFG-Unlocker** by dashdogy. [github.com/dashdogy/MFG-Unlocker](https://github.com/dashdogy/MFG-Unlocker)
+- **Tequila** by recompdev (GPL): scheduling, pipeline retention and long-frame diagnostics, through VODKA. [github.com/recompdev/tequila](https://github.com/recompdev/tequila)
 
 ## Mods Hotwire can install
 

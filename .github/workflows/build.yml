@@ -131,11 +131,16 @@ jobs:
           if (-not (Test-Path "$out\engine\hotwire-core.exe")) { throw 'hotwire-core.exe missing from the package.' }
           Get-Content "$out\engine\BUILD.txt" -TotalCount 1
           Compress-Archive -Path $out -DestinationPath "$env:GITHUB_WORKSPACE\out\Hotwire-windows-x64.zip" -Force
+          $hash = (Get-FileHash "$env:GITHUB_WORKSPACE\out\Hotwire-windows-x64.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Path "$env:GITHUB_WORKSPACE\out\SHA256SUMS.txt" -Value "$hash  Hotwire-windows-x64.zip" -NoNewline -Encoding ascii
+          Get-Content "$env:GITHUB_WORKSPACE\out\SHA256SUMS.txt"
 
       - uses: actions/upload-artifact@v4
         with:
           name: Hotwire-windows-x64
-          path: out/Hotwire-windows-x64.zip
+          path: |
+            out/Hotwire-windows-x64.zip
+            out/SHA256SUMS.txt
 
       # A tag like v0.5.0 publishes a release. GitHub attaches the matching source archive
       # (launcher + engine) to every release: the "corresponding source" GPL-3.0 asks for.
@@ -143,5 +148,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: out/Hotwire-windows-x64.zip
+          files: |
+            out/Hotwire-windows-x64.zip
+            out/SHA256SUMS.txt
           generate_release_notes: true

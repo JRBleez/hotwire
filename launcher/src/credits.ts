@@ -124,6 +124,12 @@ export const FOUNDATIONS: Credit[] = [
     what: 'Unlocks DLSS multi-frame generation on more RTX cards.',
     links: [{ key: 'credit-mfg', label: 'github.com/dashdogy/MFG-Unlocker' }],
   },
+  {
+    name: 'Tequila',
+    by: 'recompdev',
+    what: 'Scheduling, pipeline retention and long-frame diagnostics, through VODKA.',
+    links: [{ key: 'credit-tequila', label: 'github.com/recompdev/tequila' }],
+  },
 ]
 
 /** Mods Hotwire can install for you (downloaded from their own sites, never bundled). */
