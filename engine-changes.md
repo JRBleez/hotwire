@@ -2,6 +2,14 @@
 
 Base: VODKA 0.7.3. Each line is one `engine:` commit. Newest first.
 
+## 0.7.1
+
+- **Crash dumps** (`larp-loader/src/hotwire_dump.rs`, one call in `crash.rs` `report_unhandled`, and the
+  `Win32_Security` / `Win32_Storage_FileSystem` features in larp-loader's `Cargo.toml`): an unhandled exception writes
+  a minidump (thread stacks and registers, modules; no heap) to `dumps\hotwire-<time>-<pid>.dmp` beside
+  `crashes.log`, keeps the newest five and logs `hotwire: crash dump written to …`. None for a stack overflow.
+  `HOTWIRE_NO_DUMP=1` turns it off. The launcher puts the dump in its crash report.
+
 ## 0.7.0
 
 - **Updated to VODKA 0.7.3** (with 0.7.2; `git-subtree-split: 8ae22b0`). Upstream: shaders bound straight through

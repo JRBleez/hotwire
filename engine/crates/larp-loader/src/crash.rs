@@ -415,6 +415,13 @@ pub(crate) unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i
 pub unsafe fn report_unhandled(info: *const EXCEPTION_POINTERS) {
     // SAFETY: forwarded from the caller.
     unsafe { report("unhandled exception", info, true) };
+    // Hotwire: a small crash dump beside the crash log, for the launcher's crash report.
+    // SAFETY: forwarded from the caller.
+    if let Some(dump) = unsafe { crate::hotwire_dump::write(LOG.get().map(|p| p.as_path()), info) } {
+        let line = format!("hotwire: crash dump written to {}", dump.display());
+        let _ = writeln!(std::io::stderr(), "{line}");
+        append_to_log(&line);
+    }
 }
 
 /// Diagnostic pointers may be stale. Let Windows check the source range and
