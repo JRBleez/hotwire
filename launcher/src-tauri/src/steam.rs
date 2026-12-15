@@ -465,7 +465,7 @@ pub fn steam_dir() -> Option<PathBuf> {
 }
 
 /// A value from `reg query` output.
-fn reg_value(output: &str, name: &str) -> Option<String> {
+pub(crate) fn reg_value(output: &str, name: &str) -> Option<String> {
     output.lines().find_map(|line| {
         let line = line.trim();
         let rest = line.get(name.len()..).filter(|_| line[..name.len()].eq_ignore_ascii_case(name))?;

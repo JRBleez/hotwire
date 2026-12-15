@@ -268,13 +268,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ini_only_warp_is_preserved_but_unavailable_to_the_launcher() {
+    fn frame_warp_and_its_reach_are_launcher_settings_since_vodka_0_7_4() {
         let text = "[picture]\nframe_warp = on ; local experiment\n";
-        assert!(definitions().iter().all(|d| d.key != "frame_warp"));
-        assert!(!parse(text).contains_key("frame_warp"));
+        assert!(definitions().iter().any(|d| d.key == "frame_warp"));
+        assert!(definitions().iter().any(|d| d.key == "frame_warp_reach"));
+        assert_eq!(parse(text)["frame_warp"], "on");
         let changes = Values::from([("reflex".into(), "on".into())]);
         assert!(rewrite(text, &changes).unwrap().contains("frame_warp = on ; local experiment"));
-        assert!(rewrite(text, &Values::from([("frame_warp".into(), "on".into())])).is_err());
+        assert!(rewrite(text, &Values::from([("frame_warp".into(), "off".into())])).unwrap().contains("frame_warp = off"));
     }
 
     #[test]

@@ -76,7 +76,7 @@ function drawChrome(): void {
     nav.innerHTML = PAGES.map((p, i) => {
       const badge = p.id === 'settings' && dirtySet ? dirtySet : p.id === 'controls' && dirtyCtl ? dirtyCtl : p.id === 'tools' && bad ? bad : p.id === 'updates' ? updatesBadge() : 0
       return `${i === 6 ? '<div class="nav-sep"></div>' : ''}<button class="nav-btn" data-action="page" data-page="${p.id}" aria-current="${p.id === S.page ? 'page' : 'false'}">${p.icon}<span>${esc(p.name)}</span>${badge ? `<span class="nav-badge">${badge}</span>` : ''}</button>`
-    }).join('')
+    }).join('') + `<button class="nav-btn" data-action="report-bug" data-tip="Saves a report zip with your logs and PC details, and opens the bug form on GitHub">${icons.bug}<span>Report a bug</span></button>`
   }
   const info = ENGINE_INFO[engine()]
   const se = el('side-engine')

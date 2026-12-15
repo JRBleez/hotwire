@@ -49,6 +49,7 @@ export function showCrash(crash: CrashInfo): void {
       <div class="crash-what"><b>What to try</b><ol>${steps}</ol></div>
       <div class="small">A crash report is saved${crash.hasDump ? ', with a crash dump' : ''}. It holds your logs, settings and key file; your Windows user name is hidden.</div>
       <div class="hstack" style="margin-top:14px;flex-wrap:wrap">
+        <button class="btn" data-r="report">Report this crash</button>
         <button class="btn" data-r="copy">Copy summary</button>
         <button class="btn" data-r="open">Open report</button>
         <span style="flex:1"></span>
@@ -76,6 +77,7 @@ export function showCrash(crash: CrashInfo): void {
         }
         break
       case 'open': await openReport(crash.id); break
+      case 'report': await reportBug(crash.id); break
       case 'play': done(); on.action.play?.(b, '', ''); break
       default: done()
     }
@@ -109,11 +111,23 @@ export function renderCrashSection(): string {
     ${figure}
     ${list}
     <div class="hstack" style="margin-top:10px">
+      <button class="btn sm primary" data-action="report-bug">Report a bug</button>
       <button class="btn sm" data-action="open-folder" data-which="crashes">Open folder</button>
       ${overview.reports.length || st.sessions ? '<button class="btn sm ghost" data-action="crash-clear">Delete reports and history</button>' : ''}
     </div>`
 }
 
+/** Saves a report zip (or uses a crash report's), shows it in Explorer and opens GitHub's bug form, filled in. */
+export async function reportBug(crash?: string): Promise<void> {
+  try {
+    await invoke('report_bug', { config: S.config, crash: crash ?? null })
+    notice('The bug form is open in your browser, and the report zip is selected in Explorer. Drag the zip into the form and say what happened.')
+  } catch (error) {
+    notice(error, true)
+  }
+}
+
+on.action['report-bug'] = () => reportBug()
 on.action['crash-open'] = t => openReport(t.dataset.id ?? '')
 
 on.action['crash-clear'] = async () => {

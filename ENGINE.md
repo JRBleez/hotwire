@@ -5,7 +5,7 @@ GPL-3.0-or-later), with chosen features from **LarpCity** ([github.com/larpcity/
 GPL-3.0-or-later) ported in. Both come from the same larp / VIctory code. All credit for the engine goes to
 them and their contributors (see [CREDITS.md](CREDITS.md)).
 
-- Base: VODKA **0.7.3** (`git-subtree-split: 8ae22b0`).
+- Base: VODKA **0.7.5** (`git-subtree-split: 926b76c`).
 - The launcher compiles the engine's own settings table (`engine/crates/larp-game/src/settings.rs`), so its Game
   settings page always matches what hotwire-core reads.
 - Our version: [`hotwire-core.version`](hotwire-core.version). What we changed: [`engine-changes.md`](engine-changes.md).

@@ -1,0 +1,90 @@
+name: Bug report
+description: Something wrong in Hotwire or in the game on Hotwire? Tell us here.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! The quickest way: press **Report a bug** in Hotwire (Tools, or the crash window).
+        It fills in the version and PC fields below and saves a report zip for you to drag in.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What went wrong, and what you expected instead.
+      placeholder: The game crashed when I opened the map while driving.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      description: The steps, if you know them. "It happens every time" or "only once" helps too.
+      placeholder: |
+        1. Start a new game
+        2. Get in a car and press M
+  - type: textarea
+    id: report
+    attributes:
+      label: Report zip
+      description: >-
+        Drag the zip Hotwire saved into this box (a crash report or a bug report). It holds your logs, settings and
+        key file, with your Windows user name hidden. Screenshots or a short video help too.
+      placeholder: Drop the zip here.
+    validations:
+      required: true
+  - type: input
+    id: hotwire
+    attributes:
+      label: Hotwire version
+      placeholder: "0.8.2"
+    validations:
+      required: true
+  - type: input
+    id: engine
+    attributes:
+      label: Engine
+      description: Hotwire's engine or VODKA, with its version (Updates page).
+      placeholder: hotwire-core 0.7.2 (VODKA 0.7.5)
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics card
+      placeholder: NVIDIA GeForce RTX 4070 (12 GB)
+  - type: input
+    id: driver
+    attributes:
+      label: Graphics driver version
+      placeholder: "621.47"
+  - type: input
+    id: cpu
+    attributes:
+      label: Processor
+      placeholder: AMD Ryzen 7 7800X3D
+  - type: input
+    id: ram
+    attributes:
+      label: RAM
+      placeholder: 32 GB
+  - type: input
+    id: os
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 Pro 24H2 (build 26100)
+  - type: dropdown
+    id: input
+    attributes:
+      label: What were you playing with?
+      multiple: true
+      options:
+        - Keyboard and mouse
+        - Xbox controller
+        - PlayStation controller
+        - Other controller
+        - Steam Deck / Remote Play
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Mods you use (Kerosene, add-ons), settings you changed, anything that seems related.

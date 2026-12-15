@@ -1,6 +1,16 @@
 # hotwire-core changes from VODKA
 
-Base: VODKA 0.7.3. Each line is one `engine:` commit. Newest first.
+Base: VODKA 0.7.5. Each line is one `engine:` commit. Newest first.
+
+## 0.7.2
+
+- **Updated to VODKA 0.7.5** (with 0.7.4; `git-subtree-split: 926b76c`). Upstream: CPU, streaming, ray-tracing and
+  audio speed-ups with no shader rebuild, the missing falling-rain fix and an opt-in Rain Fix, Reflex 2 Frame Warp
+  upgrades (now a normal setting with a reach option), keyboard and mouse fixes (safe drilling versus the gym),
+  fullscreen recovery, a View + Menu chord for F10, and RAM telemetry.
+- Merge conflicts, both sides kept: `Target::RainFix` beside Hotwire's `Target::Counter` (larp-game `settings.rs`,
+  larp-hle `settings.rs`), and `TriggerContext` beside Hotwire's key-set modules (`mnk.rs`).
+- Launcher: the Frame Warp download (`nvngx_latewarp.dll`, VODKA's pinned SHA-256) is on Mods & DLLs.
 
 ## 0.7.1
 

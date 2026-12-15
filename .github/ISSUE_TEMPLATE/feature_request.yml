@@ -1,0 +1,17 @@
+name: Idea or request
+description: Something Hotwire should do, or do better.
+title: "[Idea]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: The idea, and what it would make better for you.
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Examples from other ports or games, screenshots, mock-ups.

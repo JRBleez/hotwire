@@ -132,6 +132,25 @@ fn elevated_powershell(script: &str) -> Result<()> {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Default)]
+/// Hotwire: what the bug report says about the PC's graphics card and memory.
+pub struct Hardware {
+    pub gpu: String,
+    pub vram_gb: f64,
+    pub nvidia_driver: Option<String>,
+    pub ram_gb: f64,
+}
+
+pub fn hardware() -> Hardware {
+    let f = facts();
+    Hardware {
+        gpu: f.gpu,
+        vram_gb: f.vram_gb,
+        nvidia_driver: f.nvidia_driver.map(|(major, minor)| format!("{major}.{minor:02}")),
+        ram_gb: f.ram_gb,
+    }
+}
+
+#[derive(Debug, Default)]
 struct Facts {
     gpu: String,
     vendor: u32,

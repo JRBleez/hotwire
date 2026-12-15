@@ -261,12 +261,12 @@ pub fn redact(text: &str, user: Option<&str>) -> String {
     out
 }
 
-fn user() -> Option<String> {
+pub(crate) fn user() -> Option<String> {
     std::env::var("USERNAME").ok()
 }
 
 /// The folders crashes.log can be in (as the crash reader looks).
-fn crash_log(config: &Config, root: &Path) -> Option<PathBuf> {
+pub(crate) fn crash_log(config: &Config, root: &Path) -> Option<PathBuf> {
     let mut candidates = Vec::new();
     if !config.paths.data_dir.as_os_str().is_empty() {
         candidates.push(config.paths.data_dir.join("7952987A").join("crashes.log"));
@@ -294,7 +294,7 @@ pub fn crash_log_since(text: &str, since: u64) -> String {
     out
 }
 
-fn tail(text: &str, lines: usize) -> String {
+pub(crate) fn tail(text: &str, lines: usize) -> String {
     let all: Vec<&str> = text.lines().collect();
     all[all.len().saturating_sub(lines)..].join("\n")
 }
@@ -343,7 +343,7 @@ fn prune(base: &Path) {
     }
 }
 
-fn zip_dir(dir: &Path) -> Result<PathBuf> {
+pub(crate) fn zip_dir(dir: &Path) -> Result<PathBuf> {
     let out = dir.with_extension("zip");
     let file = fs::File::create(&out).with_context(|| format!("Creating {}", out.display()))?;
     let mut zip = zip::ZipWriter::new(file);

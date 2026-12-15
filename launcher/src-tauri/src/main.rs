@@ -2,6 +2,7 @@
 
 mod bindings;
 mod config;
+mod bugreport;
 mod controls;
 mod crashes;
 mod engines;
@@ -161,6 +162,18 @@ fn open_folder(state: State<'_, Launcher>, config: Config, which: String) -> Rep
         process::command(explorer).arg(&dir).spawn().context("Opening the folder")?;
         Ok(())
     })())
+}
+
+/* ---------------------------------------------------------------- Hotwire: bug reports */
+
+/// Saves a bug report zip (or uses a crash report's), shows it in Explorer and opens the filled-in bug form.
+#[tauri::command]
+async fn report_bug(state: State<'_, Launcher>, config: Config, crash: Option<String>) -> Reply<bugreport::BugReport> {
+    let base = state.base.clone();
+    let root = runtime_root(&state, &config);
+    async_runtime::spawn_blocking(move || reply(bugreport::report(&base, &config, &root, crash.as_deref())))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /* ---------------------------------------------------------------- Hotwire: crashes */
@@ -767,6 +780,7 @@ fn main() {
             mod_remove,
             hotwire_update_check,
             hotwire_update_install,
+            report_bug,
             crash_overview,
             crash_clear,
             steam_status,

@@ -1,71 +1,112 @@
-# Hotwire
+<p align="center">
+  <img src="docs/images/banner.jpg" alt="Hotwire" width="100%">
+</p>
 
-An easy, controller-friendly Windows launcher for playing your own copy of the Xbox Series
-version of GTA VI on PC. It ships with its own engine, **hotwire-core** (built from **VODKA**, with
-features from **LarpCity** ported in; see [ENGINE.md](ENGINE.md)), and keeps plain VODKA as a backup.
+<p align="center">
+  <b>GTA VI on PC, the easy way.</b><br>
+  An easy, controller-friendly launcher with its own engine for playing <b>your own copy</b> of the Xbox Series version on Windows.
+</p>
 
-> Hotwire is unofficial and not affiliated with Rockstar Games, Take-Two Interactive, LarpCity or VODKA.
-> It contains no game files, code or assets. Bring your own legally owned copy. Story mode only.
+<p align="center">
+  <a href="../../releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/JRBleez/hotwire?style=for-the-badge&color=e5383b&label=download"></a>
+  <a href="../../releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/JRBleez/hotwire/total?style=for-the-badge&color=2f6bff"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-GPL--3.0-333?style=for-the-badge"></a>
+</p>
 
-**Hotwire runs on other people's work.** See [CREDITS.md](CREDITS.md). The same credits open the first time Hotwire starts.
+<p align="center">
+  <img src="docs/images/play.png" alt="Hotwire's Play page" width="92%">
+</p>
+
+> Hotwire is unofficial and not affiliated with Rockstar Games or Take-Two Interactive. It contains no game files,
+> code or assets: bring your own legally owned copy. Story mode only.
+
+## Why Hotwire
+
+- **Separate keys for every situation.** On foot, driving, flying, menus & map and everywhere each get their own
+  binds, so W can walk and Up can be the gas. Any key or mouse button, a live keyboard-and-mouse map of your binds,
+  and updates never overwrite your key file.
+- **A mouse that feels native.** No cursor in gameplay. On the map, drag to move, scroll to zoom, right-drag to turn
+  and point at the side list to pick from it. Menus get a proper pointer in your menu colour, hidden while you use a
+  controller.
+- **Live button prompts** that follow whichever you're using, controller or keyboard.
+- **Changes apply while you play.** Most game settings take effect in the running game the moment you save.
+- **Add to Steam in one click**, with Hotwire's own artwork. Steam can open the launcher or go straight into the
+  game, which suits a Steam Deck over Remote Play.
+- **A crash catcher.** When the game crashes, Hotwire says what happened and what to try, and saves a report with
+  the logs, settings and a crash dump (your Windows user name hidden). Tools shows your crashes per hour of play.
+- **Updates itself.** One click downloads a new release, checks it against its published checksum and installs it
+  in place. Settings, saves, your key file, mods and the Steam entry stay as they are.
+- **Everything in one place:** game settings with quick presets, DLSS / FSR / XeSS / Streamline and Frame Warp
+  downloads, the Kerosene mod menu in one click, drag-and-drop `.asi` add-ons, save import and backup, an F9 FPS
+  counter you can place and colour, PC checks with one-click fixes, themes, and full controller navigation.
+
+## Always current, then more
+
+Hotwire's engine, **hotwire-core**, is built on [VODKA](https://github.com/skuza-oss/vodka). Every VODKA release is
+merged into Hotwire, so you get all of its fixes and speed-ups. On top of that come Hotwire's own improvements:
+better keyboard and mouse play, menus and controls that feel native on PC, and the launcher features above. Bigger
+engine work (performance, loading and stability) is next. Today's engine: hotwire-core 0.7.2 on VODKA 0.7.5.
+
+Prefer plain VODKA? Hotwire can download it as a backup engine, keep it updated and switch to it in one click.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td><img src="docs/images/controls.png" alt="Controls: separate keys per situation"></td>
+    <td><img src="docs/images/game-settings.png" alt="Game settings"></td>
+  </tr>
+  <tr>
+    <td align="center">Controls: separate keys for each situation</td>
+    <td align="center">Game settings with quick presets</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/mods.png" alt="Mods and DLLs"></td>
+    <td><img src="docs/images/updates.png" alt="Updates"></td>
+  </tr>
+  <tr>
+    <td align="center">Upscalers, frame generation and mods</td>
+    <td align="center">Hotwire and VODKA updates</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/tools.png" alt="Tools: PC check and crash reports"></td>
+    <td><img src="docs/images/play.png" alt="Play"></td>
+  </tr>
+  <tr>
+    <td align="center">PC check and crash reports</td>
+    <td align="center">Play, quick options and Steam</td>
+  </tr>
+</table>
 
 ## Get started
 
-1. Download `Hotwire-windows-x64.zip` from [Releases](../../releases/latest) and check it against `SHA256SUMS.txt`
-   if you like (`Get-FileHash Hotwire-windows-x64.zip`).
-2. Extract it anywhere (not inside the game folder) and run `Hotwire.exe`. Windows SmartScreen may warn about an
-   unsigned app: **More info → Run anyway**.
-3. On the **Play** page, point Hotwire at your own dump of the game (the folder with `game_scarlett_master.exe`).
-4. Open **Tools** and look at **PC check**: fix anything it flags (each item has its own button).
+1. Download `Hotwire-windows-x64.zip` from [Releases](../../releases/latest). You can check it against
+   `SHA256SUMS.txt` with `Get-FileHash Hotwire-windows-x64.zip`.
+2. Extract it anywhere outside the game folder and run `Hotwire.exe`. If Windows SmartScreen warns about an unsigned
+   app, choose **More info → Run anyway**.
+3. On **Play**, point Hotwire at your own dump of the game (the folder with `game_scarlett_master.exe`).
+4. On **Tools**, fix anything **PC check** flags (each item has its own button).
 5. Press **Play**. The first start prepares shaders and takes several minutes; later starts are quick.
 
 **Needs:** Windows 10 or 11 (64-bit), a CPU with AVX2, and a Direct3D 12 GPU with Shader Model 6.6 and a current
-driver (hardware ray tracing needs DXR). NVIDIA cards get the most testing. 16 GB of RAM and an 8 GB card or better
+driver (ray tracing needs DXR). NVIDIA cards get the most testing. 16 GB of RAM and an 8 GB graphics card or better
 are recommended.
 
 **Known issues:** the first start is slow while shaders build; some pop-up tips keep keyboard icons while you use a
-controller; ultrawide screens can show small HUD offsets. If the game crashes, Hotwire saves a crash report: attach
-its zip to a [GitHub issue](../../issues).
+controller; ultrawide screens can show small HUD offsets.
 
-## What it does (v0.8)
+## Found a bug?
 
-- **Updates itself**: Updates shows new Hotwire releases (and checks at start if you like). One click downloads
-  the release, checks it against its `SHA256SUMS.txt`, replaces Hotwire and its engine in the same folder and
-  starts again. Settings, saves, your key file, mods and the Steam entry stay as they are.
-
-- Plays on **Hotwire's own engine** (`engine\hotwire-core.exe`, shipped in the same zip, on VODKA 0.7.3), with
-  plain **VODKA** as a backup you can download, update and roll back from its official releases (checksum-verified).
-- Pages: Play, Game settings, Controls, Saves, Mods & DLLs, Updates, Tools, with tooltips and full controller navigation.
-- Streamline / DLSS / FSR / XeSS downloads, one-click Kerosene mod menu install and updates, drag-and-drop `.asi`
-  add-ons, save import and backup (including from LarpCity and other launchers).
-- An FPS counter on F9 (`FPS 30 | FG 120 | ms 33.3 | 1% 29`) you can drag anywhere on the screen, with its own
-  colours for numbers, labels, dividers and background, opacity and size (launcher and in-game F10 menu).
-- **Separate keys for each situation**: on foot, driving, flying, menus & map and everywhere each get their own
-  binds (walk forward and gas can be different keys), LarpCity's natural PC feel by default, any key or mouse button
-  (F13-F24 for extra mouse buttons). The Controls page shows your keyboard and mouse for each situation.
-- A mouse that feels native: no cursor in gameplay; on the map, drag to move, scroll to zoom, right-drag to turn and
-  point at the side list to pick from it; Hotwire's own pointer in menus in your menu colour, hidden while you use
-  the controller. Launcher settings apply while the game runs.
-- Live controller / keyboard button prompts, a pink in-game menu (or a colour you pick), Kerosene with its extra
-  hotkeys (clean screen, Ghost Observer, noclip, first person) left unbound until you set them.
-- Clean look by default, with optional themes (including *Neon Coast*), and a first-start credits screen.
-- **Crash catcher**: when the game crashes, a window says what happened and what to try, and a crash report is
-  saved (summary, the session's crash log, launcher log, settings, key file and a crash dump; your Windows user
-  name hidden) as a folder and a zip. Tools shows crashes per hour of play over the last 30 days.
-- **Add to Steam** in one click (Play page): a non-Steam game entry with Hotwire's own artwork (capsule, wide,
-  hero and logo), so it's in your library on this PC and on a Steam Deck through Remote Play. Steam can open the
-  launcher or start the game straight away with your saved settings. It always starts the newest Hotwire you've
-  opened, and the entry is repointed if the folder it used is gone. Artwork source: `tools/steam-art.py`.
-
-### Planned (one at a time)
-
-- Separate keys in the in-game F10 menu too.
-- A built-in benchmark (the prologue and downtown Vice City) and auto-tuning for your PC.
+Press **Report a bug** in Hotwire (Tools, or the crash window). It saves a report zip with your logs, settings and
+PC details, and opens the [bug form](../../issues/new?template=bug_report.yml) with your versions and hardware
+already filled in. Drag the zip into the form and say what happened. Every report helps make the next release
+steadier.
 
 ## Building
 
-The engine is in `engine/` (how to build it and merge new VODKA releases: [ENGINE.md](ENGINE.md)).
-The launcher is a [Tauri 2](https://tauri.app) app in `launcher/` (Rust backend, TypeScript UI).
+The engine is in `engine/` (how to build it and merge new VODKA releases: [ENGINE.md](ENGINE.md); Hotwire's changes
+to it: [engine-changes.md](engine-changes.md)). The launcher is a [Tauri 2](https://tauri.app) app in `launcher/`
+(Rust backend, TypeScript UI).
 
 ```powershell
 cd launcher
@@ -73,10 +114,15 @@ npm ci
 npx tauri build --no-bundle   # -> launcher\src-tauri\target\release\hotwire.exe
 ```
 
-Every push builds both on GitHub Actions into one `Hotwire-windows-x64.zip` (`Hotwire.exe` plus `engine\hotwire-core.exe`). Tags like `v0.8.0` publish a release with the zip and its `SHA256SUMS.txt`.
+Every push builds both on GitHub Actions; the download is the `Hotwire` folder (`Hotwire.exe` plus
+`engine\hotwire-core.exe`). Tags like `v0.8.2` publish a release with `Hotwire-windows-x64.zip` and its
+`SHA256SUMS.txt`.
 
-## License
+## Credits and license
 
-GPL-3.0-or-later, like the projects it is built on ([LICENSE](LICENSE)). The launcher in `launcher/` started
-as VODKA's launcher by skuza (GPL-3.0-or-later). Its history is credited in [CREDITS.md](CREDITS.md).
-Every release is published together with its complete source.
+Hotwire stands on the work of others: [VODKA](https://github.com/skuza-oss/vodka) by skuza, the
+[VIctory](https://github.com/Marvisak/VIctory) layer it grew from, LarpCity and its contributors, and
+more. The full list is in [CREDITS.md](CREDITS.md) and on Hotwire's first-start credits screen.
+
+GPL-3.0-or-later, like the projects it is built on ([LICENSE](LICENSE)). The launcher began as VODKA's launcher by
+skuza. Every release is published together with its complete source.
