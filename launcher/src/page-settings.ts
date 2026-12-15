@@ -4,7 +4,7 @@
  * a reset per row, and nothing written until Save.
  * ============================================================================ */
 import { invoke } from '@tauri-apps/api/core'
-import { S, esc, icons, notice, on, redraw, el, errorText, engine, toggle } from './core'
+import { S, esc, icons, notice, on, redraw, el, errorText, engine, toggle, saveConfig } from './core'
 import type { Definition, Values } from './types'
 
 const CATS: [string, string][] = [
@@ -50,10 +50,19 @@ function label(v: string): string {
   return /^[a-z]/.test(v) ? v[0].toUpperCase() + v.slice(1) : v
 }
 
+/**
+ * Launch-only options (Resolution) aren't in settings.ini: the engine reads them once at start from
+ * a variable (LARP_RESOLUTION) that the launcher sets from its own launch settings. So this page
+ * reads and saves them there.
+ */
+const LAUNCH_KEYS: Record<string, 'resolution'> = { resolution: 'resolution' }
+
 function current(def: Definition): string {
-  return pending[def.key] ?? S.values[def.key] ?? 'default'
+  return pending[def.key] ?? saved(def)
 }
 function saved(def: Definition): string {
+  const field = def.launchOnly ? LAUNCH_KEYS[def.key] : undefined
+  if (field) return S.config.launch[field] || 'default'
   return S.values[def.key] ?? 'default'
 }
 
@@ -170,7 +179,8 @@ export function renderSettings(): string {
 }
 
 function setValue(key: string, value: string): void {
-  if (value === (S.values[key] ?? 'default')) delete pending[key]
+  const def = S.definitions.find(d => d.key === key)
+  if (value === (def ? saved(def) : (S.values[key] ?? 'default'))) delete pending[key]
   else pending[key] = value
 }
 
@@ -188,10 +198,18 @@ on.input['set-search'] = t => {
 }
 on.action['set-undo'] = () => { pending = {}; redraw(); notice('Changes undone.') }
 on.action['set-save'] = async () => {
-  if (S.process?.active) { notice('Close the game first: its menu writes settings.ini while it runs.', true); return }
   const changes = { ...pending }
+  // Launch-only options go to the launcher's launch settings; the rest to settings.ini.
+  const atLaunch = Object.keys(changes).filter(k => S.definitions.some(d => d.key === k && d.launchOnly))
+  const ini: Values = Object.fromEntries(Object.entries(changes).filter(([k]) => !atLaunch.includes(k)))
+  if (Object.keys(ini).length && S.process?.active) { notice('Close the game first: its menu writes settings.ini while it runs.', true); return }
   try {
-    S.values = await invoke<Values>('save_settings', { dataDir: S.config.paths.dataDir, changes })
+    for (const key of atLaunch) {
+      const field = LAUNCH_KEYS[key]
+      if (field) S.config.launch[field] = changes[key]
+    }
+    if (atLaunch.length) await saveConfig()
+    if (Object.keys(ini).length) S.values = await invoke<Values>('save_settings', { dataDir: S.config.paths.dataDir, changes: ini })
     pending = {}
     const restart = S.definitions.some(d => changes[d.key] !== undefined && (d.launchOnly || /next start/i.test(d.description)))
     notice(`Game settings saved: ${Object.keys(changes).length} changed. ${restart ? 'Some take effect the next time the game starts; the rest apply right away, even mid-game.' : 'They apply right away, even mid-game.'}`)
