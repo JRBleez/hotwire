@@ -77,6 +77,24 @@ pub fn command(path: impl AsRef<std::ffi::OsStr>) -> Command {
     command
 }
 
+/// Opens a web address in the default browser through the Windows shell
+/// (`ShellExecuteW`), which handles long addresses with `?` and `&` that
+/// explorer.exe drops.
+#[cfg(windows)]
+pub(crate) fn open_url(url: &str) -> anyhow::Result<()> {
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{w, HSTRING};
+    anyhow::ensure!(url.starts_with("https://"), "Only web pages open this way");
+    // The shell wants COM on the calling thread; a second call on the same thread is harmless.
+    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+    let result = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL) };
+    // Values above 32 mean the shell handed the address to the browser.
+    anyhow::ensure!(result.0 as isize > 32, "Windows could not open your browser (code {})", result.0 as isize);
+    Ok(())
+}
+
 fn ps_single_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
 }

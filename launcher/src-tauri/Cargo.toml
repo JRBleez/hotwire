@@ -1,6 +1,6 @@
 [package]
 name = "hotwire"
-version = "0.8.2"
+version = "0.8.3"
 license = "GPL-3.0-or-later"
 description = "Hotwire: an easy GTA VI launcher for the LarpCity and VODKA compatibility layers"
 edition = "2024"
@@ -22,4 +22,4 @@ tempfile = "3"
 zip = { version = "4", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_SystemInformation", "Wdk_System_SystemServices"] }
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_SystemInformation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Wdk_System_SystemServices"] }

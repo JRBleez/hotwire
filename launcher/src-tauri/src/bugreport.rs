@@ -40,6 +40,8 @@ pub struct System {
 pub struct BugReport {
     pub zip: String,
     pub url: String,
+    /// Whether the browser opened; when not, the page offers the link to paste.
+    pub opened: bool,
 }
 
 fn reg(key: &str, name: &str) -> Option<String> {
@@ -219,16 +221,20 @@ pub fn report(base: &Path, config: &Config, root: &Path, crash: Option<&str>) ->
         None => (bundle(base, config, root, &system)?, None),
     };
     let url = form_url(&system, what.as_deref());
+    #[allow(unused_mut)]
+    let mut opened = false;
     #[cfg(windows)]
     {
         let explorer = std::env::var_os("WINDIR")
             .map(PathBuf::from)
             .context("The Windows folder could not be located")?
             .join("explorer.exe");
+        // The form first, so Explorer with the zip lands on top for dragging.
+        // If it fails, the page copies the form link for the user instead.
+        opened = crate::process::open_url(&url).is_ok();
         let _ = crate::process::command(&explorer).arg(format!("/select,{}", zip.display())).spawn();
-        crate::process::command(&explorer).arg(&url).spawn().context("Opening the bug form in your browser")?;
     }
-    Ok(BugReport { zip: zip.display().to_string(), url })
+    Ok(BugReport { zip: zip.display().to_string(), url, opened })
 }
 
 #[cfg(test)]

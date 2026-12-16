@@ -120,8 +120,16 @@ export function renderCrashSection(): string {
 /** Saves a report zip (or uses a crash report's), shows it in Explorer and opens GitHub's bug form, filled in. */
 export async function reportBug(crash?: string): Promise<void> {
   try {
-    await invoke('report_bug', { config: S.config, crash: crash ?? null })
-    notice('The bug form is open in your browser, and the report zip is selected in Explorer. Drag the zip into the form and say what happened.')
+    const r = await invoke<{ zip: string, url: string, opened: boolean }>('report_bug', { config: S.config, crash: crash ?? null })
+    if (r.opened) {
+      notice('The bug form is open in your browser, and the report zip is selected in Explorer. Drag the zip into the form and say what happened.')
+    } else {
+      let copied = false
+      try { await navigator.clipboard.writeText(r.url); copied = true } catch { /* clipboard blocked */ }
+      notice(copied
+        ? 'Your browser did not open, so the bug form link is copied. Paste it into your browser, then drag in the report zip that is selected in Explorer.'
+        : `Your browser did not open. Go to ${r.url.split('?')[0]} and drag in the report zip that is selected in Explorer.`, !copied)
+    }
   } catch (error) {
     notice(error, true)
   }
