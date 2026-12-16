@@ -85,7 +85,9 @@ fn note_screen() {
     let mut last = SCREEN.lock().unwrap_or_else(|e| e.into_inner());
     if *last != Some(now) {
         *last = Some(now);
-        tracing::info!(screen = now, "hotwire: screen changed");
+        // With how many times the menus' focus hook has run so far (hover-to-select diagnostics).
+        let focus_hook = crate::mouselook::hotwire_hover_diag::all_calls();
+        tracing::info!(screen = now, focus_hook, "hotwire: screen changed");
     }
 }
 

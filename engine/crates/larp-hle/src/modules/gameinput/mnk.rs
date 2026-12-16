@@ -2664,6 +2664,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     let sb = if in_world && radial_wheel && matches!(seat, Seat::None | Seat::Passenger) {
         b.wheel()
     } else {
+        hotwire::note_wheel(false);
         b.situation(seat, !in_world)
     };
     let (sprint_buttons, sprint_tap_release) =

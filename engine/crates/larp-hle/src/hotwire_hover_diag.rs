@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 
 /// Times the menus' focus hook ran with a menu up.
 pub(super) static MENU_CALLS: AtomicU64 = AtomicU64::new(0);
+/// Times it ran at all (gameplay included).
+pub(super) static ALL_CALLS: AtomicU64 = AtomicU64::new(0);
 static LOGGED: AtomicU32 = AtomicU32::new(0);
 static LAST_US: AtomicU64 = AtomicU64::new(0);
 const MAX_LINES: u32 = 80;
@@ -109,6 +111,10 @@ pub(crate) fn note_hook_silent(screen: &str) {
         *last = Some(screen.to_owned());
         tracing::info!(screen, "hotwire: menu hover: the pointer moved but the menus' focus hook isn't running here");
     }
+}
+
+pub(crate) fn all_calls() -> u64 {
+    ALL_CALLS.load(Relaxed)
 }
 
 pub(crate) fn menu_calls() -> u64 {

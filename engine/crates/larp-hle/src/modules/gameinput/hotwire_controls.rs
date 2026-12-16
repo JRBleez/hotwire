@@ -226,7 +226,8 @@ pub const ACTIONS: &[Action] = &[
     act(M, "zoom_out", "Zoom out / left trigger", "Zoom out", "The mouse wheel also zooms the map.", "LT", "PageDown"),
     act(M, "zoom_in", "Zoom in / right trigger", "Zoom in", "", "RT", "PageUp"),
     // The weapon wheel (on foot). The On foot keys still work; these take over their keys.
-    act(W, "use_item", "Use / take off", "Use item", "Puts on or takes off the highlighted mask, outfit piece or item (the wheel's L3, your crouch key too).", "LS", "E"),
+    act(W, "select", "Select / apply", "Select", "Applies the highlighted outfit or item (the wheel's A, your sprint key too).", "A", "E"),
+    act(W, "use_item", "Put on / take off (L3)", "Use item", "The wheel's L3: puts on or takes off a mask or accessory where the prompt shows your crouch key.", "LS", "none"),
     act(W, "next_panel", "Next panel", "Next panel", "Weapons, outfits and so on. Your On foot cover key (RB) does this too.", "RB", "none"),
     act(W, "button_a", "Wheel A button", "Wheel A", "Whatever the wheel's A button does on this panel (its prompt shows it).", "A", "none"),
     act(W, "button_b", "Wheel B button", "Wheel B", "", "B", "none"),
@@ -978,7 +979,7 @@ mod tests {
                 "zoom_out", "zoom_in"]),
             ("everywhere", &["pause", "camera", "phone", "quick_nav", "dpad_left", "interact", "look_behind", "confirm",
                 "back", "mouse_stick"]),
-            ("wheel", &["use_item", "next_panel", "button_a", "button_b", "button_x", "button_y", "dpad_up", "dpad_down",
+            ("wheel", &["select", "use_item", "next_panel", "button_a", "button_b", "button_x", "button_y", "dpad_up", "dpad_down",
                 "dpad_left", "dpad_right"]),
         ];
         for (section, ids) in KEPT {
@@ -992,11 +993,12 @@ mod tests {
     }
 
     #[test]
-    fn the_weapon_wheel_takes_e_for_use_and_keeps_the_on_foot_keys() {
+    fn the_weapon_wheel_takes_e_for_select_and_keeps_the_on_foot_keys() {
         let c = Controls::default();
         let text = c.vodka_text(Section::Wheel);
         let line = |name: &str| text.lines().find(|l| l.starts_with(&format!("{name} = "))).unwrap().to_owned();
-        assert_eq!(line("LS"), "LS = E, Ctrl");
+        assert_eq!(line("A"), "A = E, Shift, Enter");
+        assert_eq!(line("LS"), "LS = Ctrl");
         assert_eq!(line("LB"), "LB = Tab");
         assert_eq!(line("DpadRight"), "DpadRight = Right", "E is the wheel's here");
         assert_eq!(line("MoveUp"), "MoveUp = W");
@@ -1004,7 +1006,7 @@ mod tests {
         // and the file is never rewritten for it.
         let mine = "[On foot]\nsprint = Shift\n[Everywhere]\ninteract = E, Right\n";
         let c = parse(mine);
-        assert_eq!(c.keys(Section::Wheel, "use_item"), ["E"]);
+        assert_eq!(c.keys(Section::Wheel, "select"), ["E"]);
         assert_eq!(c.keys(Section::Everywhere, "interact"), ["E", "Right"]);
     }
 

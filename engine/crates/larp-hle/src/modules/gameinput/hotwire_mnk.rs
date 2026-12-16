@@ -78,7 +78,17 @@ impl Bindings {
 
     /// The key set while the weapon wheel is open on foot (a VODKA `bindings.ini`: its one set).
     pub(super) fn wheel(&self) -> &Bindings {
+        note_wheel(true);
         self.hotwire.as_ref().map_or(self, |h| &h.wheel)
+    }
+}
+
+/// Logs when the weapon wheel's keys take over and hand back (`on` each poll they are used).
+pub(super) fn note_wheel(on: bool) {
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    static ON: AtomicBool = AtomicBool::new(false);
+    if ON.swap(on, Relaxed) != on {
+        tracing::info!(on, "hotwire: weapon wheel keys");
     }
 }
 
@@ -231,8 +241,9 @@ mod tests {
         let pressing = |b: &Bindings, bit: u32| -> Vec<u8> {
             b.buttons.iter().filter(|&&(_, x)| x == bit).map(|&(vk, _)| vk).collect()
         };
-        // E puts the mask on or off; Ctrl (crouch, the same L3) still does too.
-        assert_eq!(pressing(wheel, LEFT_STICK), [b'E', 0x11]);
+        // E applies the highlighted outfit or item (A); Shift (sprint, the same A) still does too.
+        assert_eq!(pressing(wheel, A), [b'E', 0x10, 0x0D]);
+        assert_eq!(pressing(wheel, LEFT_STICK), [0x11], "Ctrl still puts a mask on and off");
         // Tab keeps holding the wheel open, Q still moves to the next panel.
         assert_eq!(pressing(wheel, LEFT_SHOULDER), [0x09]);
         assert!(pressing(wheel, RIGHT_SHOULDER).contains(&b'Q'));
@@ -253,7 +264,7 @@ mod tests {
         }
         assert!(!old.contains("[Weapon wheel]") && !old.contains("use_item"));
         let foot = parse(&old, false).unwrap();
-        assert_eq!(pressing(foot.wheel(), LEFT_STICK), [b'E', 0x11]);
+        assert_eq!(pressing(foot.wheel(), A), [b'E', 0x10, 0x0D]);
     }
 
     #[test]

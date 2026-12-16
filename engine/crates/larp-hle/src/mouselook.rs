@@ -1669,6 +1669,7 @@ unsafe fn walk_focus(
 /// The title's screens take their focus (`0x1422bf310`, `ecx` the count,
 /// `rdx` the screens): first, what the cursor moved onto is selected.
 unsafe extern "C" fn ui_screens_before(regs: *mut Regs) {
+    hd::ALL_CALLS.fetch_add(1, Ordering::Relaxed); // Hotwire: diagnostics
     // Hotwire: on the map, only look for the side list under the mouse.
     match ui_mode() {
         UiMode::Map => {

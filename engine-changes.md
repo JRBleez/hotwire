@@ -7,9 +7,12 @@ Base: VODKA 0.7.6. Each line is one `engine:` commit. Newest first.
 - **Weapon wheel keys** (`hotwire_controls.rs` `Section::Wheel`, `hotwire_mnk.rs` `Bindings::wheel`, one line in
   `mnk.rs`): a new `[Weapon wheel]` section of `hotwire-controls.ini`, used while the wheel is open on foot (every
   panel: weapons, outfits, masks). Like Menus, the On foot keys keep working and a key set here takes over. Defaults:
-  `use_item = E` (the wheel's L3: mask, outfit piece or item on and off; Ctrl still works), the rest unbound
-  (next panel, the wheel's A/B/X/Y and D-pad). A file from before this section gets `E` for it even though Everywhere
-  uses E for Interact, and the file isn't rewritten. The prompts still show Ctrl for L3.
+  `select = E` (the wheel's A: applies the highlighted outfit or item; Shift still works), `use_item` (the wheel's
+  L3, Ctrl still works) and the rest unbound (next panel, the wheel's A/B/X/Y and D-pad). A file from before this
+  section gets `E` for it even though Everywhere uses E for Interact, and the file isn't rewritten. The prompts still
+  show the On foot key. `hotwire: weapon wheel keys on=…` is logged as the wheel's keys take over and hand back.
+- Hover diagnostics: `hotwire: screen changed` now carries `focus_hook`, how many times the menus' focus hook has run,
+  so a screen where it never runs (the pause menu shows as `sys_pause`) shows at a glance.
 - **Updated to VODKA 0.7.6** (`git-subtree-split: 0f331e0`). Upstream: fast-driving freeze and texture pop-in fix,
   non-blocking logging and lower CPU submit overhead, the 8 GB VRAM spill with Ray Reconstruction fixed, NVIDIA
   DXCache freezes warmed away, split-lighting striping and banding fixed, sun-tile guard on every GPU, SMT and hybrid
