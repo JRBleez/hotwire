@@ -709,6 +709,8 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
     if base == 0 {
         return;
     }
+    // Hotwire: hover-to-select on the menus, every frame on this (the menus') thread.
+    crate::mouselook::hotwire_menu_tick::tick();
     let _ = std::panic::catch_unwind(|| {
         let cfg = mnk::native_action_settings().unwrap_or_default();
         let frame = FRAME_COUNT.fetch_add(1, Ordering::Relaxed);

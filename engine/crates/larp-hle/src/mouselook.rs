@@ -1065,6 +1065,9 @@ mod hotwire_map_hover;
 // Hotwire: hover-to-select diagnostics.
 #[path = "hotwire_hover_diag.rs"]
 pub(crate) mod hotwire_hover_diag;
+// Hotwire: hover-to-select every frame (the screens loop only runs when the stack changes).
+#[path = "hotwire_menu_tick.rs"]
+pub(crate) mod hotwire_menu_tick;
 use hotwire_hover_diag as hd;
 pub use hotwire_map_hover::pointer_over_list as map_pointer_over_list;
 
@@ -1852,7 +1855,10 @@ unsafe fn install_menus(base: usize) {
         tracing::warn!("menu mouse: no hover-to-select (the menus' code is not as expected)");
     } else {
         match unsafe { callhook::hook_entry(base + UI_SCREENS_LOOP, &UI_SCREENS_LOOP_PROLOGUE, ui_screens_before) } {
-            Ok(()) => tracing::info!("menu mouse: hover-to-select on the title's menus hooked"),
+            Ok(()) => {
+                tracing::info!("menu mouse: hover-to-select on the title's menus hooked");
+                hotwire_menu_tick::install(base); // Hotwire
+            }
             Err(e) => tracing::warn!("menu mouse: no hover-to-select ({e})"),
         }
     }

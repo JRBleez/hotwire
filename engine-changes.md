@@ -4,6 +4,13 @@ Base: VODKA 0.7.6. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **Menu hover every frame (experimental)** (`hotwire_menu_tick.rs`, installed from `mouselook.rs`, ticked from
+  `native_actions.rs` `input_update`): VODKA's hover walk sat on `UI_SCREENS_LOOP` (`0x22bf310`), which only runs when
+  the screen stack changes (its one caller, `0x583fe00`, is reached from the stack manager's UI message handler
+  `0x583f9b0`), so on the pause menu and the map it never ran. Hotwire hooks that handler to catch the manager (vtable
+  `0x619e180` checked), then every frame on the title's input-update thread gives the top layer's screens
+  (stack count +0x5c, layers +0x60, top last; layer screens count +0x2c, list +0x30) to the same walk.
+  `HOTWIRE_MENU_HOVER=0` turns it off. Logs `hotwire: menu hover every frame: …`.
 - **Weapon wheel keys** (`hotwire_controls.rs` `Section::Wheel`, `hotwire_mnk.rs` `Bindings::wheel`, one line in
   `mnk.rs`): a new `[Weapon wheel]` section of `hotwire-controls.ini`, used while the wheel is open on foot (every
   panel: weapons, outfits, masks). Like Menus, the On foot keys keep working and a key set here takes over. Defaults:
