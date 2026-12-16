@@ -47,12 +47,13 @@ const UNKNOWN: u8 = 0;
 
 /// The cursor for this moment: `ui` the title's (menus counted from the pause too),
 /// `over_list` the mouse over the map's side list, `pad_hides` the controller in use.
-pub(super) fn wanted(ui: UiMode, over_list: bool, pad_hides: bool) -> Show {
+pub(super) fn wanted(ui: UiMode, over_list: bool, pad_hides: bool, mouse_off: bool) -> Show {
     match ui {
         UiMode::None => Show::Hidden,
         UiMode::Map if over_list && !pad_hides => Show::Pointer,
         UiMode::Map => Show::Hidden,
-        UiMode::Menu if pad_hides => Show::Hidden,
+        // A screen where the mouse does nothing (a shop) shows no pointer.
+        UiMode::Menu if pad_hides || mouse_off => Show::Hidden,
         UiMode::Menu => Show::Pointer,
     }
 }
@@ -110,7 +111,8 @@ fn effective(ui: UiMode) -> UiMode {
 }
 
 fn current() -> Show {
-    wanted(effective(crate::mouselook::ui_mode()), crate::mouselook::map_pointer_over_list(), PAD_HIDES.load(Relaxed))
+    let ui = effective(crate::mouselook::ui_mode());
+    wanted(ui, crate::mouselook::map_pointer_over_list(), PAD_HIDES.load(Relaxed), ui == UiMode::Menu && mm::mouse_off_here())
 }
 
 fn pack(p: POINT) -> u64 {
@@ -278,7 +280,7 @@ pub(super) fn poll(hwnd: HWND, ui: UiMode) {
     if before == ui_code(UiMode::None) && ui != UiMode::None {
         centre(hwnd);
     }
-    let show = wanted(ui, crate::mouselook::map_pointer_over_list(), PAD_HIDES.load(Relaxed));
+    let show = wanted(ui, crate::mouselook::map_pointer_over_list(), PAD_HIDES.load(Relaxed), ui == UiMode::Menu && mm::mouse_off_here());
     if APPLIED.load(Relaxed) != show.code() && cursor_in_client(hwnd) {
         // The window's own thread sets it (a cursor belongs to its thread).
         // SAFETY: posting to a window of this process; `lparam` HTCLIENT alone marks it ours.
@@ -296,14 +298,15 @@ mod tests {
     fn no_cursor_in_gameplay_one_on_the_map_and_hotwires_in_menus() {
         for over in [false, true] {
             for pad in [false, true] {
-                assert_eq!(wanted(UiMode::None, over, pad), Show::Hidden, "never in gameplay");
+                assert_eq!(wanted(UiMode::None, over, pad, false), Show::Hidden, "never in gameplay");
             }
         }
-        assert_eq!(wanted(UiMode::Map, false, false), Show::Hidden, "the map's own cursor only");
-        assert_eq!(wanted(UiMode::Map, true, false), Show::Pointer, "over the side list");
-        assert_eq!(wanted(UiMode::Map, true, true), Show::Hidden, "controller in use");
-        assert_eq!(wanted(UiMode::Menu, false, false), Show::Pointer);
-        assert_eq!(wanted(UiMode::Menu, false, true), Show::Hidden);
+        assert_eq!(wanted(UiMode::Map, false, false, false), Show::Hidden, "the map's own cursor only");
+        assert_eq!(wanted(UiMode::Map, true, false, false), Show::Pointer, "over the side list");
+        assert_eq!(wanted(UiMode::Map, true, true, false), Show::Hidden, "controller in use");
+        assert_eq!(wanted(UiMode::Menu, false, false, false), Show::Pointer);
+        assert_eq!(wanted(UiMode::Menu, false, true, false), Show::Hidden);
+        assert_eq!(wanted(UiMode::Menu, false, false, true), Show::Hidden, "a shop: the mouse is off");
     }
 
     #[test]

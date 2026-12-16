@@ -2,6 +2,14 @@
 
 Base: VODKA 0.7.5. Each line is one `engine:` commit. Newest first.
 
+## Unreleased (goes out with the next release)
+
+- **No mouse in shops** (`menumouse.rs` `MOUSE_OFF_SCREENS`, `hotwire_cursor.rs` `wanted`): on the `shop_menu`
+  screen (the gun store and the other shops) the mouse does nothing and its pointer is hidden. Shop items don't
+  follow the pointer, so a click pressed whatever was selected, or Back if the pointer was over the back area. Keys
+  and the controller work as before, so the prompts' keys (Shift, R, Space) are the ones that work. Hover-to-select,
+  clicks and drag-to-inspect for shops are planned instead.
+
 ## 0.7.2
 
 - **Updated to VODKA 0.7.5** (with 0.7.4; `git-subtree-split: 926b76c`). Upstream: CPU, streaming, ray-tracing and

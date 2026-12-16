@@ -82,7 +82,7 @@ function drawChrome(): void {
   const se = el('side-engine')
   if (se) se.innerHTML = `<span class="dot ${S.process?.active ? 'live' : S.ready ? 'ok' : 'warn'}"></span><span>Engine <strong>${esc(info.name)}</strong></span>`
   const sv = el('side-ver')
-  if (sv) sv.textContent = `Hotwire ${S.boot?.appVersion ?? ''} · ${__HOTWIRE_BUILD__}`
+  if (sv) sv.textContent = `Hotwire ${__HOTWIRE_EDIT__ || (S.boot?.appVersion ?? '')} · ${__HOTWIRE_BUILD__}`
   const page = PAGES.find(p => p.id === S.page)!
   const title = el('page-title')
   if (title) title.textContent = S.page === 'play' ? (S.process?.active ? 'Playing' : S.ready ? 'Ready to play' : 'Set up') : page.name

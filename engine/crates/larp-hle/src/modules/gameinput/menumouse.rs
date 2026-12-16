@@ -64,6 +64,21 @@ static MAP_CURSOR_ACTIVE: AtomicBool = AtomicBool::new(false);
 static ZOOM_WHEEL: AtomicI32 = AtomicI32::new(0);
 static DRAG: Mutex<Option<DragStep>> = Mutex::new(None);
 
+/// Hotwire: screens where the mouse does nothing for now. Their items don't follow
+/// the pointer, so a click pressed whatever was selected, or Back if the pointer sat
+/// over the screen's back area. Keys and the controller work as usual there.
+const MOUSE_OFF_SCREENS: &[&str] = &["shop_menu"];
+
+/// Hotwire: the mouse is off on this screen (`mouselook::menu_or_paused`'s name).
+pub(crate) fn mouse_off_on(screen: Option<&str>) -> bool {
+    screen.is_some_and(|s| MOUSE_OFF_SCREENS.contains(&s))
+}
+
+/// Hotwire: the mouse is off on the screen up now.
+pub(crate) fn mouse_off_here() -> bool {
+    mouse_off_on(crate::mouselook::menu_or_paused())
+}
+
 fn lock<T>(m: &'static Mutex<T>) -> MutexGuard<'static, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -322,6 +337,13 @@ pub(super) fn window_message(mode: UiMode, hwnd: *mut std::ffi::c_void, message:
     if larp_gpu::pipeline::holding_input() && ignored_while_held(message) {
         return true;
     }
+    // Hotwire: a mouse-off screen takes the mouse's messages and does nothing with them:
+    // no clicks, no wheel, and the pointer's moves select nothing.
+    if mode == UiMode::Menu && (wm::WM_MOUSEFIRST..=wm::WM_MOUSELAST).contains(&message) && mouse_off_here() {
+        *ui = Ui { mode, ..Default::default() };
+        HOVER_TAKEN.store(HOVER_SEQ.load(Ordering::Acquire), Ordering::Release);
+        return true;
+    }
     let at = ((lparam & 0xffff) as u16 as i16 as i32, ((lparam >> 16) & 0xffff) as u16 as i16 as i32);
     let size = client(hwnd);
     let norm = size.map_or_else(cursor_norm, |s| norm_at(at.0, at.1, s));
@@ -448,6 +470,11 @@ pub(super) fn pad(mode: UiMode, buttons_held: u32) -> PadState {
     if mode == UiMode::None {
         return PadState::default();
     }
+    // Hotwire: nothing from the mouse on a mouse-off screen (a click begun before it opened too).
+    if mode == UiMode::Menu && mouse_off_here() {
+        *ui = Ui { mode, ..Default::default() };
+        return PadState::default();
+    }
     ui.poll_buttons(buttons_held);
     let now = Instant::now();
     ui.pulses.retain(|(_, at)| now.duration_since(*at) < PULSE);
@@ -521,6 +548,14 @@ fn turn_stick(pixels: i32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mouse_is_off_in_shops_and_on_everywhere_else() {
+        assert!(mouse_off_on(Some("shop_menu")), "the gun store and other shops: keys and pad only");
+        for screen in [None, Some("pause_menu"), Some("user_pause"), Some("map"), Some("frontend")] {
+            assert!(!mouse_off_on(screen), "{screen:?}");
+        }
+    }
 
     #[test]
     fn a_right_drag_on_the_map_turns_it_and_a_right_click_is_still_b() {

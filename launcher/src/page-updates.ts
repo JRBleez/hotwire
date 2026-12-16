@@ -114,7 +114,7 @@ function hotwireReleaseCard(): string {
         ${status}
       </div>
       <div class="upd-grid">
-        <div><span>Installed</span><b>${esc(current)}</b></div>
+        <div><span>Installed</span><b>${esc(__HOTWIRE_EDIT__ && __HOTWIRE_EDIT__ !== current ? `${__HOTWIRE_EDIT__} (test build)` : current)}</b></div>
         <div><span>Newest</span><b>${esc(info?.latest ?? '—')}</b>${info?.published ? `<div class="small">${esc(formatDate(info.published))}</div>` : ''}</div>
       </div>
       ${info?.blocked && info.available ? `<div class="small warn-text">${esc(info.blocked)}</div>` : ''}

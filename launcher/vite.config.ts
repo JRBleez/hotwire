@@ -1,17 +1,35 @@
 import { execSync } from 'node:child_process'
 import { defineConfig } from 'vite'
 
+function git(args: string): string {
+  try {
+    return execSync(`git ${args}`, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()
+  } catch {
+    return ''
+  }
+}
+
 /** The build's short commit, shown beside the version so test builds can be told apart. */
 function buildId(): string {
   const sha = process.env.GITHUB_SHA
   if (sha) return sha.slice(0, 7)
-  try {
-    return execSync('git rev-parse --short=7 HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() || 'dev'
-  } catch {
-    return 'dev'
-  }
+  return git('rev-parse --short=7 HEAD') || 'dev'
+}
+
+/**
+ * The version with our edit number: the last release plus how many commits since it,
+ * so the second change after v0.8.2 is "0.8.2.2" and a release build is just "0.8.3".
+ * The app's own version number only changes when a release is made.
+ */
+function editLabel(): string {
+  const m = /^v(\d+\.\d+\.\d+)-(\d+)-g[0-9a-f]+$/.exec(git('describe --tags --match "v*" --long'))
+  if (!m) return ''
+  return m[2] === '0' ? m[1] : `${m[1]}.${m[2]}`
 }
 
 export default defineConfig({
-  define: { __HOTWIRE_BUILD__: JSON.stringify(buildId()) },
+  define: {
+    __HOTWIRE_BUILD__: JSON.stringify(buildId()),
+    __HOTWIRE_EDIT__: JSON.stringify(editLabel()),
+  },
 })

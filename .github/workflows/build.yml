@@ -22,6 +22,9 @@ jobs:
         working-directory: launcher
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The release tags, so the build can show our edit number since the last release (0.8.2.2).
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
