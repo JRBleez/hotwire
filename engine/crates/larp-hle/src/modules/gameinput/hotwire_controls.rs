@@ -1,7 +1,7 @@
 // Hotwire (hotwire-core): new file, not part of VODKA.
 //
 // Hotwire's own key file, `hotwire-controls.ini`: separate keys for each
-// situation (on foot, driving, flying, menus & map) plus keys that work
+// situation (on foot, driving, flying, menus & map, the weapon wheel) plus keys that work
 // everywhere. Every action is named for what it does, so "walk forward" and
 // "gas" are two binds that can sit on the same key or on different ones.
 //
@@ -29,11 +29,20 @@ pub enum Section {
     Flying,
     Menus,
     Everywhere,
+    /// The weapon / item wheel open on foot (after the others so older ids keep their order).
+    Wheel,
 }
 
 impl Section {
     /// File and Controls page order.
-    pub const ALL: [Section; 5] = [Section::OnFoot, Section::Driving, Section::Flying, Section::Menus, Section::Everywhere];
+    pub const ALL: [Section; 6] =
+        [Section::OnFoot, Section::Wheel, Section::Driving, Section::Flying, Section::Menus, Section::Everywhere];
+
+    /// The On foot keys work here too, and a key set here takes over (the game's prompts
+    /// show one key per button, so the On foot one has to work as well).
+    pub fn takes_foot_keys(self) -> bool {
+        matches!(self, Section::Menus | Section::Wheel)
+    }
 
     /// The id the launcher uses.
     pub fn id(self) -> &'static str {
@@ -43,6 +52,7 @@ impl Section {
             Section::Flying => "flying",
             Section::Menus => "menus",
             Section::Everywhere => "everywhere",
+            Section::Wheel => "wheel",
         }
     }
 
@@ -54,6 +64,7 @@ impl Section {
             Section::Flying => "Flying",
             Section::Menus => "Menus & map",
             Section::Everywhere => "Everywhere",
+            Section::Wheel => "Weapon wheel",
         }
     }
 
@@ -64,6 +75,7 @@ impl Section {
             Section::Flying => "In the pilot's seat of planes and helicopters.",
             Section::Menus => "The pause menu, shops and the map. Your On foot keys work here too (so the game's prompts stay right); a key set here takes over.",
             Section::Everywhere => "These work in every situation. A situation that uses the same key for something else wins.",
+            Section::Wheel => "While the weapon wheel is open on foot, on every panel (weapons, outfits, masks...). Your On foot keys work here too; a key set here takes over.",
         }
     }
 
@@ -80,6 +92,7 @@ impl Section {
             "flying" | "fly" | "aircraft" => Some(Section::Flying),
             "menusmap" | "menus" | "menu" | "menusandmap" => Some(Section::Menus),
             "everywhere" | "always" | "global" => Some(Section::Everywhere),
+            "weaponwheel" | "wheel" | "wheels" | "itemwheel" | "outfitwheel" => Some(Section::Wheel),
             _ => None,
         }
     }
@@ -133,7 +146,7 @@ const fn one(
     Action { section, id, label, short, about, out: Out::Pad(out), default, single: true }
 }
 
-use Section::{Driving as D, Everywhere as E, Flying as F, Menus as M, OnFoot as O};
+use Section::{Driving as D, Everywhere as E, Flying as F, Menus as M, OnFoot as O, Wheel as W};
 
 /// Every action, with LarpCity's Classic PC feel as the defaults (Shift sprints,
 /// Ctrl crouches, Tab opens the weapon wheel).
@@ -212,6 +225,17 @@ pub const ACTIONS: &[Action] = &[
     act(M, "option_y", "Option (Y)", "Option Y", "The menu's Y button action.", "Y", "F"),
     act(M, "zoom_out", "Zoom out / left trigger", "Zoom out", "The mouse wheel also zooms the map.", "LT", "PageDown"),
     act(M, "zoom_in", "Zoom in / right trigger", "Zoom in", "", "RT", "PageUp"),
+    // The weapon wheel (on foot). The On foot keys still work; these take over their keys.
+    act(W, "use_item", "Use / take off", "Use item", "Puts on or takes off the highlighted mask, outfit piece or item (the wheel's L3, your crouch key too).", "LS", "E"),
+    act(W, "next_panel", "Next panel", "Next panel", "Weapons, outfits and so on. Your On foot cover key (RB) does this too.", "RB", "none"),
+    act(W, "button_a", "Wheel A button", "Wheel A", "Whatever the wheel's A button does on this panel (its prompt shows it).", "A", "none"),
+    act(W, "button_b", "Wheel B button", "Wheel B", "", "B", "none"),
+    act(W, "button_x", "Wheel X button", "Wheel X", "", "X", "none"),
+    act(W, "button_y", "Wheel Y button", "Wheel Y", "", "Y", "none"),
+    act(W, "dpad_up", "Wheel D-pad up", "D-pad up", "", "DpadUp", "none"),
+    act(W, "dpad_down", "Wheel D-pad down", "D-pad down", "", "DpadDown", "none"),
+    act(W, "dpad_left", "Wheel D-pad left", "D-pad left", "", "DpadLeft", "none"),
+    act(W, "dpad_right", "Wheel D-pad right", "D-pad right", "", "DpadRight", "none"),
     // Everywhere
     act(E, "pause", "Pause menu", "Pause", "", "Menu", "Esc"),
     act(E, "camera", "Map", "Map", "Opens the map (the controller's View button).", "View", "V"),
@@ -477,9 +501,12 @@ pub fn parse(text: &str) -> Controls {
     // keys only where they are free: never a key the player already uses in that situation
     // or everywhere. The file itself is never rewritten for it.
     if !seen.is_empty() {
+        // A section that takes over the On foot and Everywhere keys only minds its own.
         let taken = |section: Section, key: &str| {
             seen.iter()
-                .filter(|(s, _)| *s == section || *s == Section::Everywhere || section == Section::Everywhere)
+                .filter(|(s, _)| {
+                    *s == section || (!section.takes_foot_keys() && (*s == Section::Everywhere || section == Section::Everywhere))
+                })
                 .any(|id| c.binds[id].iter().any(|k| same_key(k, key)))
         };
         let fills: Vec<((Section, &'static str), Vec<String>)> = ACTIONS
@@ -569,8 +596,8 @@ impl Controls {
                 for k in self.pressing(situation, name) {
                     add(k, &mut keys);
                 }
-                // (Menus take their Everywhere keys through the On foot keys below.)
-                if situation != Section::Everywhere && situation != Section::Menus {
+                // (Menus and the wheel take their Everywhere keys through the On foot keys below.)
+                if situation != Section::Everywhere && !situation.takes_foot_keys() {
                     for k in self.pressing(Section::Everywhere, name) {
                         if !used.iter().any(|u| same_key(u, &k)) {
                             add(k, &mut keys);
@@ -580,7 +607,7 @@ impl Controls {
                 // Menus and the map: the On foot keys work too, as on foot (with its
                 // Everywhere keys), unless a Menus key takes the same key. The game's
                 // prompts can show one key per button for both, so it must work in both.
-                if situation == Section::Menus {
+                if situation.takes_foot_keys() {
                     let foot_used = self.used_in(Section::OnFoot);
                     let foot = self.pressing(Section::OnFoot, name).into_iter().chain(
                         self.pressing(Section::Everywhere, name)
@@ -951,6 +978,8 @@ mod tests {
                 "zoom_out", "zoom_in"]),
             ("everywhere", &["pause", "camera", "phone", "quick_nav", "dpad_left", "interact", "look_behind", "confirm",
                 "back", "mouse_stick"]),
+            ("wheel", &["use_item", "next_panel", "button_a", "button_b", "button_x", "button_y", "dpad_up", "dpad_down",
+                "dpad_left", "dpad_right"]),
         ];
         for (section, ids) in KEPT {
             let section = Section::from_id(section).unwrap();
@@ -960,6 +989,23 @@ mod tests {
         }
         let headers: Vec<_> = Section::ALL.iter().map(|s| Section::from_header(s.title())).collect();
         assert_eq!(headers, Section::ALL.map(Some), "section headers still read");
+    }
+
+    #[test]
+    fn the_weapon_wheel_takes_e_for_use_and_keeps_the_on_foot_keys() {
+        let c = Controls::default();
+        let text = c.vodka_text(Section::Wheel);
+        let line = |name: &str| text.lines().find(|l| l.starts_with(&format!("{name} = "))).unwrap().to_owned();
+        assert_eq!(line("LS"), "LS = E, Ctrl");
+        assert_eq!(line("LB"), "LB = Tab");
+        assert_eq!(line("DpadRight"), "DpadRight = Right", "E is the wheel's here");
+        assert_eq!(line("MoveUp"), "MoveUp = W");
+        // A file from before the wheel: the new section's E arrives though Everywhere uses E,
+        // and the file is never rewritten for it.
+        let mine = "[On foot]\nsprint = Shift\n[Everywhere]\ninteract = E, Right\n";
+        let c = parse(mine);
+        assert_eq!(c.keys(Section::Wheel, "use_item"), ["E"]);
+        assert_eq!(c.keys(Section::Everywhere, "interact"), ["E", "Right"]);
     }
 
     #[test]

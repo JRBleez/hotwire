@@ -18,6 +18,8 @@ pub(super) struct Situations {
     driving: Bindings,
     flying: Bindings,
     menus: Bindings,
+    /// The weapon wheel open on foot.
+    wheel: Bindings,
 }
 
 pub(super) fn is_hotwire(text: &str) -> bool {
@@ -54,6 +56,7 @@ pub(super) fn parse(file: &str, live: bool) -> Result<Bindings, String> {
         driving: read(Section::Driving)?,
         flying: read(Section::Flying)?,
         menus: read(Section::Menus)?,
+        wheel: read(Section::Wheel)?,
     }));
     Ok(foot)
 }
@@ -71,6 +74,11 @@ impl Bindings {
             Seat::AircraftPilot => &h.flying,
             Seat::None | Seat::Passenger => self,
         }
+    }
+
+    /// The key set while the weapon wheel is open on foot (a VODKA `bindings.ini`: its one set).
+    pub(super) fn wheel(&self) -> &Bindings {
+        self.hotwire.as_ref().map_or(self, |h| &h.wheel)
     }
 }
 
@@ -136,7 +144,7 @@ pub(crate) fn situation_native_actions(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{lean_key, vk_name, A, LEFT_STICK, RIGHT_SHOULDER, X, Y};
+    use super::super::{lean_key, vk_name, A, RIGHT, LEFT_SHOULDER, LEFT_STICK, RIGHT_SHOULDER, X, Y};
     use super::*;
 
     #[test]
@@ -214,6 +222,38 @@ mod tests {
         let first = |c: C| keys.iter().find(|(k, _)| *k == c).and_then(|(_, v)| v.first().copied());
         assert_eq!(first(C::A), Some(0x10), "Shift still confirms in menus");
         assert_eq!(first(C::X), Some(0x20), "Space jumps; in menus it's Back now, gameplay wins");
+    }
+
+    #[test]
+    fn the_weapon_wheel_has_its_own_keys_on_top_of_the_on_foot_ones() {
+        let foot = parse(&table::default_text(), false).unwrap();
+        let wheel = foot.wheel();
+        let pressing = |b: &Bindings, bit: u32| -> Vec<u8> {
+            b.buttons.iter().filter(|&&(_, x)| x == bit).map(|&(vk, _)| vk).collect()
+        };
+        // E puts the mask on or off; Ctrl (crouch, the same L3) still does too.
+        assert_eq!(pressing(wheel, LEFT_STICK), [b'E', 0x11]);
+        // Tab keeps holding the wheel open, Q still moves to the next panel.
+        assert_eq!(pressing(wheel, LEFT_SHOULDER), [0x09]);
+        assert!(pressing(wheel, RIGHT_SHOULDER).contains(&b'Q'));
+        // E is the wheel's now, so it no longer presses D-pad right there (the Right arrow does).
+        assert_eq!(pressing(wheel, RIGHT), [0x27]);
+        assert!(pressing(&foot, RIGHT).contains(&b'E'), "on foot E still interacts");
+        // A file from before the wheel's section gets E there, even though Everywhere uses E.
+        let mut old = String::new();
+        let mut in_wheel = false;
+        for line in table::default_text().lines() {
+            if line.starts_with('[') {
+                in_wheel = line.trim() == "[Weapon wheel]";
+            }
+            if !in_wheel {
+                old.push_str(line);
+                old.push('\n');
+            }
+        }
+        assert!(!old.contains("[Weapon wheel]") && !old.contains("use_item"));
+        let foot = parse(&old, false).unwrap();
+        assert_eq!(pressing(foot.wheel(), LEFT_STICK), [b'E', 0x11]);
     }
 
     #[test]

@@ -2659,8 +2659,13 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     );
     let driving = matches!(seat, Seat::Driver | Seat::BoatDriver);
     let cinematic = driving && any_cinematic;
-    // Hotwire: the keys for this situation (the same set throughout with a VODKA bindings.ini).
-    let sb = b.situation(seat, !in_world);
+    // Hotwire: the keys for this situation (the same set throughout with a VODKA bindings.ini);
+    // the weapon wheel on foot has its own on top of the On foot keys.
+    let sb = if in_world && radial_wheel && matches!(seat, Seat::None | Seat::Passenger) {
+        b.wheel()
+    } else {
+        b.situation(seat, !in_world)
+    };
     let (sprint_buttons, sprint_tap_release) =
         lock_sprint().sample(b, held, ui == UiMode::None && !driving && seat != Seat::AircraftPilot, now);
 

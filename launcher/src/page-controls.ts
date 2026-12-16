@@ -109,6 +109,7 @@ const PAD_AT_THE_WHEEL: Record<string, string> = {
 function hwCategory(key: string): Category {
   const [section, id] = key.split('.')
   if (section === 'menus') return 'menus'
+  if (section === 'wheel') return id.startsWith('dpad_') ? 'menus' : 'combat'
   if (section === 'everywhere') return id === 'look_behind' ? 'combat' : id === 'interact' ? 'vehicle' : id === 'mouse_stick' ? 'special' : 'menus'
   if (/^(walk_|sprint|jump|crouch|dive|auto_sprint|gas|brake|steer_|handbrake|lean_|throttle_|yaw_|pitch_|roll_)/.test(id)) return 'move'
   if (/^(aim|shoot|fire|reload|cover|weapon_wheel|wheel|focus|quick_throw|switch_shoulder)$/.test(id)) return 'combat'
