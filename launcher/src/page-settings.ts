@@ -32,7 +32,7 @@ let loadedFor = ''
 
 function category(def: Definition): string {
   const k = def.key
-  if (/^counter_|^panel_scale$/.test(k)) return 'counter'
+  if (/^counter_|^panel_scale$|^perf_alerts$/.test(k)) return 'counter'
   if (/^(nvapi|async_compute|transfer_queues|vrs_|pipeline|keep_graphics|graphics_quality_preset|desired_fps)/.test(k)) return 'advanced'
   if (/^(language|resolution|frame_rate|sync_interval|hud_|exposure|gamma|first_person|fov|scaling_mode|map_msaa|hdr)/.test(k)) return 'display'
   if (/^(upscaler|frame_gen|reflex|taa$|sharpen|dlss|fsr|xess)/.test(k)) return 'upscale'

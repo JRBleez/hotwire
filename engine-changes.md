@@ -1,9 +1,19 @@
 # hotwire-core changes from VODKA
 
-Base: VODKA 0.7.5. Each line is one `engine:` commit. Newest first.
+Base: VODKA 0.7.6. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **Updated to VODKA 0.7.6** (`git-subtree-split: 0f331e0`). Upstream: fast-driving freeze and texture pop-in fix,
+  non-blocking logging and lower CPU submit overhead, the 8 GB VRAM spill with Ray Reconstruction fixed, NVIDIA
+  DXCache freezes warmed away, split-lighting striping and banding fixed, sun-tile guard on every GPU, SMT and hybrid
+  CPU audio kept off E-cores, HDR peak / black level / brightness / HUD brightness settings, Perf Alerts (F11) with a
+  live Limiter readout, and HUD scaling at high ASLR addresses. No shader rebuild.
+- Merge conflicts, both sides kept: `Target::PerfAlerts` beside Hotwire's `Target::Counter` (larp-game and larp-hle
+  `settings.rs`, with both sides' tests), and VODKA's reworked panel loop in `overlay.rs` with Hotwire's F9 counter
+  drawn after it.
+- Launcher: the HDR sliders show under Display & HUD and Perf Alerts under FPS Counter, from the engine's settings
+  table; `LARP_HDR_PAPER_WHITE` is cleared before launch like the other settings variables.
 - **No mouse in shops** (`menumouse.rs` `MOUSE_OFF_SCREENS`, `hotwire_cursor.rs` `wanted`): on the `shop_menu`
   screen (the gun store and the other shops) the mouse does nothing and its pointer is hidden. Shop items don't
   follow the pointer, so a click pressed whatever was selected, or Back if the pointer was over the back area. Keys
