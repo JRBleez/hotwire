@@ -9,6 +9,11 @@ Base: VODKA 0.7.5. Each line is one `engine:` commit. Newest first.
   follow the pointer, so a click pressed whatever was selected, or Back if the pointer was over the back area. Keys
   and the controller work as before, so the prompts' keys (Shift, R, Space) are the ones that work. Hover-to-select,
   clicks and drag-to-inspect for shops are planned instead.
+- **Menu hover diagnostics** (`hotwire_hover_diag.rs`, traced from `mouselook.rs` `ui_screens_before` and
+  `walk_focus`, watched from `hotwire_cursor.rs`): hover-to-select doesn't follow the pointer on the pause menu yet.
+  When the pointer moves on a menu, a `hotwire: menu hover` line (at most one a second, 80 a session) says which
+  screens took input, the point, how many focusable items and bounds were found, and whether an item was focused and
+  taken. If the title's menu focus hook never runs on a screen, that is logged once instead.
 
 ## 0.7.2
 

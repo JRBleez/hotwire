@@ -89,6 +89,30 @@ fn note_screen() {
     }
 }
 
+/// Diagnostics: the pointer moved on a menu for a while but the title's menu focus hook
+/// (hover-to-select) never ran, logged once per screen.
+fn watch_hover(ui: UiMode) {
+    use crate::mouselook::hotwire_hover_diag as hd;
+    // (pointer moves seen, hook runs seen, first move the hook hasn't answered)
+    static SEEN: std::sync::Mutex<(u64, u64, Option<std::time::Instant>)> = std::sync::Mutex::new((0, 0, None));
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let (moves, calls) = (mm::hover_seq(), hd::menu_calls());
+    if ui != UiMode::Menu || mm::mouse_off_here() || calls != seen.1 {
+        *seen = (moves, calls, None);
+        return;
+    }
+    if moves != seen.0 {
+        seen.0 = moves;
+        if seen.2.is_none() {
+            seen.2 = Some(std::time::Instant::now());
+        }
+    }
+    if seen.2.is_some_and(|t| t.elapsed() > std::time::Duration::from_millis(1500)) {
+        seen.2 = None;
+        hd::note_hook_silent(crate::mouselook::menu_or_paused().unwrap_or("?"));
+    }
+}
+
 fn opted_out() -> bool {
     static OFF: OnceLock<bool> = OnceLock::new();
     *OFF.get_or_init(|| {
@@ -276,6 +300,7 @@ pub(super) fn poll(hwnd: HWND, ui: UiMode) {
     }
     note_screen();
     let ui = effective(ui);
+    watch_hover(ui);
     let before = LAST_UI.swap(ui_code(ui), Relaxed);
     if before == ui_code(UiMode::None) && ui != UiMode::None {
         centre(hwnd);

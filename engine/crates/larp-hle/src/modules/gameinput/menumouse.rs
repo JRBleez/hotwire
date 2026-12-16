@@ -95,6 +95,11 @@ pub(crate) fn place_quietly(norm: [f32; 2]) {
     CURSOR_Y.store(norm[1].to_bits(), Ordering::Relaxed);
 }
 
+/// Hotwire: how many times the pointer has moved on a menu (diagnostics).
+pub(crate) fn hover_seq() -> u64 {
+    HOVER_SEQ.load(Ordering::Relaxed)
+}
+
 /// The cursor, if it moved since a menu last took it.
 pub fn take_hover_if_moved() -> Option<[f32; 2]> {
     let seq = HOVER_SEQ.load(Ordering::Acquire);

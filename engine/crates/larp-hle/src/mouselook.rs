@@ -1062,6 +1062,10 @@ use crate::modules::gameinput::menumouse::{self as mm, UiMode};
 // Hotwire: whether the mouse is over the map's side list (the only place the map shows a pointer).
 #[path = "hotwire_map_hover.rs"]
 mod hotwire_map_hover;
+// Hotwire: hover-to-select diagnostics.
+#[path = "hotwire_hover_diag.rs"]
+pub(crate) mod hotwire_hover_diag;
+use hotwire_hover_diag as hd;
 pub use hotwire_map_hover::pointer_over_list as map_pointer_over_list;
 
 /// What the mouse is for now: the map, a menu, or the world (also with F10
@@ -1621,6 +1625,7 @@ unsafe fn walk_focus(
         if (1..=256).contains(&count) && ptr_ok(children) {
             for i in 0..count {
                 let child = ((children + (i * 8) as u64) as *const u64).read_unaligned();
+                hd::with(|t| t.nodes += 1); // Hotwire
                 if !focus_input_active(child) {
                     continue;
                 }
@@ -1635,13 +1640,17 @@ unsafe fn walk_focus(
                 if focusable(child) == 0 {
                     continue;
                 }
+                hd::with(|t| t.focusable += 1); // Hotwire
                 if ((child + list_at) as *const u32).read_unaligned() != 0 {
                     let clip = widget_bounds(base, w);
+                    hd::with(|t| t.lists += 1); // Hotwire
+                    hd::rect(clip);
                     if let Some((id0, area)) = hovered_list_item(base, w, px, py, 0, clip) {
+                        hd::with(|t| t.list_hits += 1); // Hotwire
                         consider(best, area, Hover::ListItem { mgr, root, list: child, list_widget: w, id0 });
                     }
                 } else if sub == 0
-                    && let Some(bounds) = widget_bounds(base, w)
+                    && let Some(bounds) = { let b = widget_bounds(base, w); hd::rect(b); b } // Hotwire: traced
                     && let Some(area) = rect_area_at(bounds, px, py)
                 {
                     consider(best, area, Hover::Widget { mgr, root, widget: w });
@@ -1673,13 +1682,19 @@ unsafe extern "C" fn ui_screens_before(regs: *mut Regs) {
         }
         UiMode::Menu => hotwire_map_hover::clear(),
     }
+    hd::MENU_CALLS.fetch_add(1, Ordering::Relaxed); // Hotwire
     let Some([nx, ny]) = mm::take_hover_if_moved() else { return };
+    let traced = hd::begin(nx, ny); // Hotwire
     let base = BASE.load(Ordering::Acquire);
     // SAFETY: `callhook`'s saved registers.
     let regs = unsafe { &*regs };
     let count = regs.rcx as u32 as usize;
     let screens = regs.rdx;
     if base == 0 || !(1..=64).contains(&count) || !ptr_ok(screens) {
+        if traced {
+            hd::with(|t| t.screens = format!("count={count} screens_ok={}", ptr_ok(screens)));
+            hd::end("no screens");
+        }
         return;
     }
     let _ = std::panic::catch_unwind(|| {
@@ -1695,21 +1710,30 @@ unsafe extern "C" fn ui_screens_before(regs: *mut Regs) {
                 let kind = ((wrapper + 8) as *const u8).read();
                 let obj = (wrapper as *const u64).read_unaligned();
                 if kind > 1 || !focus_input_active(obj) {
+                    hd::screen(i, kind, kind <= 1 && focus_input_active(obj), None, None); // Hotwire
                     continue;
                 }
                 let Some(root_w) = widget_from_holder(((obj + 0x30) as *const u64).read_unaligned()) else {
+                    hd::screen(i, kind, true, None, None); // Hotwire
                     continue;
                 };
                 if !widget_visible(root_w) {
+                    hd::screen(i, kind, true, Some(false), None); // Hotwire
                     continue;
                 }
-                let (px, py) = match widget_bounds(base, top_root_widget(root_w)) {
+                let root_bounds = widget_bounds(base, top_root_widget(root_w));
+                hd::screen(i, kind, true, Some(true), root_bounds); // Hotwire
+                let (px, py) = match root_bounds {
                     Some([rx, ry, rw, rh]) => (rx + nx * rw, ry + ny * rh),
                     None => (nx, ny),
                 };
                 walk_focus(base, kind == 1, obj, obj, px, py, 0, &mut best);
             }
-            let Some((_, hover)) = best else { return };
+            let Some((_, hover)) = best else {
+                hd::end("nothing under the pointer"); // Hotwire
+                return;
+            };
+            hd::with(|t| t.result = match hover { Hover::Widget { .. } => "widget focused", Hover::ListItem { .. } => "list item focused" });
             let set_target = |mgr: bool, root: u64, widget: u64| {
                 let (at, how) = if mgr { (FWUI_MGR_SET_TARGET, 2) } else { (FWUI_CTRL_SET_TARGET, 3) };
                 let f: unsafe extern "C" fn(u64, *const HitTarget, u32) = std::mem::transmute(base + at);
@@ -1729,11 +1753,18 @@ unsafe extern "C" fn ui_screens_before(regs: *mut Regs) {
                         ((list + wanted + 4) as *mut u32).write_unaligned(u32::MAX);
                         let f: unsafe extern "C" fn(u64, u32, u8) = std::mem::transmute(base + process);
                         f(list, how, 1);
+                        // Hotwire: whether the list took it.
+                        let now = ((list + current) as *const i32).read_unaligned();
+                        hd::with(|t| t.result = if now == id0 { "list item focused" } else { "list item asked, not taken" });
+                    } else {
+                        hd::with(|t| t.result = "list item already focused");
                     }
                 }
             }
+            hd::end("");
         }
     });
+    hd::end("panicked"); // Hotwire: only if the walk stopped early
 }
 
 /// The map's and the menus' hooks, after the look's.
