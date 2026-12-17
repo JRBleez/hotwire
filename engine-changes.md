@@ -19,6 +19,8 @@ Base: VODKA 0.7.6. Each line is one `engine:` commit. Newest first.
   L3, Ctrl still works) and the rest unbound (next panel, the wheel's A/B/X/Y and D-pad). A file from before this
   section gets `E` for it even though Everywhere uses E for Interact, and the file isn't rewritten. The prompts still
   show the On foot key. `hotwire: weapon wheel keys on=…` is logged as the wheel's keys take over and hand back.
+  `hotwire: weapon wheel sends buttons=…` logs the controller buttons the title gets while the wheel is open, as
+  they change (E pressing A did not apply an outfit in 0.8.2.9).
 - Hover diagnostics: `hotwire: screen changed` now carries `focus_hook`, how many times the menus' focus hook has run,
   so a screen where it never runs (the pause menu shows as `sys_pause`) shows at a glance.
 - **Updated to VODKA 0.7.6** (`git-subtree-split: 0f331e0`). Upstream: fast-driving freeze and texture pop-in fix,
