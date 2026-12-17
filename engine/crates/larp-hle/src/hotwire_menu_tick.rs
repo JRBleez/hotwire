@@ -40,7 +40,7 @@ static LOGGED: AtomicBool = AtomicBool::new(false);
 /// The last top layer logged for each manager, and how many lines so far.
 static LAST_LAYER: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 static LINES: AtomicU32 = AtomicU32::new(0);
-const MAX_LINES: u32 = 60;
+const MAX_LINES: u32 = 120;
 
 fn enabled() -> bool {
     !matches!(std::env::var("HOTWIRE_MENU_HOVER").as_deref(), Ok("0") | Ok("off") | Ok("false"))
@@ -67,7 +67,16 @@ fn is_mgr(base: u64, at: u64) -> bool {
     ptr_ok(at) && read_u64(at) == Some(base + MGR_VTABLE as u64)
 }
 
+/// The thread that ran the screen stack's message handler last (the menus' UI thread).
+static MSG_THREAD: AtomicU32 = AtomicU32::new(0);
+
+fn thread_id() -> u32 {
+    // SAFETY: no arguments.
+    unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }
+}
+
 unsafe extern "C" fn screen_msg(regs: *mut Regs) {
+    MSG_THREAD.store(thread_id(), Ordering::Relaxed);
     let base = BASE.load(Ordering::Acquire);
     // SAFETY: `callhook`'s saved registers.
     let mgr = unsafe { (*regs).rcx };
@@ -171,6 +180,73 @@ fn log_layer(base: u64, size: u64, mgr: u64, layer: u64, n: u32, screens: u64) {
     );
 }
 
+
+/// One node of a focus tree as the probe writes it, its children after it (read-only).
+fn dump_node(base: u64, size: u64, node: u64, depth: usize, out: &mut String, budget: &mut u32) {
+    if *budget == 0 || depth > 5 {
+        return;
+    }
+    *budget -= 1;
+    let vt = read_u64(node).unwrap_or(0);
+    let count = read_u32(node + 0x68).map_or(0, |v| v & 0xffff);
+    let children = read_u64(node + 0x60).unwrap_or(0);
+    let list = read_u32(node + 0x1a8);
+    let input = read_u64(node + 0x48).and_then(|p| read_u8(p + 0x20));
+    let holder = read_u64(node + 0x30).unwrap_or(0);
+    let widget = read_u64(holder + 0x10).unwrap_or(0);
+    let wvt = read_u64(widget).unwrap_or(0);
+    let wflags = read_u32(widget + 0x148);
+    let wvis = (read_u8(widget + 0x153), read_u8(widget + 0x155));
+    let _ = write!(
+        out,
+        "\n  {:indent$}node {} vt={} n={count} list={list:?} input={input:?} widget={} wvt={} wflags={wflags:x?} wvis={wvis:?}",
+        "",
+        show(base, size, node),
+        show(base, size, vt),
+        show(base, size, widget),
+        show(base, size, wvt),
+        indent = depth * 2
+    );
+    if (1..=64).contains(&count) {
+        for i in 0..count as u64 {
+            if let Some(child) = read_u64(children + i * 8) {
+                dump_node(base, size, child, depth + 1, out, budget);
+            }
+        }
+    }
+}
+
+/// The focus block of the top screen's controller (+0x160..+0x1b0) last logged.
+static LAST_FOCUS: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+
+/// Logs the controller's focus block each time it changes (W/S moving the highlight).
+fn watch_focus(base: u64, size: u64, obj: u64) {
+    let now: Vec<u32> = (0..20u64).map(|k| read_u32(obj + 0x160 + k * 4).unwrap_or(0xdead_beef)).collect();
+    let mut last = LAST_FOCUS.lock().unwrap_or_else(|e| e.into_inner());
+    // At most one line every 300 ms and 60 in all, in case part of it ticks each frame.
+    static FOCUS_LINES: AtomicU32 = AtomicU32::new(0);
+    static LAST_AT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    if *last == now || FOCUS_LINES.load(Ordering::Relaxed) >= 60 {
+        return;
+    }
+    let mut at = LAST_AT.lock().unwrap_or_else(|e| e.into_inner());
+    if at.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(300)) {
+        return;
+    }
+    *at = Some(std::time::Instant::now());
+    FOCUS_LINES.fetch_add(1, Ordering::Relaxed);
+    let words: Vec<String> = now.iter().map(|v| format!("{v:x}")).collect();
+    let _ = size;
+    tracing::info!(
+        obj = %show(base, size, obj),
+        block = %words.join(","),
+        tick_thread = thread_id(),
+        ui_thread = MSG_THREAD.load(Ordering::Relaxed),
+        "hotwire: menu probe: focus block +0x160"
+    );
+    *last = now;
+}
+
 /// Each frame from the title's input update: logs each new top layer (read-only).
 pub(crate) fn tick() {
     let base = BASE.load(Ordering::Acquire);
@@ -184,13 +260,27 @@ pub(crate) fn tick() {
             continue;
         }
         let Some((layer, n, screens)) = top_layer(mgr) else { continue };
+        // The first screen's focus object, if it is a controller (kind 0).
+        let obj = read_u64(screens)
+            .filter(|&e| read_u8(e + 8) == Some(0))
+            .and_then(read_u64)
+            .filter(|&o| read_u64(o + 0x48).and_then(|p| read_u8(p + 0x20)) == Some(1));
+        if let Some(obj) = obj {
+            watch_focus(base, size, obj);
+        }
         if last.swap(layer, Ordering::Relaxed) == layer {
             continue;
         }
         if !LOGGED.swap(true, Ordering::Relaxed) {
-            tracing::info!("hotwire: menu probe: reading the screen stack (read-only)");
+            tracing::info!(tick_thread = thread_id(), ui_thread = MSG_THREAD.load(Ordering::Relaxed), "hotwire: menu probe: reading the screen stack (read-only)");
         }
         LINES.fetch_add(1, Ordering::Relaxed);
         log_layer(base, size, mgr, layer, n, screens);
+        if let Some(obj) = obj {
+            let mut tree = String::new();
+            let mut budget = 60;
+            dump_node(base, size, obj, 0, &mut tree, &mut budget);
+            tracing::info!(screen = crate::mouselook::menu_or_paused().unwrap_or("?"), "hotwire: menu probe: tree{tree}");
+        }
     }
 }

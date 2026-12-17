@@ -18,6 +18,9 @@ Base: VODKA 0.7.6. Each line is one `engine:` commit. Newest first.
   caught in that handler) is only read: each new top layer (stack count +0x5c, layers +0x60, top last; layer count
   +0x2c, screens +0x30; entry: object +0, kind +8) is logged as `hotwire: menu probe`, every read checked with
   `VirtualQuery`, nothing of the title's called. `HOTWIRE_MENU_HOVER=0` turns it off.
+  Probe v2 adds each new top screen's focus tree (node class, children at +0x60 / count +0x68, list flag +0x1a8,
+  input flag, widget and its class and visibility), the controller's focus block +0x160..+0x1b0 each time it changes
+  (at most every 300 ms), and the input-update and UI-message thread ids.
 - **Weapon wheel keys** (`hotwire_controls.rs` `Section::Wheel`, `hotwire_mnk.rs` `Bindings::wheel`, one line in
   `mnk.rs`): a new `[Weapon wheel]` section of `hotwire-controls.ini`, used while the wheel is open on foot (every
   panel: weapons, outfits, masks). Like Menus, the On foot keys keep working and a key set here takes over. Defaults:
