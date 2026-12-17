@@ -1664,10 +1664,13 @@ unsafe fn walk_focus(
             }
         } else if ((node + list_at) as *const u32).read_unaligned() != 0
             && let Some(w) = widget_from_holder(((node + 0x30) as *const u64).read_unaligned())
+            && { hd::with(|t| t.lists += 1); true } // Hotwire: traced
             && hotwire_menu_tick::widget_ok(base as u64, w) // Hotwire: the widget, as the title asks
             && focusable(w) != 0
+            && { hd::with(|t| t.focusable += 1); let b = widget_bounds(base, w); hd::rect(b); true }
             && let Some((id0, area)) = hovered_list_item(base, w, px, py, 0, widget_bounds(base, w))
         {
+            hd::with(|t| t.list_hits += 1); // Hotwire
             consider(best, area, Hover::ListItem { mgr, root, list: node, list_widget: w, id0 });
         }
     }

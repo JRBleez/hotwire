@@ -27,7 +27,11 @@ Base: VODKA 0.7.6. Each line is one `engine:` commit. Newest first.
   through `0x14530dc70`: call sites `0x232edcd`, `0x2330b1b`, `0x2a281fd`), and the node's +0x78 is not that widget's
   context table. Now the widget is asked, every node, widget and list row the walk reads is checked readable first,
   and the walk runs every frame from the input update only when that is the thread the screen stack's message handler
-  runs on; otherwise it logs `standing down` and leaves the menus alone.
+  runs on; otherwise it logs `standing down` and leaves the menus alone. That test proved meaningless (0.8.2.15's
+  log: the input update and the UI messages both run on a pool of worker threads that changes every frame), so the
+  walk now runs every frame from the input update. The pause menu and the map's side list are each one list node
+  with no child nodes (`list` 6 and 9); their rows are the node widget's child widgets. The probe now dumps those
+  widgets (class, visibility, `FWUI_DYN_LIST_WIDGET`, box) and the walk's list branch is traced.
 - **Weapon wheel keys** (`hotwire_controls.rs` `Section::Wheel`, `hotwire_mnk.rs` `Bindings::wheel`, one line in
   `mnk.rs`): a new `[Weapon wheel]` section of `hotwire-controls.ini`, used while the wheel is open on foot (every
   panel: weapons, outfits, masks). Like Menus, the On foot keys keep working and a key set here takes over. Defaults:

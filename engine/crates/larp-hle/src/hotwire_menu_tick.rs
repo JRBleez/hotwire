@@ -235,6 +235,46 @@ fn dump_node(base: u64, size: u64, node: u64, depth: usize, out: &mut String, bu
     }
 }
 
+/// A widget and its child widgets (+0x16c count, +0x170 list) as the probe writes them:
+/// class, visibility, whether the title calls it a list, and its box on screen.
+fn dump_widgets(base: u64, size: u64, w: u64, depth: usize, out: &mut String, budget: &mut u32) {
+    if *budget == 0 || depth > 4 || !widget_readable(w) {
+        return;
+    }
+    *budget -= 1;
+    let vt = read_u64(w).unwrap_or(0);
+    let in_image = vt >= base && vt < base + size;
+    let count = read_u32(w + 0x16c).unwrap_or(0);
+    let children = read_u64(w + 0x170).unwrap_or(0);
+    let vis = (read_u32(w + 0x148).map(|f| f & 0x400 == 0), read_u8(w + 0x153), read_u8(w + 0x155));
+    // SAFETY: a readable widget of one of the title's classes; getters only.
+    let (list, bounds) = if in_image {
+        unsafe {
+            let dyn_list: unsafe extern "C" fn(u64) -> u64 =
+                std::mem::transmute(base as usize + super::FWUI_DYN_LIST_WIDGET);
+            (dyn_list(w) != 0, super::widget_bounds(base as usize, w))
+        }
+    } else {
+        (false, None)
+    };
+    let b = bounds.map_or("-".to_owned(), |[x, y, bw, bh]| format!("{x:.0},{y:.0},{bw:.0},{bh:.0}"));
+    let _ = write!(
+        out,
+        "\n  {:indent$}widget {} vt={} n={count} list={list} vis={vis:?} box={b}",
+        "",
+        show(base, size, w),
+        show(base, size, vt),
+        indent = depth * 2
+    );
+    if in_image && (1..=64).contains(&count) {
+        for i in 0..count as u64 {
+            if let Some(c) = read_u64(children + i * 8) {
+                dump_widgets(base, size, c, depth + 1, out, budget);
+            }
+        }
+    }
+}
+
 /// The focus block of the top screen's controller (+0x160..+0x1b0) last logged.
 static LAST_FOCUS: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
 
@@ -266,20 +306,14 @@ fn watch_focus(base: u64, size: u64, obj: u64) {
     *last = now;
 }
 
-/// The hover walk on a layer, only on the menus' UI thread (the one their message
-/// handler runs on): moving the highlight changes the title's UI state.
+/// The hover walk on a layer, every frame from the title's input update.
 fn hover(mgr: u64, n: u32, screens: u64) {
     static SAID: AtomicBool = AtomicBool::new(false);
-    let ui = MSG_THREAD.load(Ordering::Relaxed);
-    let me = thread_id();
-    if ui == 0 || ui != me {
-        if !SAID.swap(true, Ordering::Relaxed) {
-            tracing::info!(tick_thread = me, ui_thread = ui, "hotwire: menu hover: standing down, the input update isn't the menus' thread");
-        }
-        return;
-    }
+    // The title runs its input update and its UI messages on a pool of worker threads
+    // (0.8.2.15's log: both change from frame to frame), so "the same thread" is no test;
+    // the input update is its own stage of the frame, before the menus take their input.
     if !SAID.swap(true, Ordering::Relaxed) {
-        tracing::info!(thread = me, mgr = %format!("{mgr:#x}"), "hotwire: menu hover: on the menus' thread, hovering");
+        tracing::info!(thread = thread_id(), ui_thread = MSG_THREAD.load(Ordering::Relaxed), mgr = %format!("{mgr:#x}"), "hotwire: menu hover: hovering every frame");
     }
     let mut regs = Regs { r11: 0, r10: 0, r9: 0, r8: 0, rdx: screens, rcx: n as u64, rax: 0, flags: 0, ret: 0 };
     // SAFETY: the registers the screens loop would have for this layer; the walk
@@ -321,6 +355,12 @@ pub(crate) fn tick() {
             let mut tree = String::new();
             let mut budget = 60;
             dump_node(base, size, obj, 0, &mut tree, &mut budget);
+            // A list node with no child nodes keeps its items as its widget's children.
+            if let Some(w) = read_u64(obj + 0x30).and_then(|h| read_u64(h + 0x10)) {
+                tree.push_str("\n  widgets:");
+                let mut wb = 80;
+                dump_widgets(base, size, w, 1, &mut tree, &mut wb);
+            }
             tracing::info!(screen = crate::mouselook::menu_or_paused().unwrap_or("?"), "hotwire: menu probe: tree{tree}");
         }
     }
