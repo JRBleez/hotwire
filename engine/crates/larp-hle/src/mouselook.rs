@@ -1669,6 +1669,9 @@ unsafe fn walk_focus(
             && focusable(w) != 0
             && { hd::with(|t| t.focusable += 1); let b = widget_bounds(base, w); hd::rect(b); true }
             && let Some((id0, area)) = hovered_list_item(base, w, px, py, 0, widget_bounds(base, w))
+                // Hotwire: a fixed list (the pause menu, the map's side list) isn't a dynamic
+                // list to the title; its rows are the widget's own rows, by position.
+                .or_else(|| hotwire_menu_tick::static_row_at(base as u64, w, px, py))
         {
             hd::with(|t| t.list_hits += 1); // Hotwire
             consider(best, area, Hover::ListItem { mgr, root, list: node, list_widget: w, id0 });

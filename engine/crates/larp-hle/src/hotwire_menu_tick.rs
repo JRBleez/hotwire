@@ -275,6 +275,39 @@ fn dump_widgets(base: u64, size: u64, w: u64, depth: usize, out: &mut String, bu
     }
 }
 
+/// The row of a fixed list (a list node with no child nodes, like the pause menu or
+/// the map's side list) under the point: its position among the list widget's rows
+/// (children with the row highlight, `ROW_HIGHLIGHT_VTABLE`) and the row's area.
+/// Hidden rows don't count, so the position matches the list's own count.
+pub(crate) fn static_row_at(base: u64, list_widget: u64, px: f32, py: f32) -> Option<(i32, f32)> {
+    let size = image_size(base);
+    let count = read_u32(list_widget + 0x16c)?;
+    let rows = read_u64(list_widget + 0x170)?;
+    if !(1..=64).contains(&count) {
+        return None;
+    }
+    let mut index = 0;
+    for i in 0..count as u64 {
+        let Some(row) = read_u64(rows + i * 8) else { continue };
+        if !widget_readable(row) || !read_u64(row).is_some_and(|vt| vt >= base && vt < base + size) {
+            continue;
+        }
+        // SAFETY: a readable widget of the title's.
+        let shown = unsafe { super::widget_visible(row) };
+        if !shown || !unsafe { super::row_has_highlight(base as usize, row) } {
+            continue;
+        }
+        // SAFETY: as above; a getter.
+        if let Some(b) = unsafe { super::widget_bounds(base as usize, row) }
+            && let Some(area) = super::rect_area_at(b, px, py)
+        {
+            return Some((index, area));
+        }
+        index += 1;
+    }
+    None
+}
+
 /// The focus block of the top screen's controller (+0x160..+0x1b0) last logged.
 static LAST_FOCUS: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
 

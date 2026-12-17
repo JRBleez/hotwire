@@ -4,6 +4,13 @@ Base: VODKA 0.7.6. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **Frame-rate cap 45 and 50** (`larp-game` `settings.rs` `frame_rate` choices): the launcher's Game settings and F10
+  offer 20, 30, 40, 45, 50 and 60. The pacer takes any whole rate (`larp-gpu` `frame.rs`).
+- **Fixed-list hover** (`hotwire_menu_tick.rs` `static_row_at`, from `walk_focus`'s list branch): the pause menu is one
+  list node (count 6 at +0x1a8) whose widget (`0x631ad00`) holds its rows (`0x6310470`, each with the row highlight
+  `0x61a0f90`, 960x128 at 144 px steps); `FWUI_DYN_LIST_WIDGET` says it isn't a dynamic list, so `hovered_list_item`
+  found nothing. The row under the pointer is now taken by position among the shown highlighted rows and focused
+  the way VODKA focuses a list item (+0x180 wanted, `FWUI_CTRL_PROCESS_FOCUS`); the trace says whether it was taken.
 - **The wheel's "next wheel" (weapons/items) from keys** (`native_actions.rs` `SLOT_WHEEL_SWITCH_HUD`,
   `HASH_HUD_QUICK_SELECT_NEXT_WHEEL` `0x7bf44e8b`; `mnk.rs` `wheel_rb_held`): with keys in use the title takes the
   wheel's RB from its keyboard device, not the pad, so the RB our keys sent was ignored (a controller's worked). The
