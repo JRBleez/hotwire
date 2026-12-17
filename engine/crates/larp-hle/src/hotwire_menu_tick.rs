@@ -124,6 +124,25 @@ fn read_u8(at: u64) -> Option<u8> {
     readable(at, 1).then(|| unsafe { (at as *const u8).read() })
 }
 
+/// Hotwire's walk: a focus node it may read (its first 0x1b0 bytes, its +0x48 block).
+pub(crate) fn node_ok(node: u64) -> bool {
+    readable(node, 0x1b0) && read_u64(node + 0x48).is_some_and(|p| readable(p, 0x28))
+}
+
+/// Hotwire's walk: a widget it may read (through its child list at +0x170).
+pub(crate) fn widget_readable(w: u64) -> bool {
+    readable(w, 0x178) && read_u64(w + 0x170).is_none_or(|c| c == 0 || readable(c, 8))
+}
+
+/// Hotwire's walk: a widget whose class is the title's and whose context table
+/// (+0x78, what the focusable check looks up) is readable.
+pub(crate) fn widget_ok(base: u64, w: u64) -> bool {
+    let size = image_size(base);
+    readable(w, 0x158)
+        && read_u64(w).is_some_and(|vt| vt >= base && vt < base + size)
+        && read_u64(w + 0x78).is_some_and(|t| readable(t, 0x10))
+}
+
 /// The image's size, from its PE header.
 fn image_size(base: u64) -> u64 {
     let nt = read_u32(base + 0x3c).map_or(0, u64::from);
@@ -247,6 +266,27 @@ fn watch_focus(base: u64, size: u64, obj: u64) {
     *last = now;
 }
 
+/// The hover walk on a layer, only on the menus' UI thread (the one their message
+/// handler runs on): moving the highlight changes the title's UI state.
+fn hover(mgr: u64, n: u32, screens: u64) {
+    static SAID: AtomicBool = AtomicBool::new(false);
+    let ui = MSG_THREAD.load(Ordering::Relaxed);
+    let me = thread_id();
+    if ui == 0 || ui != me {
+        if !SAID.swap(true, Ordering::Relaxed) {
+            tracing::info!(tick_thread = me, ui_thread = ui, "hotwire: menu hover: standing down, the input update isn't the menus' thread");
+        }
+        return;
+    }
+    if !SAID.swap(true, Ordering::Relaxed) {
+        tracing::info!(thread = me, mgr = %format!("{mgr:#x}"), "hotwire: menu hover: on the menus' thread, hovering");
+    }
+    let mut regs = Regs { r11: 0, r10: 0, r9: 0, r8: 0, rdx: screens, rcx: n as u64, rax: 0, flags: 0, ret: 0 };
+    // SAFETY: the registers the screens loop would have for this layer; the walk
+    // checks each node and widget it reads.
+    unsafe { super::ui_screens_before(&mut regs) };
+}
+
 /// Each frame from the title's input update: logs each new top layer (read-only).
 pub(crate) fn tick() {
     let base = BASE.load(Ordering::Acquire);
@@ -267,6 +307,7 @@ pub(crate) fn tick() {
             .filter(|&o| read_u64(o + 0x48).and_then(|p| read_u8(p + 0x20)) == Some(1));
         if let Some(obj) = obj {
             watch_focus(base, size, obj);
+            hover(mgr, n, screens);
         }
         if last.swap(layer, Ordering::Relaxed) == layer {
             continue;

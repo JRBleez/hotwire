@@ -1554,7 +1554,7 @@ unsafe fn hovered_list_item(
 ) -> Option<(i32, f32)> {
     // SAFETY: live widgets; the prologues checked.
     unsafe {
-        if depth > 5 || !widget_visible(root) {
+        if depth > 5 || !hotwire_menu_tick::widget_readable(root) || !widget_visible(root) {
             return None;
         }
         let count = ((root + 0x16c) as *const i32).read_unaligned();
@@ -1576,7 +1576,7 @@ unsafe fn hovered_list_item(
         let mut best: Option<(i32, f32)> = None;
         for i in 0..count as usize {
             let child = ((children + (i * 8) as u64) as *const u64).read_unaligned();
-            if !widget_visible(child) {
+            if !hotwire_menu_tick::widget_readable(child) || !widget_visible(child) {
                 continue;
             }
             if let Some((id, area)) = hovered_list_item(base, child, px, py, depth + 1, clip)
@@ -1619,7 +1619,7 @@ unsafe fn walk_focus(
         if mgr { (0x58, 0x60, 0x198, base + FWUI_IS_FOCUSABLE_2) } else { (0x60, 0x68, 0x1a8, base + FWUI_IS_FOCUSABLE_1) };
     // SAFETY: live focus nodes (checked as they are reached); prologues checked.
     unsafe {
-        if depth > 6 || !focus_input_active(node) {
+        if depth > 6 || !hotwire_menu_tick::node_ok(node) || !focus_input_active(node) {
             return;
         }
         let focusable: unsafe extern "C" fn(u64) -> u8 = std::mem::transmute(focusable);
@@ -1629,7 +1629,7 @@ unsafe fn walk_focus(
             for i in 0..count {
                 let child = ((children + (i * 8) as u64) as *const u64).read_unaligned();
                 hd::with(|t| t.nodes += 1); // Hotwire
-                if !focus_input_active(child) {
+                if !hotwire_menu_tick::node_ok(child) || !focus_input_active(child) {
                     continue;
                 }
                 let Some(w) = widget_from_holder(((child + 0x30) as *const u64).read_unaligned()) else { continue };
@@ -1640,7 +1640,10 @@ unsafe fn walk_focus(
                 if sub > 0 {
                     walk_focus(base, mgr, root, child, px, py, depth + 1, best);
                 }
-                if focusable(child) == 0 {
+                // Hotwire: the title asks this of the child's widget (`0x232edcd`, `0x2a281fd`:
+                // holder +0x30 through `0x14530dc70`), not the child; the child's +0x78 is
+                // something else (0.8.2.8 crashed reading it).
+                if !hotwire_menu_tick::widget_ok(base as u64, w) || focusable(w) == 0 {
                     continue;
                 }
                 hd::with(|t| t.focusable += 1); // Hotwire
@@ -1660,8 +1663,9 @@ unsafe fn walk_focus(
                 }
             }
         } else if ((node + list_at) as *const u32).read_unaligned() != 0
-            && focusable(node) != 0
             && let Some(w) = widget_from_holder(((node + 0x30) as *const u64).read_unaligned())
+            && hotwire_menu_tick::widget_ok(base as u64, w) // Hotwire: the widget, as the title asks
+            && focusable(w) != 0
             && let Some((id0, area)) = hovered_list_item(base, w, px, py, 0, widget_bounds(base, w))
         {
             consider(best, area, Hover::ListItem { mgr, root, list: node, list_widget: w, id0 });

@@ -21,6 +21,13 @@ Base: VODKA 0.7.6. Each line is one `engine:` commit. Newest first.
   Probe v2 adds each new top screen's focus tree (node class, children at +0x60 / count +0x68, list flag +0x1a8,
   input flag, widget and its class and visibility), the controller's focus block +0x160..+0x1b0 each time it changes
   (at most every 300 ms), and the input-update and UI-message thread ids.
+- **Menu hover rebuilt (experimental)** (`mouselook.rs` `walk_focus` / `hovered_list_item`, `hotwire_menu_tick.rs`
+  `hover`, `node_ok`, `widget_ok`, `widget_readable`): the 0.8.2.8 crash was VODKA's walk asking
+  `FWUI_IS_FOCUSABLE_1` / `_2` about the child focus node; the title asks it about the child's widget (holder +0x30
+  through `0x14530dc70`: call sites `0x232edcd`, `0x2330b1b`, `0x2a281fd`), and the node's +0x78 is not that widget's
+  context table. Now the widget is asked, every node, widget and list row the walk reads is checked readable first,
+  and the walk runs every frame from the input update only when that is the thread the screen stack's message handler
+  runs on; otherwise it logs `standing down` and leaves the menus alone.
 - **Weapon wheel keys** (`hotwire_controls.rs` `Section::Wheel`, `hotwire_mnk.rs` `Bindings::wheel`, one line in
   `mnk.rs`): a new `[Weapon wheel]` section of `hotwire-controls.ini`, used while the wheel is open on foot (every
   panel: weapons, outfits, masks). Like Menus, the On foot keys keep working and a key set here takes over. Defaults:
