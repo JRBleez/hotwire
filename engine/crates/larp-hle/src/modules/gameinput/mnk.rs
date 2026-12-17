@@ -2730,7 +2730,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     let pad = m.triggers.finish(pad, on_foot && !unlocked);
     // Hotwire: what the weapon wheel is sent (diagnostics).
     if in_world && radial_wheel {
-        hotwire::note_wheel_buttons(pad.buttons);
+        hotwire::note_wheel_buttons(pad.pad.buttons);
     }
     Some(pad)
 }
