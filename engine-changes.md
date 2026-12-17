@@ -4,6 +4,12 @@ Base: VODKA 0.7.6. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **The wheel's "next wheel" (weapons/items) from keys** (`native_actions.rs` `SLOT_WHEEL_SWITCH_HUD`,
+  `HASH_HUD_QUICK_SELECT_NEXT_WHEEL` `0x7bf44e8b`; `mnk.rs` `wheel_rb_held`): with keys in use the title takes the
+  wheel's RB from its keyboard device, not the pad, so the RB our keys sent was ignored (a controller's worked). The
+  control's hash sits beside `INPUT_HUD_QUICK_SELECT_NEXT_ITEM`/`PREV_ITEM` in the title's control list (`0x6191e5c`).
+  It is now patched like those two and fed while the wheel is open and a key sends RB (cover, `Ctrl` by default, or the
+  Weapon wheel tab's Next panel). Needs `NativeActions = 1`.
 - **Menu probe (read-only)** (`hotwire_menu_tick.rs`, installed from `mouselook.rs`, ticked from `native_actions.rs`
   `input_update`): VODKA's hover walk sat on `UI_SCREENS_LOOP` (`0x22bf310`), which only runs when the screen stack
   changes (its one caller, `0x583fe00`, is reached from the stack manager's UI message handler `0x583f9b0`); on this

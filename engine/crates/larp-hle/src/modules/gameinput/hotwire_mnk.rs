@@ -87,6 +87,9 @@ impl Bindings {
 pub(super) fn note_wheel(on: bool) {
     use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
     static ON: AtomicBool = AtomicBool::new(false);
+    if !on {
+        WHEEL_BUTTONS.store(0, Relaxed);
+    }
     if ON.swap(on, Relaxed) != on {
         tracing::info!(on, "hotwire: weapon wheel keys");
     }
@@ -94,11 +97,17 @@ pub(super) fn note_wheel(on: bool) {
 
 /// Logs the controller buttons sent while the weapon wheel is open, each time they change
 /// (diagnostics: which button a wheel key reaches the title as). 200 lines a session.
+static WHEEL_BUTTONS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The controller buttons the open weapon wheel gets now (0 with it closed).
+pub(super) fn wheel_buttons() -> u32 {
+    WHEEL_BUTTONS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub(super) fn note_wheel_buttons(buttons: u32) {
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
-    static LAST: AtomicU32 = AtomicU32::new(0);
     static LINES: AtomicU32 = AtomicU32::new(0);
-    if LAST.swap(buttons, Relaxed) != buttons && LINES.fetch_add(1, Relaxed) < 200 {
+    if WHEEL_BUTTONS.swap(buttons, Relaxed) != buttons && LINES.fetch_add(1, Relaxed) < 200 {
         tracing::info!(buttons = %format!("{buttons:#06x}"), "hotwire: weapon wheel sends");
     }
 }

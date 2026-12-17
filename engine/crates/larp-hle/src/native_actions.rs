@@ -110,7 +110,7 @@ const HASH_SCRIPT_RT: u32 = joaat("INPUT_SCRIPT_RT");
 // Drill-specific controls identified by @Strykus in PR #1084.
 const DEFAULT_DRILL_SIGNATURE: [u32; 3] = [0x296A_FCEA, 0xB291_5FE0, 0x597C_337F];
 
-/// Button copy sources (`0x1020..=0x1028`) and analog combo sources (`0x2200..=0x2208`).
+/// Button copy sources (`0x1020..=0x1029`) and analog combo sources (`0x2200..=0x2209`).
 /// Never overlaps `0x1040`/`0x1041` (cursor buttons).
 const BUTTON_SRC_BASE: u32 = 0x1020;
 const COMBO_SRC_BASE: u32 = 0x2200;
@@ -127,6 +127,9 @@ const HASH_PREV_WEAPON: u32 = 0xcc10_75a7;
 const HASH_JUMP: u32 = 0xd9d0_e1c0;
 const HASH_HUD_QUICK_SELECT_NEXT_ITEM: u32 = 0x1dfc_62af;
 const HASH_HUD_QUICK_SELECT_PREV_ITEM: u32 = 0x038a_c8cf;
+/// Hotwire: the wheel's "next wheel" (weapons to items, RB), found beside the two above in
+/// the title's control list.
+const HASH_HUD_QUICK_SELECT_NEXT_WHEEL: u32 = 0x7bf4_4e8b;
 const HASH_VEH_HEADLIGHT_NEXT: u32 = 0xde54_e22b;
 const HASH_QUICK_THROW_AIM: u32 = 0x2bec_bdec;
 const HASH_DETONATE: u32 = 0x7384_6677;
@@ -293,11 +296,15 @@ const SLOT_QUICK_THROW: usize = 5;
 const SLOT_SWITCH_SHOULDER: usize = 6;
 const SLOT_DIVE: usize = 7;
 const SLOT_VEHICLE_AIM: usize = 8;
-const SLOT_COUNT: usize = 9;
+/// Hotwire: the wheel's next wheel (weapons/items) while its RB key is held.
+const SLOT_WHEEL_SWITCH_HUD: usize = 9;
+const SLOT_COUNT: usize = 10;
 
 /// Existing-mapping actions to patch: `(control_hash, slot, label)`.
-const PATCH_TARGETS: [(u32, usize, &str); 9] = [
+const PATCH_TARGETS: [(u32, usize, &str); 10] = [
     (HASH_HUD_QUICK_SELECT_NEXT_ITEM, SLOT_WHEEL_NEXT_HUD, "INPUT_HUD_QUICK_SELECT_NEXT_ITEM"),
+    // Hotwire: with keys in use the title takes the wheel's RB from here, not the pad.
+    (HASH_HUD_QUICK_SELECT_NEXT_WHEEL, SLOT_WHEEL_SWITCH_HUD, "INPUT_HUD_QUICK_SELECT_NEXT_WHEEL"),
     (HASH_HUD_QUICK_SELECT_PREV_ITEM, SLOT_WHEEL_PREV_HUD, "INPUT_HUD_QUICK_SELECT_PREV_ITEM"),
     (HASH_VEH_HEADLIGHT_NEXT, SLOT_HEADLIGHTS, "INPUT_VEH_HEADLIGHT_NEXT"),
     (HASH_QUICK_THROW_AIM, SLOT_QUICK_THROW, "INPUT_QUICK_THROW_AIM"),
@@ -1822,6 +1829,7 @@ unsafe fn feed_slots(base: usize, cfg: mnk::NativeActionSettings, in_world: bool
         in_world && vk_down(cfg.switch_shoulder),     // SLOT_SWITCH_SHOULDER
         in_world && vk_down(cfg.dive),                // SLOT_DIVE
         vehicle_aim,                                 // SLOT_VEHICLE_AIM
+        radial && mnk::wheel_rb_held(),              // SLOT_WHEEL_SWITCH_HUD (Hotwire)
     ];
 
     // SAFETY: verified `KBM_SET_SOURCE` prologue and `KBM_DEVICE` address.
@@ -2029,6 +2037,7 @@ mod tests {
         assert_eq!(joaat("INPUT_JUMP"), HASH_JUMP);
         assert_eq!(joaat("INPUT_HUD_QUICK_SELECT_NEXT_ITEM"), HASH_HUD_QUICK_SELECT_NEXT_ITEM);
         assert_eq!(joaat("INPUT_HUD_QUICK_SELECT_PREV_ITEM"), HASH_HUD_QUICK_SELECT_PREV_ITEM);
+        assert_eq!(joaat("INPUT_HUD_QUICK_SELECT_NEXT_WHEEL"), HASH_HUD_QUICK_SELECT_NEXT_WHEEL);
         assert_eq!(joaat("INPUT_VEH_HEADLIGHT_NEXT"), HASH_VEH_HEADLIGHT_NEXT);
         assert_eq!(joaat("INPUT_QUICK_THROW_AIM"), HASH_QUICK_THROW_AIM);
         assert_eq!(joaat("INPUT_DETONATE"), HASH_DETONATE);

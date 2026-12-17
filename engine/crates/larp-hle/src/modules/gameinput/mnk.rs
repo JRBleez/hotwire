@@ -1795,6 +1795,11 @@ pub(crate) fn set_native_actions_enabled(on: bool) -> Result<PathBuf, String> {
     mutate_key("NativeActions", &["native_actions"], if on { "1" } else { "0" })
 }
 
+/// Hotwire: a key sends RB on the open weapon wheel now (its next wheel, weapons/items).
+pub(crate) fn wheel_rb_held() -> bool {
+    hotwire::wheel_buttons() & RIGHT_SHOULDER != 0
+}
+
 pub(crate) fn wheel_weapon_switch_enabled() -> bool {
     load_bindings().is_some_and(|b| b.native_actions.wheel_weapon_switch)
 }
