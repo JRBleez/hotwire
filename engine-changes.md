@@ -11,6 +11,11 @@ Base: VODKA 0.7.6. Each line is one `engine:` commit. Newest first.
   `0x61a0f90`, 960x128 at 144 px steps); `FWUI_DYN_LIST_WIDGET` says it isn't a dynamic list, so `hovered_list_item`
   found nothing. The row under the pointer is now taken by position among the shown highlighted rows and focused
   the way VODKA focuses a list item (+0x180 wanted, `FWUI_CTRL_PROCESS_FOCUS`); the trace says whether it was taken.
+- **One hover walk a frame over every layer on screen** (`hotwire_menu_tick.rs` `tick` / `hover`): on the map two
+  managers' layers are up together (the map and its side list); walking each in turn made the side-list result flip
+  between "list item" and "nothing" every frame (0.8.2.17), so the pointer and the map's cursor fought and clicks set
+  waypoints. Their screens now go to the walk as one list, as the title's own loop sees a stack. The probe's 120-line
+  log budget no longer stops the hover once spent.
 - **The wheel's "next wheel" (weapons/items) from keys** (`native_actions.rs` `SLOT_WHEEL_SWITCH_HUD`,
   `HASH_HUD_QUICK_SELECT_NEXT_WHEEL` `0x7bf44e8b`; `mnk.rs` `wheel_rb_held`): with keys in use the title takes the
   wheel's RB from its keyboard device, not the pad, so the RB our keys sent was ignored (a controller's worked). The

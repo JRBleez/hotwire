@@ -339,42 +339,67 @@ fn watch_focus(base: u64, size: u64, obj: u64) {
     *last = now;
 }
 
-/// The hover walk on a layer, every frame from the title's input update.
-fn hover(mgr: u64, n: u32, screens: u64) {
+/// The hover walk on every layer on screen at once (their screens in one list, as the
+/// title's own loop sees a stack), every frame from the title's input update. One walk
+/// a frame: on the map, two managers' layers are up together (the map and its side
+/// list) and walking them one at a time made each overwrite the other (0.8.2.17).
+fn hover(entries: &[u64]) {
     static SAID: AtomicBool = AtomicBool::new(false);
     // The title runs its input update and its UI messages on a pool of worker threads
     // (0.8.2.15's log: both change from frame to frame), so "the same thread" is no test;
     // the input update is its own stage of the frame, before the menus take their input.
     if !SAID.swap(true, Ordering::Relaxed) {
-        tracing::info!(thread = thread_id(), ui_thread = MSG_THREAD.load(Ordering::Relaxed), mgr = %format!("{mgr:#x}"), "hotwire: menu hover: hovering every frame");
+        tracing::info!(thread = thread_id(), ui_thread = MSG_THREAD.load(Ordering::Relaxed), screens = entries.len(), "hotwire: menu hover: hovering every frame");
     }
-    let mut regs = Regs { r11: 0, r10: 0, r9: 0, r8: 0, rdx: screens, rcx: n as u64, rax: 0, flags: 0, ret: 0 };
-    // SAFETY: the registers the screens loop would have for this layer; the walk
-    // checks each node and widget it reads.
+    let mut regs = Regs {
+        r11: 0,
+        r10: 0,
+        r9: 0,
+        r8: 0,
+        rdx: entries.as_ptr() as u64,
+        rcx: entries.len() as u64,
+        rax: 0,
+        flags: 0,
+        ret: 0,
+    };
+    // SAFETY: a screens list like the one the screens loop gets (entries read from the
+    // live layers this frame); the walk checks each node and widget it reads.
     unsafe { super::ui_screens_before(&mut regs) };
 }
 
-/// Each frame from the title's input update: logs each new top layer (read-only).
+/// Each frame from the title's input update: the hover walk on every layer on screen,
+/// and the probe's log of each new top layer (read-only).
 pub(crate) fn tick() {
     let base = BASE.load(Ordering::Acquire);
-    if base == 0 || ui_mode() == UiMode::None || LINES.load(Ordering::Relaxed) >= MAX_LINES {
+    if base == 0 || ui_mode() == UiMode::None {
         return;
     }
     let size = image_size(base);
+    let logging = LINES.load(Ordering::Relaxed) < MAX_LINES;
+    let mut entries: Vec<u64> = Vec::new();
     for (m, last) in MGRS.iter().zip(&LAST_LAYER) {
         let mgr = m.load(Ordering::Acquire);
         if mgr == 0 || !is_mgr(base, mgr) {
             continue;
         }
         let Some((layer, n, screens)) = top_layer(mgr) else { continue };
-        // The first screen's focus object, if it is a controller (kind 0).
+        // The first screen's focus object, if it is a controller (kind 0) taking input.
         let obj = read_u64(screens)
             .filter(|&e| read_u8(e + 8) == Some(0))
             .and_then(read_u64)
             .filter(|&o| read_u64(o + 0x48).and_then(|p| read_u8(p + 0x20)) == Some(1));
+        if obj.is_some() {
+            for e in (0..n as u64).filter_map(|i| read_u64(screens + i * 8)) {
+                if !entries.contains(&e) {
+                    entries.push(e);
+                }
+            }
+        }
+        if !logging {
+            continue;
+        }
         if let Some(obj) = obj {
             watch_focus(base, size, obj);
-            hover(mgr, n, screens);
         }
         if last.swap(layer, Ordering::Relaxed) == layer {
             continue;
@@ -396,5 +421,8 @@ pub(crate) fn tick() {
             }
             tracing::info!(screen = crate::mouselook::menu_or_paused().unwrap_or("?"), "hotwire: menu probe: tree{tree}");
         }
+    }
+    if !entries.is_empty() && entries.len() <= 64 {
+        hover(&entries);
     }
 }
