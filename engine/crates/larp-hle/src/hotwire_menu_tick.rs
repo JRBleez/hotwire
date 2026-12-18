@@ -93,21 +93,65 @@ unsafe extern "C" fn screen_msg(regs: *mut Regs) {
 
 /// Whether `len` bytes at `at` are committed, readable memory.
 fn readable(at: u64, len: usize) -> bool {
-    use windows_sys::Win32::System::Memory::{
-        MEM_COMMIT, MEMORY_BASIC_INFORMATION, PAGE_GUARD, PAGE_NOACCESS, VirtualQuery,
-    };
     if at < 0x1_0000 || (at >> 47) != 0 {
         return false;
     }
+    let end = at + len as u64;
+    // Regions Windows already confirmed this frame: a menu's widgets sit in a few of
+    // them, so the walk asks the kernel a handful of times, not once per read
+    // (0.8.2.18 asked for every read and dropped menus to 11 FPS while hovering).
+    if REGIONS.with(|r| r.borrow().hit(at, end)) {
+        return true;
+    }
+    let Some((start, region_end)) = query(at) else { return false };
+    REGIONS.with(|r| r.borrow_mut().add(start, region_end));
+    end <= region_end || readable(region_end, (end - region_end) as usize)
+}
+
+/// One `VirtualQuery`: the readable, committed region holding `at`.
+fn query(at: u64) -> Option<(u64, u64)> {
+    use windows_sys::Win32::System::Memory::{
+        MEM_COMMIT, MEMORY_BASIC_INFORMATION, PAGE_GUARD, PAGE_NOACCESS, VirtualQuery,
+    };
     let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
     // SAFETY: VirtualQuery only describes the address.
     let n = unsafe { VirtualQuery(at as *const _, &mut info, size_of::<MEMORY_BASIC_INFORMATION>()) };
     if n == 0 || info.State != MEM_COMMIT || info.Protect & (PAGE_NOACCESS | PAGE_GUARD) != 0 {
-        return false;
+        return None;
     }
-    let end = info.BaseAddress as u64 + info.RegionSize as u64;
-    at + len as u64 <= end || readable(end, (at + len as u64 - end) as usize)
+    let start = info.BaseAddress as u64;
+    Some((start, start + info.RegionSize as u64))
 }
+
+/// The readable regions confirmed during this frame's tick, on this thread.
+struct Regions {
+    frame: u64,
+    spans: Vec<(u64, u64)>,
+}
+
+impl Regions {
+    fn hit(&self, at: u64, end: u64) -> bool {
+        self.frame == FRAME.load(Ordering::Relaxed) && self.spans.iter().any(|&(s, e)| at >= s && end <= e)
+    }
+
+    fn add(&mut self, start: u64, end: u64) {
+        let frame = FRAME.load(Ordering::Relaxed);
+        if self.frame != frame {
+            self.frame = frame;
+            self.spans.clear();
+        }
+        if self.spans.len() < 64 {
+            self.spans.push((start, end));
+        }
+    }
+}
+
+thread_local! {
+    static REGIONS: std::cell::RefCell<Regions> = const { std::cell::RefCell::new(Regions { frame: 0, spans: Vec::new() }) };
+}
+
+/// The tick's frame: confirmed regions last one frame, since memory can be freed.
+static FRAME: AtomicU64 = AtomicU64::new(1);
 
 fn read_u64(at: u64) -> Option<u64> {
     // SAFETY: checked readable first.
@@ -145,8 +189,15 @@ pub(crate) fn widget_ok(base: u64, w: u64) -> bool {
 
 /// The image's size, from its PE header.
 fn image_size(base: u64) -> u64 {
+    static SIZE: AtomicU64 = AtomicU64::new(0);
+    let known = SIZE.load(Ordering::Relaxed);
+    if known != 0 {
+        return known;
+    }
     let nt = read_u32(base + 0x3c).map_or(0, u64::from);
-    read_u32(base + nt + 0x50).map_or(0, u64::from)
+    let size = read_u32(base + nt + 0x50).map_or(0, u64::from);
+    SIZE.store(size, Ordering::Relaxed);
+    size
 }
 
 /// A value as the probe writes it: an address in the image as `@rva`, else hex.
@@ -374,6 +425,8 @@ pub(crate) fn tick() {
     if base == 0 || ui_mode() == UiMode::None {
         return;
     }
+    FRAME.fetch_add(1, Ordering::Relaxed);
+    let started = std::time::Instant::now();
     let size = image_size(base);
     let logging = LINES.load(Ordering::Relaxed) < MAX_LINES;
     let mut entries: Vec<u64> = Vec::new();
@@ -424,5 +477,26 @@ pub(crate) fn tick() {
     }
     if !entries.is_empty() && entries.len() <= 64 {
         hover(&entries);
+    }
+    note_cost(started.elapsed());
+}
+
+/// Logs how long the menu tick takes, the slowest each 5 seconds while menus are up, so
+/// a hover that costs frames shows in the log.
+fn note_cost(took: std::time::Duration) {
+    static WORST_US: AtomicU64 = AtomicU64::new(0);
+    static SINCE: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    WORST_US.fetch_max(took.as_micros() as u64, Ordering::Relaxed);
+    let mut since = SINCE.lock().unwrap_or_else(|e| e.into_inner());
+    let now = std::time::Instant::now();
+    match *since {
+        Some(t) if now.duration_since(t) < std::time::Duration::from_secs(5) => {}
+        _ => {
+            if since.is_some() {
+                let worst = WORST_US.swap(0, Ordering::Relaxed);
+                tracing::info!(worst_us = worst, "hotwire: menu tick cost");
+            }
+            *since = Some(now);
+        }
     }
 }

@@ -16,6 +16,11 @@ Base: VODKA 0.7.6. Each line is one `engine:` commit. Newest first.
   between "list item" and "nothing" every frame (0.8.2.17), so the pointer and the map's cursor fought and clicks set
   waypoints. Their screens now go to the walk as one list, as the title's own loop sees a stack. The probe's 120-line
   log budget no longer stops the hover once spent.
+- **Menu hover cost** (`hotwire_menu_tick.rs` `readable`, `Regions`, `image_size`, `note_cost`): every read was
+  checked with its own `VirtualQuery` (and `widget_ok` re-read the PE header each time), so hovering dropped menus
+  to about 11 FPS (93 ms frames, 0.8.2.18). Regions Windows has confirmed are now kept for the rest of the frame on
+  that thread (memory can be freed between frames), the image size is read once, and `hotwire: menu tick cost`
+  logs the slowest tick every 5 seconds while menus are up.
 - **The wheel's "next wheel" (weapons/items) from keys** (`native_actions.rs` `SLOT_WHEEL_SWITCH_HUD`,
   `HASH_HUD_QUICK_SELECT_NEXT_WHEEL` `0x7bf44e8b`; `mnk.rs` `wheel_rb_held`): with keys in use the title takes the
   wheel's RB from its keyboard device, not the pad, so the RB our keys sent was ignored (a controller's worked). The
