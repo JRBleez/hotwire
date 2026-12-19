@@ -208,19 +208,43 @@ pub fn run(
         if let Some(b) = larp_game::identify(&hash) {
             match selected {
                 SelectedPrompts::Auto => {
-                    let at_start = if larp_hle::modules::gameinput::playstation::connected() {
-                        Some(Style::PlayStation)
-                    } else if larp_hle::modules::gameinput::xinput_connected() {
-                        None
-                    } else if mnk::enabled() {
-                        Some(Style::KeyCaps)
-                    } else {
-                        None
+                    // Hotwire: before any input, look for a pad on each load rather than once
+                    // here: a PlayStation pad's HID reader connects seconds after start, after the
+                    // HUD's movies load, and a movie keeps the look it loaded with (the pop-up tips
+                    // stayed key caps for the whole run with a DualShock 4).
+                    // The answer is kept for a second: the look is asked on every icon lookup, and
+                    // the PlayStation check walks the HID device list.
+                    let keys = mnk::enabled();
+                    let started = std::time::Instant::now();
+                    let checked = std::sync::atomic::AtomicU64::new(u64::MAX);
+                    let found = std::sync::atomic::AtomicU8::new(0);
+                    let at_start = move || {
+                        use std::sync::atomic::Ordering::Relaxed;
+                        let now = started.elapsed().as_millis() as u64;
+                        let last = checked.load(Relaxed);
+                        if last == u64::MAX || now.saturating_sub(last) >= 1000 {
+                            let look = if larp_hle::modules::gameinput::playstation::connected() {
+                                2
+                            } else if larp_hle::modules::gameinput::xinput_connected() {
+                                0
+                            } else if keys {
+                                1
+                            } else {
+                                0
+                            };
+                            found.store(look, Relaxed);
+                            checked.store(now, Relaxed);
+                        }
+                        match found.load(Relaxed) {
+                            2 => Some(Style::PlayStation),
+                            1 => Some(Style::KeyCaps),
+                            _ => None,
+                        }
                     };
                     let pick: larp_game::prompts::hook::Pick = Box::new(move || {
                         use larp_hle::modules::gameinput::LastInput;
                         match larp_hle::modules::gameinput::last_input() {
-                            None => at_start,
+                            None => at_start(),
                             Some(LastInput::KeyboardMouse) => Some(Style::KeyCaps),
                             Some(LastInput::PlayStationPad) => Some(Style::PlayStation),
                             Some(LastInput::Pad) => None,

@@ -4,6 +4,10 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **Prompts at start follow the pad that's connected** (`apps/larp/src/run.rs`, the live pick before any input): the
+  pad check ran once at install, before a PlayStation pad's HID reader had connected, so the HUD's movies (the pop-up
+  tips among them) loaded with key caps and kept them all run. It now looks for a pad on each pick until the first
+  input (cached for a second, as the PlayStation check walks the HID list).
 - **Updated to VODKA 0.8.1** (with 0.7.7 and 0.8.0; `git-subtree-split: da4549a`). Upstream: a faster build (PGO, fewer
   hitches when driving fast), less VRAM on 8 GB cards, settings profiles, per-stick sensitivity and curves, PNG Photo
   Mode, water and reflection fixes, a redesigned F9 overlay and mouse-friendly F10, a 120 FPS cap, AMD RDNA 4 fixes,
