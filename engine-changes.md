@@ -1,6 +1,19 @@
 # hotwire-core changes from VODKA
 
-Base: VODKA 0.7.6. Each line is one `engine:` commit. Newest first.
+Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
+
+## Unreleased (goes out with the next release)
+
+- **Updated to VODKA 0.8.1** (with 0.7.7 and 0.8.0; `git-subtree-split: da4549a`). Upstream: a faster build (PGO, fewer
+  hitches when driving fast), less VRAM on 8 GB cards, settings profiles, per-stick sensitivity and curves, PNG Photo
+  Mode, water and reflection fixes, a redesigned F9 overlay and mouse-friendly F10, a 120 FPS cap, AMD RDNA 4 fixes,
+  streetlamp light and mirror fixes, DLSS 5 (openNR) with native frame generation on RTX 40/50, and a larger draw
+  record pool (crash fix). Shader cache keys changed in 0.7.7: the first start re-translates once.
+- Merge conflicts, both sides kept: `Target::StickSensitivity` / `StickCurve` beside Hotwire's `Target::Counter`
+  (larp-game and larp-hle `settings.rs`); frame-rate caps 20, 30, 40, 45, 50, 60 and 120; the launcher-default reset
+  in `mnk.rs` keeps Hotwire's key file; Hotwire's cursor first in `window_message`, then VODKA's F10 cursor.
+- The small F9 counter rides VODKA's new overlay pass (`overlay/copy.rs` `Batch::counter`, `places.rs` `shown`): the
+  back buffer is now a render target for the whole pass, so the counter's own copy-target barriers are gone.
 
 ## 0.7.3 (Hotwire 0.8.3)
 

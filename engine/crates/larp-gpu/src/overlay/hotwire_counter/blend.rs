@@ -11,7 +11,7 @@ use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::core::s;
 
-use crate::host::{Host, transition};
+use crate::host::Host;
 
 const SOURCE: &str = r#"
 #define RS "RootConstants(num32BitConstants=8, b0), SRV(t0)"
@@ -129,7 +129,7 @@ fn takes(format: DXGI_FORMAT) -> bool {
 }
 
 /// Records `picture` (RGBA rows `pitch` bytes apart, `size` pixels)
-/// blended over `back` (a copy destination, left so) at `at`.
+/// blended over `back` (a render target, left so: the overlay pass keeps it one) at `at`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw(
     host: &Host,
@@ -159,7 +159,6 @@ pub(super) fn draw(
     };
     // SAFETY: an open list; live resources; the pass lives as long as the process.
     unsafe {
-        list.ResourceBarrier(&[transition(back, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_RENDER_TARGET)]);
         list.SetGraphicsRootSignature(&pass.root);
         list.SetPipelineState(&pipeline);
         list.SetGraphicsRoot32BitConstants(0, words.len() as u32, words.as_ptr().cast(), 0);
@@ -176,7 +175,6 @@ pub(super) fn draw(
         list.RSSetScissorRects(&[rect]);
         list.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY(4));
         list.DrawInstanced(3, 1, 0, 0);
-        list.ResourceBarrier(&[transition(back, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_DEST)]);
     }
     true
 }

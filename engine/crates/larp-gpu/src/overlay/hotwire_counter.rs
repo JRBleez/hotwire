@@ -375,7 +375,7 @@ struct Upload {
 
 static UPLOAD: Mutex<Option<Upload>> = Mutex::new(None);
 
-/// Records into `list` the counter blended over `back` (a copy destination, left so; `width` x
+/// Records into `list` the counter blended over `back` (a render target, left so; `width` x
 /// `height` of `format`). Returns the buffer read, which the caller keeps until the list has run.
 pub(super) fn record(
     host: &crate::host::Host,
