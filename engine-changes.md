@@ -14,6 +14,7 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
   in `mnk.rs` keeps Hotwire's key file; Hotwire's cursor first in `window_message`, then VODKA's F10 cursor.
 - The small F9 counter rides VODKA's new overlay pass (`overlay/copy.rs` `Batch::counter`, `places.rs` `shown`): the
   back buffer is now a render target for the whole pass, so the counter's own copy-target barriers are gone.
+  VODKA's `frame_lows` now returns a `Lows` struct; it is `pub(super)` so the counter reads its 1 % low.
 
 ## 0.7.3 (Hotwire 0.8.3)
 

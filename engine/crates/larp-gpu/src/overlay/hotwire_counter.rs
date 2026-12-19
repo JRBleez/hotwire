@@ -257,7 +257,7 @@ impl Recorder {
         Snapshot {
             fps: title,
             frame_ms: if title > 0.0 { 1000.0 / title } else { 0.0 },
-            low1_fps: lows.map_or(0.0, |[ms, _, _]| 1000.0 / f64::from(ms)),
+            low1_fps: lows.map_or(0.0, |l| 1000.0 / f64::from(l.one_percent_ms)),
             generated: title > 0.0 && screen >= title * GENERATED_ABOVE,
             screen_fps: screen,
             counted: lows.is_some(),
