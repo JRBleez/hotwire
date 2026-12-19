@@ -51,7 +51,8 @@ const fn group(title: &'static str, items: &'static [Item]) -> Group {
 pub(super) fn groups(tab: Tab) -> &'static [Group] {
     match tab {
         Tab::Graphics => &[IMAGE, SMOOTHNESS, DETAIL, EFFECTS, EXPERIMENTAL],
-        Tab::Display => &[SCREEN, BRIGHTNESS, CAMERA, OVERLAYS],
+        // Hotwire: the small F9 counter's own group.
+        Tab::Display => &[SCREEN, BRIGHTNESS, CAMERA, OVERLAYS, HOTWIRE_COUNTER],
         Tab::Controls => CONTROLS,
         Tab::KeyBindings => BINDINGS,
         Tab::Advanced => &[RENDERING, OVERRIDES, SHADOWS, LIGHTING, WATER, TEXTURES, WORLD],
@@ -275,6 +276,19 @@ options! {
         "perf_alerts" => row("Performance alerts",
             "Auto warns you when VRAM, memory or shader compilation lowers your FPS. \
              Always shows what is holding your FPS back at the top of the screen."),
+    }
+    // Hotwire: the small F9 counter (F9's first press).
+    HOTWIRE_COUNTER("FPS counter") {
+        "counter_x" => row("Counter across", "Where the small FPS counter sits: 0% is the left edge, 100% the right.")
+            .slider(),
+        "counter_y" => row("Counter down", "Where the small FPS counter sits: 0% is the top, 100% the bottom.").slider(),
+        "counter_size" => row("Counter size", "The size of the small FPS counter.").slider(),
+        "counter_opacity" => row("Counter background", "How solid its background is. 0% shows only the text.").slider(),
+        "counter_background" => row("Counter background colour", "The colour behind the small FPS counter."),
+        "counter_text" => row("Counter numbers", "The colour of its numbers."),
+        "counter_labels" => row("Counter labels", "The colour of its labels: FPS, FG, ms and 1%."),
+        "counter_dividers" => row("Counter dividers", "The colour of the | lines between its parts."),
+        "counter_detail" => row("Counter detail", "Shows the frame time (ms) and the 1% low after the frame rate."),
     }
     CONTROLLER("Controller") {
         "left_stick_sensitivity" => row("Left stick sensitivity",
