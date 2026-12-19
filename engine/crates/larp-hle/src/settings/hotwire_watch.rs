@@ -88,7 +88,7 @@ fn apply(s: &mut State, o: usize, to: Pick) {
     let when = match opt.when(live) {
         When::Now | When::Reset if !def.target.in_block() => {
             opt.running = to;
-            ours(def.target, to.map(|i| def.choices[i].value));
+            ours(def, to.map(|i| def.choices[i].value));
             "at once"
         }
         When::Now | When::Reset => {
