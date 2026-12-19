@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="../../releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/JRBleez/hotwire?style=for-the-badge&color=e5383b&label=download"></a>
-  <a href="../../releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/JRBleez/hotwire/total?style=for-the-badge&color=2f6bff"></a>
+  <a href="../../releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/JRBleez/hotwire/Hotwire-windows-x64.zip?style=for-the-badge&color=2f6bff&label=downloads&displayAssetName=false"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-GPL--3.0-333?style=for-the-badge"></a>
 </p>
 
