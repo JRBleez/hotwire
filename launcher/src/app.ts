@@ -21,7 +21,7 @@ import { forgetMods, importFiles, refreshMods, renderModsSection, setDragOver } 
 import { autoCheck, renderUpdates, updateChip, updatesBadge } from './page-updates'
 import { loadSteam, renderSteamSection } from './page-steam'
 import { loadCrashes, renderCrashSection, showCrash } from './page-crashes'
-import type { Bootstrap, EngineId, Hardware, LaunchOptions, LogLine, Package, Paths, ProcessStatus, RuntimeProgress, SaveSource, SetupCheck } from './types'
+import type { Bootstrap, DisplayInfo, EngineId, Hardware, LaunchOptions, LogLine, Package, Paths, ProcessStatus, RuntimeProgress, SaveSource, SetupCheck } from './types'
 import './ui.css'
 
 const PAGES: { id: PageId; name: string; icon: string; sub: string }[] = [
@@ -353,7 +353,12 @@ async function runChecks(): Promise<void> {
   S.checksLoading = true
   if (S.page === 'tools') redraw()
   try {
-    S.checks = await invoke<SetupCheck[]>('pc_checks', { config: S.config, console: S.config.launch.console, texture: S.values.texture_detail ?? 'default' })
+    const [checks, displays] = await Promise.all([
+      invoke<SetupCheck[]>('pc_checks', { config: S.config, console: S.config.launch.console, texture: S.values.texture_detail ?? 'default' }),
+      invoke<DisplayInfo[]>('displays'),
+    ])
+    S.checks = checks
+    S.displays = displays
   } catch (error) {
     notice(error, true)
   }
@@ -394,6 +399,27 @@ document.addEventListener('toggle', e => {
   if (id) { if (d.open) faqOpen.add(id); else faqOpen.delete(id) }
 }, true)
 
+/** Tools → Screens: each display, and which one the game plays on. */
+function renderDisplays(): string {
+  if (!S.displays.length) return ''
+  const kinds: Record<DisplayInfo['kind'], string> = { monitor: 'Monitor', tv: 'TV', projector: 'Projector', laptop: 'Laptop screen' }
+  const rows = S.displays.map(d => {
+    const facts = [
+      kinds[d.kind] ?? 'Screen',
+      d.connection,
+      `${d.width}×${d.height}${d.refreshHz ? ` at ${Math.round(d.refreshHz)} Hz` : ''}`,
+    ]
+    if (d.nativeWidth && d.nativeHeight && (d.nativeWidth !== d.width || d.nativeHeight !== d.height)) facts.push(`native ${d.nativeWidth}×${d.nativeHeight}`)
+    if (d.hdr != null) facts.push(d.hdr ? 'HDR on' : 'HDR available, off')
+    const chip = d.primary ? '<span class="chip ok"><span class="dot ok"></span>Game plays here</span>' : ''
+    return row(d.name, facts.join(' · '), chip)
+  }).join('')
+  return `
+    <div class="section-h">Screens</div>
+    <div class="small" style="margin:-4px 0 10px">The game opens on your main display. Resolution for your screen (above) compares the two.</div>
+    ${rows}`
+}
+
 function renderTools(): string {
   const l = S.config.launch as unknown as Record<string, unknown>
   const checks = S.checksLoading
@@ -423,6 +449,7 @@ function renderTools(): string {
     <div class="small" style="margin:-4px 0 10px">The usual causes of crashes and low frame rates, with one-click fixes.</div>
     ${checks}
     <div class="hstack" style="margin-top:10px"><button class="btn sm" data-action="checks"${S.ready ? '' : ' disabled'}>${icons.refresh} Check again</button></div>
+    ${renderDisplays()}
 
     ${renderCrashSection()}
 
@@ -510,6 +537,15 @@ on.action['credits-continue'] = async () => {
 on.action['credits-again'] = () => showWelcomeCredits()
 on.action.checks = () => runChecks()
 on.action.fix = async t => {
+  // The resolution is the launcher's own setting: set it here.
+  const check = S.checks.find(c => c.id === t.dataset.id)
+  if (check?.id === 'resolution' && check.value) {
+    S.config.launch.resolution = check.value
+    await saveConfig()
+    notice(`Resolution set to ${check.value.replace('x', '×')}. It applies the next time the game starts.`)
+    await runChecks()
+    return
+  }
   try {
     const msg = await invoke<string>('pc_fix', { config: S.config, id: t.dataset.id ?? '' })
     notice(msg)

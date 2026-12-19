@@ -244,6 +244,22 @@ export interface SetupCheck {
   fix?: string | null
   admin: boolean
   reboot: boolean
+  /** For fixes the launcher applies itself: the value to set (the resolution). */
+  value?: string | null
+}
+
+/** A screen the game can play on (displays.rs). */
+export interface DisplayInfo {
+  name: string
+  connection: string
+  kind: 'monitor' | 'tv' | 'projector' | 'laptop'
+  width: number
+  height: number
+  nativeWidth?: number | null
+  nativeHeight?: number | null
+  refreshHz?: number | null
+  primary: boolean
+  hdr?: boolean | null
 }
 
 export interface SaveSource {

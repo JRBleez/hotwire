@@ -14,7 +14,7 @@ import type {
   Paths,
   ProcessStatus,
   RuntimeProgress,
-  SetupCheck,
+  DisplayInfo, SetupCheck,
   Theme,
   Values,
 } from './types'
@@ -46,6 +46,7 @@ export const S = {
   runtimeProgress: undefined as RuntimeProgress | undefined,
   checks: [] as SetupCheck[],
   checksLoading: false,
+  displays: [] as DisplayInfo[],
   notice: undefined as { text: string; error: boolean } | undefined,
 }
 

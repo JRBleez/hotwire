@@ -5,6 +5,7 @@ mod config;
 mod bugreport;
 mod controls;
 mod crashes;
+mod displays;
 mod engines;
 mod hotwire_update;
 mod hardware;
@@ -255,6 +256,11 @@ fn mod_remove(state: State<'_, Launcher>, config: Config, name: String) -> Reply
 #[tauri::command]
 fn engine_defaults(state: State<'_, Launcher>, engine: String, exe: PathBuf) -> config::Paths {
     config::engine_defaults(&engine, &exe, &state.base)
+}
+
+#[tauri::command]
+fn displays() -> Vec<displays::Display> {
+    displays::detect()
 }
 
 #[tauri::command]
@@ -747,6 +753,7 @@ fn main() {
             reset_controls,
             open_folder,
             hardware_info,
+            displays,
             check_path,
             save_config,
             load_settings,

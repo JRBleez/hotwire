@@ -39,7 +39,8 @@
   in place. Settings, saves, your key file, mods and the Steam entry stay as they are.
 - **Everything in one place:** game settings with quick presets, DLSS / FSR / XeSS / Streamline and Frame Warp
   downloads, the Kerosene mod menu in one click, drag-and-drop `.asi` add-ons, save import and backup, an F9 FPS
-  counter you can place and colour, PC checks with one-click fixes, themes, and full controller navigation.
+  counter you can place and colour, PC checks with one-click fixes (including the right resolution for your
+  monitor, TV or projector), themes, and full controller navigation.
 
 ## Always current, then more
 

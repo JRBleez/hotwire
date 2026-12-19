@@ -5,7 +5,7 @@
  * ============================================================================ */
 import { invoke } from '@tauri-apps/api/core'
 import { S, esc, icons, notice, on, redraw, el, errorText, engine, toggle, saveConfig } from './core'
-import type { Definition, Values } from './types'
+import type { Definition, DisplayInfo, Values } from './types'
 
 const CATS: [string, string][] = [
   ['essentials', 'Essentials'],
@@ -88,6 +88,22 @@ function visible(def: Definition): boolean {
   return show
 }
 
+/** The Resolution choice for the screen the game plays on (displays.rs best_choice): its exact
+ * size, else the largest that fits with the closest shape. */
+function recommendedResolution(def: Definition): string | undefined {
+  const d = S.displays.find(x => x.primary) ?? S.displays[0]
+  if (!d) return undefined
+  const sizes = def.choices
+    .map(c => { const [w, h] = c.split('x').map(Number); return { c, w, h } })
+    .filter(s => s.w > 0 && s.h > 0)
+  const exact = sizes.find(s => s.w === d.width && s.h === d.height)
+  if (exact) return exact.c
+  const want = d.width / d.height
+  return sizes
+    .filter(s => s.w <= d.width && s.h <= d.height)
+    .sort((a, b) => Math.abs(a.w / a.h - want) - Math.abs(b.w / b.h - want) || b.w * b.h - a.w * a.h)[0]?.c
+}
+
 function settingRow(def: Definition): string {
   const value = current(def)
   const dirty = value !== saved(def)
@@ -104,7 +120,15 @@ function settingRow(def: Definition): string {
         .map(c => `<option value="${esc(c)}"${c === value ? ' selected' : ''}>${esc(c === 'default' ? `Default${def.defaultDetail ? ` (${def.defaultDetail})` : ''}` : c)}</option>`)
         .join('')}</select></div>`
   const restart = def.launchOnly || /next start/i.test(def.description)
-  const tags = `${dirty ? '<span class="tag unsaved">Not saved</span>' : ''}${restart ? '<span class="tag restart" data-tip="Takes effect the next time the game starts">Needs a restart</span>' : ''}${
+  // Hotwire: the resolution that matches the screen the game plays on.
+  const rec = def.key === 'resolution' ? recommendedResolution(def) : undefined
+  const screen = S.displays.find(x => x.primary) ?? S.displays[0]
+  const recTag = !rec || !screen
+    ? ''
+    : value === rec
+      ? `<span class="tag rec ok" data-tip="${esc(`Matches ${screen.name}`)}">Matches your screen</span>`
+      : `<button type="button" class="tag rec" data-seg="set:resolution" data-value="${esc(rec)}" data-tip="${esc(`${screen.name}: ${screen.width}×${screen.height}. Larger sizes cost video memory for no sharper picture.`)}">Recommended: ${esc(rec.replace('x', '×'))}</button>`
+  const tags = `${recTag}${dirty ? '<span class="tag unsaved">Not saved</span>' : ''}${restart ? '<span class="tag restart" data-tip="Takes effect the next time the game starts">Needs a restart</span>' : ''}${
     def.advanced ? '<span class="tag untested" data-tip="An advanced or untested setting: what it does on PC is not fully known">Advanced</span>' : ''
   }`
   return `<div class="row${dirty ? ' dirty' : ''}" data-key="${esc(def.key)}" data-search="${esc(`${def.label} ${def.description} ${def.key}`.toLowerCase())}">
@@ -117,6 +141,7 @@ function settingRow(def: Definition): string {
 export async function loadSettings(force = false): Promise<void> {
   const dir = S.config.paths.dataDir
   if (!dir || (!force && loadedFor === dir)) return
+  if (!S.displays.length) S.displays = await invoke<DisplayInfo[]>('displays').catch(() => [])
   try {
     S.values = await invoke<Values>('load_settings', { dataDir: dir })
     loadedFor = dir

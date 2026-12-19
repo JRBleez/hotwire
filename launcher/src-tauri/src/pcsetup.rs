@@ -42,11 +42,13 @@ pub struct Check {
     pub admin: bool,
     /// The fix takes effect after a restart of Windows.
     pub reboot: bool,
+    /// For fixes the launcher applies itself: the value to set (the resolution to use).
+    pub value: Option<String>,
 }
 
 impl Check {
     fn new(id: &'static str, title: &'static str, status: Status, detail: impl Into<String>) -> Self {
-        Self { id, title, status, detail: detail.into(), fix: None, admin: false, reboot: false }
+        Self { id, title, status, detail: detail.into(), fix: None, admin: false, reboot: false, value: None }
     }
     fn fix(mut self, label: &'static str, admin: bool, reboot: bool) -> Self {
         if self.status != Status::Ok {
@@ -457,6 +459,67 @@ fn check_preset(facts: &Facts, console: &str, texture: &str) -> Option<Check> {
     })
 }
 
+/// The game's output size against the screen it plays on (the primary display). A larger output
+/// (the game's own 4K on a 1440p monitor) fills video memory with buffers Windows then shrinks.
+fn check_resolution(config: &Config, displays: &[crate::displays::Display]) -> Option<Check> {
+    use crate::displays::{Fit, compare, describe, game_output, game_screen, parse_size};
+    let screen = game_screen(displays)?;
+    let choices: Vec<(u32, u32)> = crate::settings::SETTINGS
+        .iter()
+        .find(|def| def.key == "resolution")?
+        .choices
+        .iter()
+        .filter_map(|c| parse_size(c.text))
+        .collect();
+    let launch = &config.launch;
+    let output = game_output(&launch.resolution, &launch.console);
+    let own = parse_size(&launch.resolution).is_none();
+    let what = if own { format!("its own {}×{}", output.0, output.1) } else { format!("{}×{}", output.0, output.1) };
+    let on = describe(screen);
+    let kind = match screen.kind {
+        "tv" => "TV",
+        "projector" => "projector",
+        "laptop" => "laptop screen",
+        _ => "monitor",
+    };
+    let title = "Resolution for your screen";
+    let size = |(w, h): (u32, u32)| format!("{w}x{h}");
+    Some(match compare(output, (screen.width, screen.height), &choices) {
+        Fit::Matches => Check::new("resolution", title, Status::Ok, format!("The game draws {what}, matching your {kind}: {on}.")),
+        Fit::Larger(best) => {
+            let mut check = Check::new(
+                "resolution",
+                title,
+                Status::Warn,
+                format!(
+                    "The game draws {what} for your {}×{} {kind} ({on}), so Windows shrinks every frame. The bigger \
+                     frames cost video memory and GPU time without a sharper picture. Use {}×{}.",
+                    screen.width, screen.height, best.0, best.1
+                ),
+            )
+            .fix("Use recommended", false, false);
+            check.value = Some(size(best));
+            check
+        }
+        Fit::Smaller(best) => {
+            let mut check = Check::new(
+                "resolution",
+                title,
+                Status::Info,
+                format!(
+                    "The game draws {what}, smaller than your {kind} ({on}), so Windows stretches it: faster, a little \
+                     softer. {}×{} matches the screen if your GPU has room.",
+                    best.0, best.1
+                ),
+            )
+            .fix("Use recommended", false, false);
+            check.fix = Some("Match the screen");
+            check.value = Some(size(best));
+            check
+        }
+    })
+}
+
 fn check_nvprofile(facts: &Facts, exe: &Path, root: &Path) -> Option<Check> {
     if facts.vendor != 0x10de || !exe.is_file() {
         return None;
@@ -742,6 +805,7 @@ pub fn run_checks(config: &Config, root: &Path, console: &str, texture: &str) ->
     let mut checks = vec![check_gpu(&facts)];
     checks.extend(check_driver(&facts));
     checks.extend(check_preset(&facts, console, texture));
+    checks.extend(check_resolution(config, &crate::displays::detect()));
     checks.push(check_pagefile(&facts));
     checks.extend(check_nvprofile(&facts, exe, root));
     checks.extend(check_gpu_preference(&facts, exe));
