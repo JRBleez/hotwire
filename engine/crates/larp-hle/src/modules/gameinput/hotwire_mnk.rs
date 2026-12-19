@@ -20,6 +20,8 @@ pub(super) struct Situations {
     menus: Bindings,
     /// The weapon wheel open on foot.
     wheel: Bindings,
+    /// Shops and the wardrobe.
+    shops: Bindings,
 }
 
 pub(super) fn is_hotwire(text: &str) -> bool {
@@ -57,6 +59,7 @@ pub(super) fn parse(file: &str, live: bool) -> Result<Bindings, String> {
         flying: read(Section::Flying)?,
         menus: read(Section::Menus)?,
         wheel: read(Section::Wheel)?,
+        shops: read(Section::Shops)?,
     }));
     Ok(foot)
 }
@@ -76,10 +79,25 @@ impl Bindings {
         }
     }
 
+    /// The key set in shops and the wardrobe (a VODKA `bindings.ini`: its one set).
+    pub(super) fn shops(&self) -> &Bindings {
+        note_shops(true);
+        self.hotwire.as_ref().map_or(self, |h| &h.shops)
+    }
+
     /// The key set while the weapon wheel is open on foot (a VODKA `bindings.ini`: its one set).
     pub(super) fn wheel(&self) -> &Bindings {
         note_wheel(true);
         self.hotwire.as_ref().map_or(self, |h| &h.wheel)
+    }
+}
+
+/// Logs when the shop keys take over and hand back (`on` each poll they are used).
+pub(super) fn note_shops(on: bool) {
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    static ON: AtomicBool = AtomicBool::new(false);
+    if ON.swap(on, Relaxed) != on {
+        tracing::info!(on, "hotwire: shop keys");
     }
 }
 

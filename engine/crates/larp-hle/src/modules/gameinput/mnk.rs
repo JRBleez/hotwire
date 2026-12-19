@@ -2818,10 +2818,16 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     let cinematic = driving && any_cinematic;
     // Hotwire: the keys for this situation (the same set throughout with a VODKA bindings.ini);
     // the weapon wheel on foot has its own on top of the On foot keys.
+    // Shops and the wardrobe have theirs too.
     let sb = if in_world && radial_wheel && matches!(seat, Seat::None | Seat::Passenger) {
+        hotwire::note_shops(false);
         b.wheel()
+    } else if !in_world && super::menumouse::in_shop() {
+        hotwire::note_wheel(false);
+        b.shops()
     } else {
         hotwire::note_wheel(false);
+        hotwire::note_shops(false);
         b.situation(seat, !in_world)
     };
     let (sprint_buttons, sprint_tap_release) =

@@ -4,6 +4,12 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **Shops & wardrobe keys** (`hotwire_controls.rs` `Section::Shops`, `hotwire_mnk.rs` `Bindings::shops`, `mnk.rs`,
+  `menumouse.rs` `in_shop`): the title's `shop_menu` screen (gun and clothing stores, the wardrobe) gets its own
+  section, like the weapon wheel's: the On foot keys still work, a key set here takes over. Defaults: E selects (A),
+  A / D the tabs along the top (LB / RB), W / S the items (D-pad); Back stays the On foot reload key. A file from
+  before gets these where they are free in the section, and is never rewritten.
+- **E selects in menus by default** (`menus.confirm` = Enter, E). Existing files keep their own Menus keys.
 - **Prompts at start follow the pad that's connected** (`apps/larp/src/run.rs`, the live pick before any input): the
   pad check ran once at install, before a PlayStation pad's HID reader had connected, so the HUD's movies (the pop-up
   tips among them) loaded with key caps and kept them all run. It now looks for a pad on each pick until the first

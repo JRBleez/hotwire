@@ -74,6 +74,11 @@ pub(crate) fn mouse_off_on(screen: Option<&str>) -> bool {
     screen.is_some_and(|s| MOUSE_OFF_SCREENS.contains(&s))
 }
 
+/// Hotwire: a shop or the wardrobe is up (the title's `shop_menu`), for its own keys.
+pub(crate) fn in_shop() -> bool {
+    crate::mouselook::menu_or_paused() == Some("shop_menu")
+}
+
 /// Hotwire: the mouse is off on the screen up now.
 pub(crate) fn mouse_off_here() -> bool {
     mouse_off_on(crate::mouselook::menu_or_paused())

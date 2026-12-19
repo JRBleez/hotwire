@@ -31,17 +31,26 @@ pub enum Section {
     Everywhere,
     /// The weapon / item wheel open on foot (after the others so older ids keep their order).
     Wheel,
+    /// Shops and the wardrobe (the title's `shop_menu` screen).
+    Shops,
 }
 
 impl Section {
     /// File and Controls page order.
-    pub const ALL: [Section; 6] =
-        [Section::OnFoot, Section::Wheel, Section::Driving, Section::Flying, Section::Menus, Section::Everywhere];
+    pub const ALL: [Section; 7] = [
+        Section::OnFoot,
+        Section::Wheel,
+        Section::Driving,
+        Section::Flying,
+        Section::Menus,
+        Section::Shops,
+        Section::Everywhere,
+    ];
 
     /// The On foot keys work here too, and a key set here takes over (the game's prompts
     /// show one key per button, so the On foot one has to work as well).
     pub fn takes_foot_keys(self) -> bool {
-        matches!(self, Section::Menus | Section::Wheel)
+        matches!(self, Section::Menus | Section::Wheel | Section::Shops)
     }
 
     /// The id the launcher uses.
@@ -53,6 +62,7 @@ impl Section {
             Section::Menus => "menus",
             Section::Everywhere => "everywhere",
             Section::Wheel => "wheel",
+            Section::Shops => "shops",
         }
     }
 
@@ -65,6 +75,7 @@ impl Section {
             Section::Menus => "Menus & map",
             Section::Everywhere => "Everywhere",
             Section::Wheel => "Weapon wheel",
+            Section::Shops => "Shops & wardrobe",
         }
     }
 
@@ -73,9 +84,10 @@ impl Section {
             Section::OnFoot => "Walking, running, swimming and fighting. Also used in the passenger seat.",
             Section::Driving => "In the driver's seat of cars, bikes and boats.",
             Section::Flying => "In the pilot's seat of planes and helicopters.",
-            Section::Menus => "The pause menu, shops and the map. Your On foot keys work here too (so the game's prompts stay right); a key set here takes over.",
+            Section::Menus => "The pause menu, Settings and the map. Your On foot keys work here too (so the game's prompts stay right); a key set here takes over.",
             Section::Everywhere => "These work in every situation. A situation that uses the same key for something else wins.",
             Section::Wheel => "While the weapon wheel is open on foot, on every panel (weapons, outfits, masks...). Your On foot keys work here too; a key set here takes over.",
+            Section::Shops => "Gun stores, clothing stores and your wardrobe. Your On foot keys work here too; a key set here takes over.",
         }
     }
 
@@ -93,6 +105,7 @@ impl Section {
             "menusmap" | "menus" | "menu" | "menusandmap" => Some(Section::Menus),
             "everywhere" | "always" | "global" => Some(Section::Everywhere),
             "weaponwheel" | "wheel" | "wheels" | "itemwheel" | "outfitwheel" => Some(Section::Wheel),
+            "shopswardrobe" | "shopsandwardrobe" | "shops" | "shop" | "stores" | "wardrobe" => Some(Section::Shops),
             _ => None,
         }
     }
@@ -146,7 +159,7 @@ const fn one(
     Action { section, id, label, short, about, out: Out::Pad(out), default, single: true }
 }
 
-use Section::{Driving as D, Everywhere as E, Flying as F, Menus as M, OnFoot as O, Wheel as W};
+use Section::{Driving as D, Everywhere as E, Flying as F, Menus as M, OnFoot as O, Shops as SH, Wheel as W};
 
 /// Every action, with LarpCity's Classic PC feel as the defaults (Shift sprints,
 /// Ctrl crouches, Tab opens the weapon wheel).
@@ -213,7 +226,7 @@ pub const ACTIONS: &[Action] = &[
     act(F, "exit_aircraft", "Exit aircraft", "Exit", "", "Y", "F"),
     act(F, "wheel", "Weapon / radio wheel", "Wheel", "", "LB", "Tab"),
     // Menus & map
-    act(M, "confirm", "Confirm", "Confirm", "", "A", "Enter"),
+    act(M, "confirm", "Confirm", "Confirm", "", "A", "Enter, E"),
     act(M, "back", "Back", "Back", "", "B", "Backspace"),
     act(M, "up", "Up", "Up", "Moves through menus and the map's side list (the D-pad). The mouse moves the map.", "DpadUp", "W"),
     act(M, "down", "Down", "Down", "", "DpadDown", "S"),
@@ -237,6 +250,19 @@ pub const ACTIONS: &[Action] = &[
     act(W, "dpad_down", "Wheel D-pad down", "D-pad down", "", "DpadDown", "none"),
     act(W, "dpad_left", "Wheel D-pad left", "D-pad left", "", "DpadLeft", "none"),
     act(W, "dpad_right", "Wheel D-pad right", "D-pad right", "", "DpadRight", "none"),
+    // Shops and the wardrobe. The On foot keys still work; these take over their keys.
+    act(SH, "select", "Select / buy", "Select", "Buys, tries on or picks the highlighted item (the A button).", "A", "E"),
+    act(SH, "back", "Back", "Back", "Your On foot reload key (B) does this too.", "B", "none"),
+    act(SH, "tab_left", "Previous tab", "Prev tab", "The tabs along the top: outfits, tops, bottoms... (LB).", "LB", "A"),
+    act(SH, "tab_right", "Next tab", "Next tab", "(RB).", "RB", "D"),
+    act(SH, "up", "Up", "Up", "Moves through the items (the D-pad).", "DpadUp", "W"),
+    act(SH, "down", "Down", "Down", "", "DpadDown", "S"),
+    act(SH, "left", "Left", "Left", "Your Left arrow key does this too.", "DpadLeft", "none"),
+    act(SH, "right", "Right", "Right", "Your Right arrow key does this too.", "DpadRight", "none"),
+    act(SH, "option_x", "Option (X)", "Option X", "The shop's X button action.", "X", "none"),
+    act(SH, "option_y", "Option (Y)", "Option Y", "The shop's Y button action (hold to inspect a gun).", "Y", "none"),
+    act(SH, "trigger_left", "Left trigger", "LT", "", "LT", "none"),
+    act(SH, "trigger_right", "Right trigger", "RT", "", "RT", "none"),
     // Everywhere
     act(E, "pause", "Pause menu", "Pause", "", "Menu", "Esc"),
     act(E, "camera", "Map", "Map", "Opens the map (the controller's View button).", "View", "V"),
@@ -914,20 +940,21 @@ mod tests {
         assert_eq!(line(&flying, "DpadRight"), "E, Right");
         let menus = c.vodka_text(Section::Menus);
         // Menus take the On foot keys too: Shift (sprint, A) confirms, R (reload, B) goes back.
-        assert_eq!(line(&menus, "A"), "Enter, Shift");
+        // E selects (A) by default, so it isn't Interact (D-pad right) in menus.
+        assert_eq!(line(&menus, "A"), "Enter, E, Shift");
         assert_eq!(line(&menus, "B"), "Backspace, R");
         assert_eq!(line(&menus, "LB"), "Tab");
         assert_eq!(line(&menus, "RB"), "Q, Mouse5");
         assert_eq!(line(&menus, "X"), "X, Space");
-        assert_eq!(line(&menus, "DpadRight"), "D, E, Right");
+        assert_eq!(line(&menus, "DpadRight"), "D, Right");
         // W/A/S/D work the menus and the side list (the D-pad), never slide the map.
         assert_eq!(line(&menus, "DpadUp"), "W, Up");
         assert_eq!(line(&menus, "MoveUp"), "none");
         // A key set in Menus takes over from the On foot one.
-        let text = set_keys(&default_text(), Section::Menus, "tab_right", &["E".into()]).unwrap();
+        let text = set_keys(&default_text(), Section::Menus, "tab_right", &["G".into()]).unwrap();
         let menus = parse(&text).vodka_text(Section::Menus);
-        assert_eq!(line(&menus, "RB"), "E, Q, Mouse5");
-        assert_eq!(line(&menus, "DpadRight"), "D, Right");
+        assert_eq!(line(&menus, "RB"), "G, Q, Mouse5");
+        assert!(!line(&menus, "X").contains('G') && line(&menus, "X") != "", "G is the tab key here, not quick throw");
     }
 
     #[test]
@@ -981,6 +1008,8 @@ mod tests {
                 "back", "mouse_stick"]),
             ("wheel", &["select", "use_item", "next_panel", "button_a", "button_b", "button_x", "button_y", "dpad_up", "dpad_down",
                 "dpad_left", "dpad_right"]),
+            ("shops", &["select", "back", "tab_left", "tab_right", "up", "down", "left", "right", "option_x", "option_y",
+                "trigger_left", "trigger_right"]),
         ];
         for (section, ids) in KEPT {
             let section = Section::from_id(section).unwrap();
@@ -1008,6 +1037,42 @@ mod tests {
         let c = parse(mine);
         assert_eq!(c.keys(Section::Wheel, "select"), ["E"]);
         assert_eq!(c.keys(Section::Everywhere, "interact"), ["E", "Right"]);
+    }
+
+    #[test]
+    fn shops_take_e_to_select_and_a_d_for_the_tabs_and_keep_r_for_back() {
+        let c = Controls::default();
+        let text = c.vodka_text(Section::Shops);
+        let line = |name: &str| text.lines().find(|l| l.starts_with(&format!("{name} = "))).unwrap().to_owned();
+        assert!(line("A").starts_with("A = E"), "{}", line("A"));
+        assert!(line("LB").starts_with("LB = A"), "{}", line("LB"));
+        assert!(line("RB").starts_with("RB = D"), "{}", line("RB"));
+        assert!(line("DpadUp").starts_with("DpadUp = W"), "{}", line("DpadUp"));
+        assert!(line("DpadDown").starts_with("DpadDown = S"), "{}", line("DpadDown"));
+        assert!(line("B").contains('R'), "the On foot reload key still backs out: {}", line("B"));
+        assert!(!line("DpadRight").contains('E'), "E selects here: {}", line("DpadRight"));
+        for stick in ["MoveUp", "MoveDown", "MoveLeft", "MoveRight"] {
+            let l = line(stick);
+            assert!(!l.contains(" W") && !l.contains(" A") && !l.contains(" S") && !l.contains(" D"), "{l}");
+        }
+        // A file from before the section: its keys arrive, minding only its own section,
+        // and the file is never rewritten for it.
+        let mine = "[On foot]\nsprint = Shift\nreload = R\n[Menus & map]\nconfirm = Enter\n[Everywhere]\ninteract = E, Right\n";
+        let c = parse(mine);
+        assert_eq!(c.keys(Section::Shops, "select"), ["E"]);
+        assert_eq!(c.keys(Section::Shops, "tab_left"), ["A"]);
+        assert_eq!(c.keys(Section::Menus, "confirm"), ["Enter"], "your Menus keys stay yours");
+        assert_eq!(Section::from_header("Shops & wardrobe"), Some(Section::Shops));
+    }
+
+    #[test]
+    fn menus_take_e_to_select_by_default() {
+        let c = Controls::default();
+        assert_eq!(c.keys(Section::Menus, "confirm"), ["Enter", "E"]);
+        let text = c.vodka_text(Section::Menus);
+        let line = |name: &str| text.lines().find(|l| l.starts_with(&format!("{name} = "))).unwrap().to_owned();
+        assert!(line("A").contains('E'), "{}", line("A"));
+        assert!(!line("DpadRight").contains('E'), "E selects in menus, not Interact: {}", line("DpadRight"));
     }
 
     #[test]
