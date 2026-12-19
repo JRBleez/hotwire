@@ -386,6 +386,14 @@ const LAUNCH_FIELDS: [keyof LaunchOptions, 'bool' | 'num' | 'select', string, st
   ['cardBudget', 'num', 'Video memory budget (MB)', 'How much of the card the engine plans for. Empty is what Windows reports.'],
 ]
 
+/** Questions on Tools that the user has opened, so a redraw doesn't fold them back up. */
+const faqOpen = new Set<string>()
+document.addEventListener('toggle', e => {
+  const d = e.target as HTMLDetailsElement
+  const id = d instanceof HTMLDetailsElement ? d.dataset.faq : undefined
+  if (id) { if (d.open) faqOpen.add(id); else faqOpen.delete(id) }
+}, true)
+
 function renderTools(): string {
   const l = S.config.launch as unknown as Record<string, unknown>
   const checks = S.checksLoading
@@ -434,6 +442,12 @@ function renderTools(): string {
 
     <div class="section-h">Launch options</div>
     ${launch}
+
+    <div class="section-h">Questions</div>
+    <details class="faq" data-faq="nvidia-record"${faqOpen.has('nvidia-record') ? ' open' : ''}>
+      <summary>NVIDIA Instant Replay or Record turns itself off in the game</summary>
+      <div>The NVIDIA app doesn't recognise Hotwire as a game, so it can only record it through desktop capture. In the game, press <b>Alt+Z</b>, open <b>Instant Replay → Configure video capture</b> (the gear), turn <b>Desktop capture</b> on, then turn Instant Replay on again. Protected video playing on the same PC, like a streaming site or a Discord stream, can still switch recording off. OBS with Game Capture, or Windows' own recorder (<b>Win+Alt+R</b>), also work.</div>
+    </details>
 
     <div class="section-h">Log</div>
     <div class="log" id="log">${logTail || '<span class="muted">The game\'s log shows up here while it runs.</span>'}</div>

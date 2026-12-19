@@ -95,6 +95,15 @@ are recommended.
 **Known issues:** the first start is slow while shaders build; some pop-up tips keep keyboard icons while you use a
 controller; ultrawide screens can show small HUD offsets.
 
+## FAQ
+
+**NVIDIA Instant Replay or Record turns itself off in the game.** The NVIDIA app doesn't recognise Hotwire as a
+game, so it can only record it through desktop capture. In the game, press **Alt+Z**, open **Instant Replay →
+Configure video capture** (the gear), turn **Desktop capture** on, then turn Instant Replay on again. With desktop
+capture on, protected video playing on the same PC (a streaming site in your browser, a Discord stream) can still
+switch recording off, so close it while you record. OBS with Game Capture, or Windows' own recorder (**Win+Alt+R**),
+also work.
+
 ## Found a bug?
 
 Press **Report a bug** in Hotwire (Tools, or the crash window). It saves a report zip with your logs, settings and
