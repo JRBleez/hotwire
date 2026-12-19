@@ -546,6 +546,19 @@ fn combined(
 unsafe fn keep(memory: &InMemory) {
     // SAFETY: forwarded from the caller.
     let original = unsafe { copy_of(memory) };
+    // Hotwire diagnostics: how the title's icon movie binds its icons (for prompts that
+    // keep the look they loaded with, the pop-up tips), once per run.
+    if let Some(movie) = original.as_deref().and_then(gfx::Movie::parse) {
+        static OUTLINED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if movie.classes().is_some_and(|c| c.iter().any(|(_, n)| n.starts_with(ICON_CLASS)))
+            && !OUTLINED.swap(true, Ordering::Relaxed)
+        {
+            tracing::info!(
+                outline = %movie.hotwire_outline(&[b"Main_Button", b"input_icons", b"MovieClip"]),
+                "prompts: the title's icon movie (hotwire diagnostics)"
+            );
+        }
+    }
     let fonts = OnceCell::new();
     let mut served: Vec<(Option<Style>, &'static [u8])> = Vec::new();
     if let Some(original) = &original {

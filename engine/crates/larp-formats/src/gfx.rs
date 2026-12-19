@@ -325,6 +325,36 @@ impl<'a> Movie<'a> {
             .filter_map(move |tag| bytes.get(tag.body.clone()))
     }
 
+    /// Hotwire diagnostics: how the movie is put together, in one line: its tags that
+    /// bind classes and code, and how often each of `names` appears in its code (`DoABC`)
+    /// and in its exports.
+    #[must_use]
+    pub fn hotwire_outline(&self, names: &[&[u8]]) -> String {
+        let count = |code| self.tags.iter().filter(|tag| tag.code == code).count();
+        let found = |code, name: &[u8]| {
+            self.bodies(code).map(|body| body.windows(name.len()).filter(|w| *w == name).count()).sum::<usize>()
+        };
+        let mut line = format!(
+            "tags={} sprites={} do_abc={} symbol_class={} exports={} imports={}",
+            self.tags.len(),
+            count(DEFINE_SPRITE),
+            count(DO_ABC),
+            count(SYMBOL_CLASS),
+            count(EXPORT_ASSETS),
+            count(IMPORT_ASSETS) + count(IMPORT_ASSETS_2),
+        );
+        for name in names {
+            line.push_str(&format!(
+                " {}: in_code={} in_classes={} in_exports={}",
+                String::from_utf8_lossy(name),
+                found(DO_ABC, name),
+                found(SYMBOL_CLASS, name),
+                found(EXPORT_ASSETS, name),
+            ));
+        }
+        line
+    }
+
     /// How many `DefineShape3` tags define each shape id.
     #[must_use]
     pub fn shape_counts(&self) -> &HashMap<u16, usize> {
