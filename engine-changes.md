@@ -4,6 +4,12 @@ Base: VODKA 0.7.6. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **Map clicks on the icon strip and side list go to the item** (`menumouse.rs` `WM_LBUTTONDOWN`, `mouselook.rs`
+  `map_cam_returned` / `map_center_cursor_before`): the map's own cursor followed the mouse everywhere, so a click on
+  the strip (the map controller's list 9: rows `0x63100a0` at 112 px steps from y=236) or the side list landed on the
+  map under it and set a destination. Over those lists the click is now A at once (no pan), and the map's cursor lets
+  go (`MAP_SET_CURSOR_ACTIVE` 0) instead of following, so the press reaches the focused item. Logged: "pointer on a map
+  list item" (list and item) and "the map's cursor lets go".
 - **Frame-rate cap 45 and 50** (`larp-game` `settings.rs` `frame_rate` choices): the launcher's Game settings and F10
   offer 20, 30, 40, 45, 50 and 60. The pacer takes any whole rate (`larp-gpu` `frame.rs`).
 - **Fixed-list hover** (`hotwire_menu_tick.rs` `static_row_at`, from `walk_focus`'s list branch): the pause menu is one

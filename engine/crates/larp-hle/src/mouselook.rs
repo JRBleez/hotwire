@@ -1242,7 +1242,8 @@ unsafe extern "C" fn map_unbound(regs: *mut Regs) {
 /// The map re-centres its cursor (`call MAP_SET_CURSOR_NORM` at
 /// `0x142323392`): to the mouse's, while the mouse has the map.
 unsafe extern "C" fn map_center_cursor_before(regs: *mut Regs) {
-    if ui_mode() != UiMode::Map || !mm::map_cursor_active() {
+    // Hotwire: not while the pointer is on the icon strip or the side list.
+    if ui_mode() != UiMode::Map || !mm::map_cursor_active() || hotwire_map_hover::pointer_over_list() {
         return;
     }
     // SAFETY: `callhook`'s saved registers.
@@ -1385,7 +1386,24 @@ unsafe extern "C" fn map_cam_returned(rax: u64, slot: *mut u64) {
     }
     let drag = mm::take_drag();
     let wheel = mm::take_zoom_wheel();
-    let follow = mm::map_cursor_active();
+    let mut follow = mm::map_cursor_active();
+    // Hotwire: over the icon strip or the side list the pointer is the list's: the map's
+    // cursor lets go there, so the title gives a press to the list's item, not to a spot
+    // on the map under it.
+    if follow && hotwire_map_hover::pointer_over_list() {
+        follow = false;
+        if MAP_HELPERS_OK.load(Ordering::Relaxed)
+            // SAFETY: a live handler on the map's thread (this hook's).
+            && unsafe { ((handler + 0x159) as *const u8).read() } != 0
+        {
+            // SAFETY: as `map_center_cursor_before`; the prologue was checked at install.
+            unsafe {
+                let set_active: unsafe extern "C" fn(u64, u8) = std::mem::transmute(base + MAP_SET_CURSOR_ACTIVE);
+                set_active(handler, 0);
+            }
+            hotwire_map_hover::note_cursor_let_go();
+        }
+    }
     if !follow && drag.is_none() && wheel == 0 {
         return;
     }

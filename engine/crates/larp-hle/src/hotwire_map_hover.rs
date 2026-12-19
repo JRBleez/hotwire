@@ -12,7 +12,7 @@
 // the screen), counts. If the list isn't reachable this way the answer stays "no",
 // which only means no pointer on the map, never a broken map.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use super::{
     BASE, FWUI_CTRL_PROCESS_FOCUS, FWUI_CTRL_SET_TARGET, FWUI_MGR_PROCESS_FOCUS, FWUI_MGR_SET_TARGET, HitTarget, Hover, Regs,
@@ -27,6 +27,27 @@ static OVER_LIST: AtomicBool = AtomicBool::new(false);
 /// The mouse is over the map's side list.
 pub fn pointer_over_list() -> bool {
     OVER_LIST.load(Ordering::Relaxed)
+}
+
+/// The list and item the pointer was last on (to log each change), and lines logged.
+static LAST_ITEM: AtomicU64 = AtomicU64::new(0);
+static ITEM_LINES: AtomicU32 = AtomicU32::new(0);
+
+/// The map's own cursor let go because the pointer is on the strip or the list.
+pub(super) fn note_cursor_let_go() {
+    static LINES: AtomicU32 = AtomicU32::new(0);
+    if LINES.fetch_add(1, Ordering::Relaxed) < 20 {
+        tracing::info!("hotwire cursor: the map's cursor lets go while the pointer is on the map's lists");
+    }
+}
+
+/// Logs the item under the pointer when it changes (the icon strip and the side list
+/// are different lists), at most 200 lines.
+fn note_item(list: u64, id0: i32) {
+    let key = (list << 16) ^ (id0 as u32 as u64);
+    if LAST_ITEM.swap(key, Ordering::Relaxed) != key && ITEM_LINES.fetch_add(1, Ordering::Relaxed) < 200 {
+        tracing::info!(list = format_args!("{list:x}"), item = id0, "hotwire cursor: pointer on a map list item");
+    }
 }
 
 /// Not on the map.
@@ -98,6 +119,9 @@ pub(super) unsafe fn screens(regs: *mut Regs) {
             if found.0
                 && let Some((_, hover)) = best
             {
+                if let Hover::ListItem { list, id0, .. } = hover {
+                    note_item(list, id0);
+                }
                 select(base, hover);
             }
             found

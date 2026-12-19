@@ -397,6 +397,13 @@ pub(super) fn window_message(mode: UiMode, hwnd: *mut std::ffi::c_void, message:
         }
         wm::WM_LBUTTONDOWN => {
             place(norm);
+            // Hotwire: over the map's icon strip or side list a click is the item's, as on a
+            // menu: A now, no pan, and the map's own cursor (which would set a destination
+            // under the list) stays where it is.
+            if map && crate::mouselook::map_pointer_over_list() {
+                ui.pulse(A);
+                return true;
+            }
             ui.lmb.press(at, norm);
             if map {
                 ui.last_xy = Some(at);
