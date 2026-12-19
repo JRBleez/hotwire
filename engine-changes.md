@@ -16,7 +16,7 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
   back buffer is now a render target for the whole pass, so the counter's own copy-target barriers are gone.
   VODKA's `frame_lows` now returns a `Lows` struct; it is `pub(super)` so the counter reads its 1 % low.
 - **FPS counter in the new F10 menu** (`settings/menu/catalog.rs` `HOTWIRE_COUNTER`): its own group on the Display tab,
-  after VODKA's Overlays (place, size and background as sliders, colours as steps, detail as a switch).
+  before VODKA's Overlays (which its tests reach by wrapping to the bottom) (place, size and background as sliders, colours as steps, detail as a switch).
 
 ## 0.7.3 (Hotwire 0.8.3)
 

@@ -52,7 +52,7 @@ pub(super) fn groups(tab: Tab) -> &'static [Group] {
     match tab {
         Tab::Graphics => &[IMAGE, SMOOTHNESS, DETAIL, EFFECTS, EXPERIMENTAL],
         // Hotwire: the small F9 counter's own group.
-        Tab::Display => &[SCREEN, BRIGHTNESS, CAMERA, OVERLAYS, HOTWIRE_COUNTER],
+        Tab::Display => &[SCREEN, BRIGHTNESS, CAMERA, HOTWIRE_COUNTER, OVERLAYS],
         Tab::Controls => CONTROLS,
         Tab::KeyBindings => BINDINGS,
         Tab::Advanced => &[RENDERING, OVERRIDES, SHADOWS, LIGHTING, WATER, TEXTURES, WORLD],
