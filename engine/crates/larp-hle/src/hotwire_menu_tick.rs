@@ -421,6 +421,10 @@ fn hover(entries: &[u64]) {
 /// Each frame from the title's input update: the hover walk on every layer on screen,
 /// and the probe's log of each new top layer (read-only).
 pub(crate) fn tick() {
+    // Frame generation pauses while a menu or the map is up (HOTWIRE_FG_IN_MENUS=1 keeps it).
+    static KEEP_FG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let keep = *KEEP_FG.get_or_init(|| std::env::var("HOTWIRE_FG_IN_MENUS").is_ok_and(|v| v.trim() == "1"));
+    larp_gpu::dlssfg::hotwire_pause_for_menu(!keep && ui_mode() != UiMode::None);
     let base = BASE.load(Ordering::Acquire);
     if base == 0 || ui_mode() == UiMode::None {
         return;

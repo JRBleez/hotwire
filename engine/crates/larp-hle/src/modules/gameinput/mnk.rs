@@ -1718,8 +1718,15 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
     };
     larp_game::prompts::use_driving_keys(driving_keys_of(b.situation(Seat::Driver, false)));
     let keys = bound_keys_of(&b);
-    // Hotwire: one key per button that works on foot and in menus / the map alike.
-    if b.hotwire.is_some() { hotwire::prompt_keys(keys, &bound_keys_of(b.situation(Seat::None, true))) } else { keys }
+    // Hotwire: one key per button that works on foot and in menus / the map alike; and the
+    // menus' and the shops' own keys, which their prompts name while they're up.
+    if b.hotwire.is_some() {
+        larp_game::prompts::use_menu_keys(bound_keys_of(b.situation(Seat::None, true)));
+        larp_game::prompts::use_shop_keys(bound_keys_of(b.shop_set()));
+        hotwire::prompt_keys(keys, &bound_keys_of(b.situation(Seat::None, true)))
+    } else {
+        keys
+    }
 }
 
 fn on_foot_layout(b: &Bindings, layout: PadLayout) -> PadLayout {
@@ -2874,6 +2881,14 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
         larp_game::prompts::KeyCapLayout::default()
     };
     caps.show();
+    // Hotwire: a menu's or a shop's prompts name its own keys.
+    larp_game::prompts::show_caps_in(if in_world {
+        larp_game::prompts::CapsIn::World
+    } else if super::menumouse::in_shop() {
+        larp_game::prompts::CapsIn::Shop
+    } else {
+        larp_game::prompts::CapsIn::Menu
+    });
     if gameplay && !mode.paired() {
         gameplay_controls.blocked_triggers = m.triggers.held_over;
     }

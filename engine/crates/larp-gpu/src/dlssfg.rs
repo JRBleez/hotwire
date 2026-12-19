@@ -370,7 +370,20 @@ fn fsr_version() -> String {
 
 /// What was asked for.
 fn asked() -> u32 {
-    ASKED.load(Relaxed)
+    // Hotwire: none while a menu or the map is up (generated frames smear menu
+    // transitions and the mouse pointer there); DLSS keeps its resources while off.
+    if HOTWIRE_MENU_PAUSE.load(Relaxed) { 0 } else { ASKED.load(Relaxed) }
+}
+
+/// Hotwire: frame generation held off while the title's menus or map are up.
+static HOTWIRE_MENU_PAUSE: AtomicBool = AtomicBool::new(false);
+
+/// Hotwire: holds frame generation off (`true`) while a menu or the map is up, from any
+/// thread; taken at the title's next present, like [`ask`].
+pub fn hotwire_pause_for_menu(on: bool) {
+    if HOTWIRE_MENU_PAUSE.swap(on, Relaxed) != on {
+        tracing::info!(on, "hotwire: frame generation held off for a menu");
+    }
 }
 
 /// The generator asked for, and the count asked for within what it offers.

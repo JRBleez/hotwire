@@ -4,6 +4,13 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **Menu and shop prompts name their own keys** (`prompts.rs` `MENU_LOOK` / `SHOP_LOOK`, `use_menu_keys` /
+  `use_shop_keys`, `show_caps_in`; `hook.rs` `combined` draws both once; `mnk.rs` hands over the keys and switches
+  each poll): two more key cap looks on every gameplay icon, drawn from the Menus & map and the Shops & wardrobe key
+  sets, shown while a menu or a shop is up (E for select in a shop, not the On foot Shift).
+- **Frame generation pauses in menus** (`dlssfg.rs` `hotwire_pause_for_menu`, called from `hotwire_menu_tick::tick`):
+  while a menu or the map is up no frames are generated (they smeared menu transitions and the pointer); DLSS keeps
+  its resources while off, so it resumes without a rebuild. `HOTWIRE_FG_IN_MENUS=1` keeps it on.
 - **Prompts already on screen follow the device** (`prompts.rs` `with_alternates`, `larp-formats` `Movie::with_live_exports`):
   the title's HUD imports its button pictures from the icon movie by export name, so they kept the look the HUD
   loaded with (key caps after a mouse move at start, all run). Each title icon name is now exported from an empty

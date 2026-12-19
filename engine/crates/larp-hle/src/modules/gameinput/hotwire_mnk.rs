@@ -82,6 +82,11 @@ impl Bindings {
     /// The key set in shops and the wardrobe (a VODKA `bindings.ini`: its one set).
     pub(super) fn shops(&self) -> &Bindings {
         note_shops(true);
+        self.shop_set()
+    }
+
+    /// The same, without noting that it's in use (for the prompts' key caps).
+    pub(super) fn shop_set(&self) -> &Bindings {
         self.hotwire.as_ref().map_or(self, |h| &h.shops)
     }
 

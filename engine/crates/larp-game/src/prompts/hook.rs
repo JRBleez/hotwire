@@ -481,6 +481,7 @@ fn combined(
     base_movie: &'static [u8],
     looks: &[(Option<Style>, &[u8])],
     driving: &OnceCell<Option<Vec<u8>>>,
+    situations: &[OnceCell<Option<Vec<u8>>>; 2],
     fonts: &OnceCell<Fonts>,
 ) -> &'static [u8] {
     let made_before = |kept: &Kept| {
@@ -510,7 +511,24 @@ fn combined(
             super::labels_for(Some(bound), controls)
         }).ok()
     });
-    let (movie, exported) = match with_alternates(base_movie, looks, driving.as_deref()) {
+    // Hotwire: the menus' and the shops' key caps, drawn once the same way.
+    let keys_of = [super::menu_keys(), super::shop_keys()];
+    let situation: Vec<Option<&[u8]>> = situations
+        .iter()
+        .zip(keys_of)
+        .map(|(cell, bound)| {
+            cell.get_or_init(|| {
+                let bound = bound?;
+                if !looks.iter().any(|(style, _)| *style == Some(Style::KeyCaps)) {
+                    return None;
+                }
+                let glyph = |character| fonts.get_or_init(Fonts::open).glyph(character);
+                super::draw_key_caps(original, &glyph, &|controls| super::labels_for(Some(bound), controls)).ok()
+            })
+            .as_deref()
+        })
+        .collect();
+    let (movie, exported) = match with_alternates(base_movie, looks, driving.as_deref(), [situation[0], situation[1]]) {
         Ok(made) => made,
         Err(_) => {
             warn_once(Warning::NoAlternates);
@@ -576,8 +594,9 @@ unsafe fn keep(memory: &InMemory) {
             let mut looks: Vec<(Option<Style>, &'static [u8])> = vec![(None, own)];
             looks.extend(redrawn.iter().map(|&(style, movie)| (Some(style), movie)));
             let driving = OnceCell::new();
+            let situations = [OnceCell::new(), OnceCell::new()];
             for &(base, base_movie) in &looks {
-                served.push((base, combined(original, base, base_movie, &looks, &driving, &fonts)));
+                served.push((base, combined(original, base, base_movie, &looks, &driving, &situations, &fonts)));
             }
         }
     }
@@ -725,7 +744,9 @@ fn redirected(name: &[u8]) -> Option<&'static [u8]> {
     }
     if let Some(number) = super::cap_number(name) {
         let marker = match pick() {
-            Some(Style::KeyCaps) => super::KeyCapLayout(super::KEY_CAPS.load(Ordering::Relaxed)).marker(number),
+            // Hotwire: in a menu or a shop, the keys of its own key set.
+            Some(Style::KeyCaps) => super::situation_look()
+                .unwrap_or_else(|| super::KeyCapLayout(super::KEY_CAPS.load(Ordering::Relaxed)).marker(number)),
             controller => look_index(controller),
         };
         return Some(LOOK_MARKERS[marker]);
