@@ -9,7 +9,8 @@ Base: VODKA 0.7.6. Each line is one `engine:` commit. Newest first.
   the strip (the map controller's list 9: rows `0x63100a0` at 112 px steps from y=236) or the side list landed on the
   map under it and set a destination. Over those lists the click is now A at once (no pan), and the map's cursor lets
   go (`MAP_SET_CURSOR_ACTIVE` 0) instead of following, so the press reaches the focused item. Logged: "pointer on a map
-  list item" (list and item) and "the map's cursor lets go".
+  list item" (list and item) and "the map's cursor lets go". Between a list's items (the strip's icons sit 16 px
+  apart) the pointer stays the list's (its box, padded 12 px), so the map's cursor no longer pops up in each gap.
 - **Frame-rate cap 45 and 50** (`larp-game` `settings.rs` `frame_rate` choices): the launcher's Game settings and F10
   offer 20, 30, 40, 45, 50 and 60. The pacer takes any whole rate (`larp-gpu` `frame.rs`).
 - **Fixed-list hover** (`hotwire_menu_tick.rs` `static_row_at`, from `walk_focus`'s list branch): the pause menu is one

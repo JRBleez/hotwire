@@ -24,6 +24,18 @@ const SMALL_WIDGET: f32 = 0.15;
 
 static OVER_LIST: AtomicBool = AtomicBool::new(false);
 
+/// The box of the list last under the pointer (screen units, padded): between its items
+/// (the strip's icons are 16 px apart, the side list's rows touch) the pointer stays the
+/// list's, so the map's cursor doesn't come back for a moment in each gap.
+static LIST_BOX: std::sync::Mutex<Option<[f32; 4]>> = std::sync::Mutex::new(None);
+
+/// Padding around a list's box that still counts as on it.
+const LIST_PAD: f32 = 12.0;
+
+fn list_box() -> std::sync::MutexGuard<'static, Option<[f32; 4]>> {
+    LIST_BOX.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// The mouse is over the map's side list.
 pub fn pointer_over_list() -> bool {
     OVER_LIST.load(Ordering::Relaxed)
@@ -52,6 +64,7 @@ fn note_item(list: u64, id0: i32) {
 
 /// Not on the map.
 pub(super) fn clear() {
+    *list_box() = None;
     if OVER_LIST.swap(false, Ordering::Relaxed) {
         tracing::debug!("hotwire cursor: map closed");
     }
@@ -85,6 +98,7 @@ pub(super) unsafe fn screens(regs: *mut Regs) {
         unsafe {
             let mut best = None;
             let mut screen_area = 0.0f32;
+            let mut point = None;
             for i in 0..count {
                 let wrapper = ((screens + (i * 8) as u64) as *const u64).read_unaligned();
                 if !ptr_ok(wrapper) {
@@ -106,15 +120,30 @@ pub(super) unsafe fn screens(regs: *mut Regs) {
                     }
                     None => (nx, ny),
                 };
+                point = Some((px, py));
                 walk_focus(base, kind == 1, obj, obj, px, py, 0, &mut best);
             }
             let found = match best {
-                Some((_, Hover::ListItem { .. })) => (true, "list item", 0.0),
+                Some((_, Hover::ListItem { list_widget, .. })) => {
+                    *list_box() = widget_bounds(base, list_widget)
+                        .map(|[x, y, w, h]| [x - LIST_PAD, y - LIST_PAD, w + 2.0 * LIST_PAD, h + 2.0 * LIST_PAD]);
+                    (true, "list item", 0.0)
+                }
+                // Hotwire: between a list's items, still on the list (nothing new selected).
+                _ if point.is_some_and(|(px, py)| {
+                    list_box().is_some_and(|[x, y, w, h]| px >= x && px <= x + w && py >= y && py <= y + h)
+                }) =>
+                {
+                    return (true, "between items", 0.0);
+                }
                 Some((area, Hover::Widget { .. })) if screen_area > 0.0 => {
                     let share = area / screen_area;
                     (share < SMALL_WIDGET, "widget", share)
                 }
-                _ => (false, "nothing", 0.0),
+                _ => {
+                    *list_box() = None;
+                    (false, "nothing", 0.0)
+                }
             };
             if found.0
                 && let Some((_, hover)) = best
