@@ -2,7 +2,7 @@
 
 Base: VODKA 0.7.6. Each line is one `engine:` commit. Newest first.
 
-## Unreleased (goes out with the next release)
+## 0.7.3 (Hotwire 0.8.3)
 
 - **Map clicks on the icon strip and side list go to the item** (`menumouse.rs` `WM_LBUTTONDOWN`, `mouselook.rs`
   `map_cam_returned` / `map_center_cursor_before`): the map's own cursor followed the mouse everywhere, so a click on

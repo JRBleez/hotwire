@@ -45,7 +45,7 @@
 Hotwire's engine, **hotwire-core**, is built on [VODKA](https://github.com/skuza-oss/vodka). Every VODKA release is
 merged into Hotwire, so you get all of its fixes and speed-ups. On top of that come Hotwire's own improvements:
 better keyboard and mouse play, menus and controls that feel native on PC, and the launcher features above. Bigger
-engine work (performance, loading and stability) is next. Today's engine: hotwire-core 0.7.2 on VODKA 0.7.5.
+engine work (performance, loading and stability) is next. Today's engine: hotwire-core 0.7.3 on VODKA 0.7.6.
 
 Prefer plain VODKA? Hotwire can download it as a backup engine, keep it updated and switch to it in one click.
 
@@ -124,7 +124,7 @@ npx tauri build --no-bundle   # -> launcher\src-tauri\target\release\hotwire.exe
 ```
 
 Every push builds both on GitHub Actions; the download is the `Hotwire` folder (`Hotwire.exe` plus
-`engine\hotwire-core.exe`). Tags like `v0.8.2` publish a release with `Hotwire-windows-x64.zip` and its
+`engine\hotwire-core.exe`). Tags like `v0.8.3` publish a release with `Hotwire-windows-x64.zip` and its
 `SHA256SUMS.txt`.
 
 ## Credits and license
