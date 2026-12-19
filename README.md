@@ -25,9 +25,10 @@
 - **Separate keys for every situation.** On foot, driving, flying, menus & map and everywhere each get their own
   binds, so W can walk and Up can be the gas. Any key or mouse button, a live keyboard-and-mouse map of your binds,
   and updates never overwrite your key file.
-- **A mouse that feels native.** No cursor in gameplay. On the map, drag to move, scroll to zoom, right-drag to turn
-  and point at the side list to pick from it. Menus get a proper pointer in your menu colour, hidden while you use a
-  controller.
+- **A mouse that feels native.** No cursor in gameplay. In the pause menu and Settings, point at an option and click
+  it. On the map, drag to move, scroll to zoom and right-drag to turn; click a category in the icon strip, click
+  through its list and click a mission or place to set its destination. The pointer takes your menu colour and hides
+  while you use a controller.
 - **Live button prompts** that follow whichever you're using, controller or keyboard.
 - **Changes apply while you play.** Most game settings take effect in the running game the moment you save.
 - **Add to Steam in one click**, with Hotwire's own artwork. Steam can open the launcher or go straight into the
@@ -92,8 +93,9 @@ Prefer plain VODKA? Hotwire can download it as a backup engine, keep it updated 
 driver (ray tracing needs DXR). NVIDIA cards get the most testing. 16 GB of RAM and an 8 GB graphics card or better
 are recommended.
 
-**Known issues:** the first start is slow while shaders build; some pop-up tips keep keyboard icons while you use a
-controller; ultrawide screens can show small HUD offsets.
+**Known issues:** the first start is slow while shaders build; Settings sliders and left/right arrows don't take the
+mouse yet (use the keys or the scroll wheel); shops are keys and controller only for now; some pop-up tips keep
+keyboard icons while you use a controller; ultrawide screens can show small HUD offsets.
 
 ## FAQ
 
