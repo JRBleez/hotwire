@@ -1080,7 +1080,32 @@ pub(crate) fn with_alternates(
     live_classes(&mut abc, &live).ok_or(Refusal::Unreadable)?;
     let abc = abc.do_abc().ok_or(Refusal::Unreadable)?;
     let combined = movie.with_sprite_copies(&copies, &abc).ok_or(Refusal::Unreadable)?;
-    Ok((combined, exported))
+    // Hotwire: the title's own icon names, exported to the movies that import them (the
+    // HUD's pop-up tips among them), become live icons too, so pictures already on screen
+    // follow the device rather than the look their movie loaded with.
+    // HOTWIRE_LIVE_EXPORTS=0 leaves the exports as they were.
+    if std::env::var("HOTWIRE_LIVE_EXPORTS").is_ok_and(|v| v.trim() == "0") {
+        return Ok((combined, exported));
+    }
+    let own: Vec<Vec<u8>> = movie
+        .classes()
+        .ok_or(Refusal::Unreadable)?
+        .into_iter()
+        .map(|(_, name)| name.to_vec())
+        .collect();
+    let names: Vec<(Vec<u8>, Vec<u8>)> = live
+        .iter()
+        .map(|(number, _)| (icon_class(b"platform_xbsx", *number), icon_class(LIVE_PLATFORM, *number)))
+        .filter(|(name, _)| own.contains(name))
+        .collect();
+    if names.is_empty() {
+        return Ok((combined, exported));
+    }
+    let links: Vec<(&[u8], &[u8])> = names.iter().map(|(n, c)| (&n[..], &c[..])).collect();
+    let linked = Movie::parse(&combined)
+        .and_then(|m| m.with_live_exports(&links))
+        .ok_or(Refusal::Unreadable)?;
+    Ok((linked, exported))
 }
 
 /// Hand-built movies for the tests of this module and of [`hook`].
@@ -1900,6 +1925,21 @@ mod tests {
             assert!(classes.contains(&(id, class)));
         }
         assert_eq!(exported.iter().map(|look| look.style).collect::<Vec<_>>(), [None, Some(Style::KeyCaps)]);
+        // Hotwire: each of the title's icon names is also linked to its live class on a
+        // sprite of its own (what a movie importing the name gets), not to its base sprite.
+        let mut linked = 0;
+        for (id, class) in base.classes().unwrap() {
+            let Some(number) = class.strip_prefix(ICON_CLASS).and_then(|n| std::str::from_utf8(n).ok()?.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            let live = super::icon_class(super::LIVE_PLATFORM, number);
+            if let Some(&(sprite, _)) = classes.iter().find(|(s, c)| *c == live.as_slice() && *s != id) {
+                assert!(sprites.iter().any(|s| s.id == sprite && s.placements.is_empty()), "an empty sprite for {number}");
+                linked += 1;
+            }
+        }
+        assert!(linked >= 20, "{linked} icon names linked to live icons");
     }
 
 }

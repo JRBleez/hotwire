@@ -4,6 +4,11 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **Prompts already on screen follow the device** (`prompts.rs` `with_alternates`, `larp-formats` `Movie::with_live_exports`):
+  the title's HUD imports its button pictures from the icon movie by export name, so they kept the look the HUD
+  loaded with (key caps after a mouse move at start, all run). Each title icon name is now exported from an empty
+  sprite of its live class, so an imported picture follows the device like the others. `HOTWIRE_LIVE_EXPORTS=0`
+  turns it off.
 - **Shops & wardrobe keys** (`hotwire_controls.rs` `Section::Shops`, `hotwire_mnk.rs` `Bindings::shops`, `mnk.rs`,
   `menumouse.rs` `in_shop`): the title's `shop_menu` screen (gun and clothing stores, the wardrobe) gets its own
   section, like the weapon wheel's: the On foot keys still work, a key set here takes over. Defaults: E selects (A),

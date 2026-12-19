@@ -570,6 +570,85 @@ impl<'a> Movie<'a> {
     }
 }
 
+impl Movie<'_> {
+    /// Hotwire: a copy of the movie whose exports named in `links` (export name, class)
+    /// are each an empty sprite of that class instead: a movie that imports the name, or
+    /// places what it imports, gets an instance of the class. (The title's HUD imports its
+    /// button pictures from the icon movie, so those keep the look they loaded with
+    /// unless the export itself follows the device: the live icon classes do.) The
+    /// sprites and their class and export tags go before the first `ShowFrame`, after
+    /// whatever is already there, so after the code that defines the classes; the old
+    /// export entries of those names are dropped. `None` when a name or class holds a
+    /// NUL, an export table can't be read, or the ids run out.
+    #[must_use]
+    pub fn with_live_exports(&self, links: &[(&[u8], &[u8])]) -> Option<Vec<u8>> {
+        if links.iter().any(|(name, class)| name.contains(&0) || class.contains(&0)) {
+            return None;
+        }
+        let mut next = self.highest_character()?.checked_add(1)?;
+        let mut added = Vec::new();
+        let mut table = Vec::new();
+        for (name, class) in links {
+            let id = next;
+            next = next.checked_add(1)?;
+            // An empty sprite of one frame: id, frame count, ShowFrame, End.
+            let mut sprite = id.to_le_bytes().to_vec();
+            sprite.extend(1u16.to_le_bytes());
+            sprite.extend((SHOW_FRAME << 6).to_le_bytes());
+            sprite.extend((END << 6).to_le_bytes());
+            added.extend(tag_bytes(DEFINE_SPRITE, &sprite)?);
+            table.push((id, *name, *class));
+        }
+        let entries = |class: bool| -> Option<Vec<u8>> {
+            let mut body = u16::try_from(table.len()).ok()?.to_le_bytes().to_vec();
+            for &(id, name, linked) in &table {
+                body.extend(id.to_le_bytes());
+                body.extend(if class { linked } else { name });
+                body.push(0);
+            }
+            Some(body)
+        };
+        added.extend(tag_bytes(SYMBOL_CLASS, &entries(true)?)?);
+        added.extend(tag_bytes(EXPORT_ASSETS, &entries(false)?)?);
+
+        let show_frame = self
+            .tags
+            .iter()
+            .find(|tag| tag.code == SHOW_FRAME)
+            .or_else(|| self.tags.iter().find(|tag| tag.code == END))?
+            .start;
+        let mut out = Vec::with_capacity(self.bytes.len() + added.len());
+        out.extend(self.bytes.get(..self.first)?);
+        for tag in &self.tags {
+            if tag.start == show_frame {
+                out.extend(&added);
+            }
+            let body = self.bytes.get(tag.body.clone())?;
+            if tag.code == EXPORT_ASSETS {
+                // The same table without the linked names.
+                let mut kept: Vec<(u16, &[u8])> = Vec::new();
+                character_names(body, |id, name| {
+                    if !links.iter().any(|(linked, _)| *linked == name) {
+                        kept.push((id, name));
+                    }
+                })?;
+                let mut rebuilt = u16::try_from(kept.len()).ok()?.to_le_bytes().to_vec();
+                for (id, name) in kept {
+                    rebuilt.extend(id.to_le_bytes());
+                    rebuilt.extend(name);
+                    rebuilt.push(0);
+                }
+                out.extend(tag_bytes(EXPORT_ASSETS, &rebuilt)?);
+            } else {
+                out.extend(self.bytes.get(tag.start..tag.body.end)?);
+            }
+        }
+        let len = u32::try_from(out.len()).ok()?.to_le_bytes();
+        out.get_mut(4..8)?.copy_from_slice(&len);
+        Some(out)
+    }
+}
+
 /// A sprite of a movie, to copy into another one under a class name
 /// ([`Movie::with_sprite_copies`]).
 pub struct SpriteCopy<'m, 'a> {
@@ -1092,6 +1171,52 @@ mod tests {
 
         assert_eq!(parsed.sprites(), None);
         assert_eq!(parsed.timeline(), None);
+    }
+
+    #[test]
+    fn a_live_export_takes_the_name_from_the_original_sprite() {
+        // Sprite 5 exported and linked as icons.Button_1; sprite 6 as icons.Other.
+        let empty = |id: u16| {
+            let mut b = id.to_le_bytes().to_vec();
+            b.extend([1, 0, 0x40, 0, 0, 0]);
+            b
+        };
+        let table = |entries: &[(u16, &[u8])]| {
+            let mut b = u16::try_from(entries.len()).unwrap().to_le_bytes().to_vec();
+            for (id, name) in entries {
+                b.extend(id.to_le_bytes());
+                b.extend(*name);
+                b.push(0);
+            }
+            b
+        };
+        let bytes = movie(&[
+            tag(DEFINE_SPRITE, &empty(5)),
+            tag(DEFINE_SPRITE, &empty(6)),
+            tag(EXPORT_ASSETS, &table(&[(5, b"icons.Button_1"), (6, b"icons.Other")])),
+            tag(SYMBOL_CLASS, &table(&[(5, b"icons.Button_1"), (6, b"icons.Other")])),
+            tag(SHOW_FRAME, &[]),
+            tag(END, &[]),
+        ]);
+        let parsed = Movie::parse(&bytes).unwrap();
+        let out = parsed.with_live_exports(&[(b"icons.Button_1", b"live.Button_1")]).unwrap();
+        let out = Movie::parse(&out).unwrap();
+
+        // The name is exported once, from a new empty sprite of the live class.
+        let mut exports = Vec::new();
+        for body in out.bodies(EXPORT_ASSETS) {
+            super::character_names(body, |id, name| exports.push((id, name.to_vec()))).unwrap();
+        }
+        assert_eq!(exports, vec![(6, b"icons.Other".to_vec()), (7, b"icons.Button_1".to_vec())]);
+        let classes = out.classes().unwrap();
+        assert!(classes.contains(&(7, &b"live.Button_1"[..])));
+        assert!(classes.contains(&(5, &b"icons.Button_1"[..])), "the original sprite keeps its class");
+        // The new tags come before the first frame ends, the sprite before its export.
+        let codes: Vec<u16> = out.tags.iter().map(|t| t.code).collect();
+        let at = |code| codes.iter().position(|&c| c == code).unwrap();
+        assert!(codes.iter().rposition(|&c| c == DEFINE_SPRITE).unwrap() < codes.iter().rposition(|&c| c == EXPORT_ASSETS).unwrap());
+        assert!(codes.iter().rposition(|&c| c == EXPORT_ASSETS).unwrap() < at(SHOW_FRAME));
+        assert_eq!(parsed.with_live_exports(&[(b"bad\0", b"x")]), None);
     }
 
     #[test]
