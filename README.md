@@ -23,8 +23,11 @@
 ## Why Hotwire
 
 - **Separate keys for every situation.** On foot, driving, flying, menus & map and everywhere each get their own
-  binds, so W can walk and Up can be the gas. Any key or mouse button, a live keyboard-and-mouse map of your binds,
-  and updates never overwrite your key file.
+  binds, so W can walk and Up can be the gas. Any key or mouse button, a live map of your binds on a keyboard and a
+  Logitech G502, and updates never overwrite your key file.
+- **Layouts to start from.** GTA V Classic (V's PC keys, with GTA VI's new actions where V had spare keys), the
+  same with every G502 button in use, or Hotwire's own. Save your own keys by name and switch between them; your
+  keys are saved before any layout replaces them.
 - **A mouse that feels native.** No cursor in gameplay. In the pause menu and Settings, point at an option and click
   it. On the map, drag to move, scroll to zoom and right-drag to turn; click a category in the icon strip, click
   through its list and click a mission or place to set its destination. The pointer takes your menu colour and hides
@@ -106,6 +109,12 @@ Configure video capture** (the gear), turn **Desktop capture** on, then turn Ins
 capture on, protected video playing on the same PC (a streaming site in your browser, a Discord stream) can still
 switch recording off, so close it while you record. OBS with Game Capture, or Windows' own recorder (**Win+Alt+R**),
 also work.
+
+**How do I set up my G502 for the GTA V Classic + G502 layout?** Out of the box only its two side buttons reach
+games. In Logitech G Hub, give the others keys: **G6** (thumb) 5, **G4** 6, **G5** 7, **G7** 8, **G8** 9 and **G9**
+Esc. Then pick the layout on the Controls page. In game, G6 is Focus (the horn in a car), G4 cover (the radio),
+G5 quick throw (headlights), G7 the phone, G8 the map and G9 pause. The picture on the Controls page shows each
+button and what it does; switch it to "Out of the box" if you don't use G Hub.
 
 ## Found a bug?
 

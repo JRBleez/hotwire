@@ -142,6 +142,38 @@ export function confirmDialog(title: string, text: string, ok = 'OK', cancel = '
   })
 }
 
+/** A dialog with one line of text to fill in; `null` when cancelled. */
+export function askText(title: string, text: string, value = '', ok = 'OK'): Promise<string | null> {
+  return new Promise(resolve => {
+    const back = document.createElement('div')
+    back.className = 'dialog-back'
+    back.innerHTML = `<div class="dialog" role="dialog" aria-modal="true">
+      <h3>${esc(title)}</h3><p>${esc(text)}</p>
+      <input class="text dialog-input" type="text" maxlength="40" value="${esc(value)}">
+      <div class="hstack"><button class="btn" data-r="0">Cancel</button><button class="btn primary" data-r="1">${esc(ok)}</button></div>
+    </div>`
+    const input = back.querySelector<HTMLInputElement>('input')!
+    const done = (keep: boolean) => {
+      back.remove()
+      document.removeEventListener('keydown', onKey, true)
+      resolve(keep ? input.value.trim() : null)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); done(false) }
+      if (e.key === 'Enter') { e.preventDefault(); done(true) }
+    }
+    back.addEventListener('click', e => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-r]')
+      if (b) done(b.dataset.r === '1')
+      else if (e.target === back) done(false)
+    })
+    document.addEventListener('keydown', onKey, true)
+    document.body.appendChild(back)
+    input.focus()
+    input.select()
+  })
+}
+
 /* ---------- config ---------- */
 let configQueue: Promise<unknown> = Promise.resolve()
 export function saveConfig(): Promise<void> {

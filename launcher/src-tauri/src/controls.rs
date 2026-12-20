@@ -18,7 +18,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 
 #[path = "../../../engine/crates/larp-hle/src/modules/gameinput/hotwire_controls.rs"]
-mod table;
+pub(crate) mod table;
 
 pub use table::FILE_NAME;
 use table::{Out, Section};
@@ -61,7 +61,7 @@ pub struct ControlsPayload {
     pub ignored: Vec<String>,
 }
 
-fn ensure_controls_file(path: &Path) -> Result<()> {
+pub(crate) fn ensure_controls_file(path: &Path) -> Result<()> {
     ensure!(
         path.file_name().is_some_and(|n| n.eq_ignore_ascii_case(FILE_NAME)),
         "Hotwire's keys are in a file called {FILE_NAME}"
@@ -155,7 +155,7 @@ pub fn backup_path(path: &Path) -> PathBuf {
     path.with_extension("ini.bak")
 }
 
-fn write(path: &Path, text: &str) -> Result<()> {
+pub(crate) fn write(path: &Path, text: &str) -> Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).ok();
     }

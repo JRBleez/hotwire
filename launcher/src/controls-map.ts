@@ -83,25 +83,41 @@ function keyboard(layout: Layout): { caps: Cap[]; width: number } {
   return { caps, width: nx + 4 }
 }
 
-/* ---------- the mouse ---------- */
-/** The mouse's parts, with the name each key file uses for them (VODKA's / LarpCity's). */
-export const MOUSE_PARTS: [id: string, vodka: string, larp: string, label: string][] = [
-  ['m1', 'Mouse1', 'MOUSE1', 'Left click'],
-  ['m2', 'Mouse2', 'MOUSE2', 'Right click'],
-  ['m3', 'Mouse3', 'MOUSE3', 'Wheel click'],
-  ['wu', 'WheelUp', 'WHEELUP', 'Wheel up'],
-  ['wd', 'WheelDown', 'WHEELDOWN', 'Wheel down'],
-  ['m5', 'Mouse5', 'MOUSE5', 'Side front'],
-  ['m4', 'Mouse4', 'MOUSE4', 'Side back'],
+/* ---------- the mouse: a Logitech G502 ---------- */
+/** Where the G502's extra buttons send their presses: `ghub` is Hotwire's G502 layout's G Hub
+ *  keys (G6 5, G4 6, G5 7, G7 8, G8 9, G9 Esc); `stock` is the mouse out of the box (G4 / G5
+ *  are the side buttons, G6-G9 change DPI and profile, which no game sees). */
+export type MouseButtons = 'ghub' | 'stock'
+/** The G502's buttons (G502 X, HERO and LIGHTSPEED share the layout): what each sends out of
+ *  the box and with the G Hub keys, as a mouse name or a keyboard code ('' = nothing a game sees). */
+export const MOUSE_PARTS: [id: string, label: string, stock: string, ghub: string][] = [
+  ['g1', 'Left click (G1)', 'Mouse1', 'Mouse1'],
+  ['g2', 'Right click (G2)', 'Mouse2', 'Mouse2'],
+  ['g3', 'Wheel click (G3)', 'Mouse3', 'Mouse3'],
+  ['wu', 'Wheel up', 'WheelUp', 'WheelUp'],
+  ['wd', 'Wheel down', 'WheelDown', 'WheelDown'],
+  ['g4', 'Side back (G4)', 'Mouse4', 'Digit6'],
+  ['g5', 'Side front (G5)', 'Mouse5', 'Digit7'],
+  ['g6', 'Thumb, sniper (G6)', '', 'Digit5'],
+  ['g7', 'Beside left click, back (G7)', '', 'Digit8'],
+  ['g8', 'Beside left click, front (G8)', '', 'Digit9'],
+  ['g9', 'Behind the wheel (G9)', '', 'Escape'],
 ]
-const MOUSE_W = 2.5
-const MOUSE_H = 4.3
+const MOUSE_W = 3
+const MOUSE_H = 5
+/** The G502 from above, front up, in its own units (0..MOUSE_W, 0..MOUSE_H; the thumb rest
+ *  flares out to the left). */
+const G502_BODY = 'M0.55 0.75 C0.7 0.1 2.3 0.05 2.55 0.7 C2.85 1.4 2.95 2.3 2.8 3 C2.7 3.6 2.9 4.3 2.4 4.75 '
+  + 'C2 5.1 1 5.1 0.7 4.8 C0.3 4.45 -0.25 3.9 -0.2 3.2 C-0.15 2.6 0.2 2.3 0.25 1.8 C0.3 1.3 0.4 1 0.55 0.75 Z'
 
 /** What the picture needs from the Controls page. */
 export interface MapInput {
   layout: Layout
   keyName: (code: string) => string
-  mouseName: (part: (typeof MOUSE_PARTS)[number]) => string
+  /** A mouse input's name in the active key file, from VODKA's (`Mouse4`, `WheelUp`). */
+  mouseName: (name: string) => string
+  /** What the G502's extra buttons send. */
+  mouseButtons: MouseButtons
   on: (name: string) => OnKey[]
   blocked: (code: string) => string
   selected: string
@@ -165,7 +181,7 @@ function arrange(callouts: Callout[], width: number): void {
 
 export function renderMap(m: MapInput): string {
   const { caps, width: kbW } = keyboard(m.layout)
-  const mx = kbW + 1.1 // the mouse's left edge
+  const mx = kbW + 1.4 // the mouse's left edge (the thumb buttons stick out to its left)
   const totalW = mx + MOUSE_W + 0.4
   const kbH = ROW_Y(5) + 1
   const my = (kbH - MOUSE_H) / 2 + 0.2
@@ -190,6 +206,45 @@ export function renderMap(m: MapInput): string {
     if (d.text) callouts.push({ name, text: d.text, colour: d.colour, ax, ay, up, flex, ayUp, ayDown, tip: d.tip, tier: 0, lx: ax })
   }
 
+  // The mouse first, so a key that a G502 button sends gets its name by the mouse.
+  const ox = mx
+  const oy = my
+  const zone = (id: string, shape: string, tag: [x: number, y: number] | null, ax: number, ay: number, up: boolean) => {
+    const p = MOUSE_PARTS.find(q => q[0] === id)!
+    const sends = p[m.mouseButtons === 'ghub' ? 3 : 2]
+    const name = !sends ? '' : /^(Mouse|Wheel)/.test(sends) ? m.mouseName(sends) : m.keyName(sends)
+    const label = name && !/^(Mouse|Wheel)/.test(sends) ? `${p[1]}, sends ${name}` : p[1]
+    const tagText = tag ? `<text class="mtag" x="${ox + tag[0]}" y="${oy + tag[1]}" font-size="0.17">${esc(id.toUpperCase())}</text>` : ''
+    if (!name) {
+      const why = m.mouseButtons === 'ghub' ? `${p[1]}: nothing a game sees.` : `${p[1]}: out of the box this changes DPI or the profile, which no game sees. Give it a key in G Hub (Hotwire's G502 layout: G6 5, G7 8, G8 9, G9 Esc), then pick "G Hub keys" above.`
+      return `<g class="mz off" data-tip="${esc(why)}">${shape}</g>${tagText}`
+    }
+    const d = describe(label, name, m.on(name))
+    call(name, d, ox + ax, oy + ay, up)
+    const cls = ['mz', d.label ? 'bound' : '', name.toUpperCase() === sel ? 'sel' : ''].filter(Boolean).join(' ')
+    return `<g class="${cls}"${d.label ? ` style="--c:${d.colour}"` : ''} data-action="ctl-mapkey" data-name="${esc(name)}" data-tip="${esc(d.tip)}">${shape}</g>${tagText}`
+  }
+  const r = (x: number, y: number, w: number, h: number, rx = 0.07) => `<rect x="${ox + x}" y="${oy + y}" width="${w}" height="${h}" rx="${rx}"/>`
+  const clip = 'hw-g502-body'
+  const half = MOUSE_W / 2
+  const mouse = `<defs><clipPath id="${clip}"><path transform="translate(${ox} ${oy})" d="${G502_BODY}"/></clipPath></defs>`
+    + `<path class="mbody" transform="translate(${ox} ${oy})" d="${G502_BODY}"/>`
+    // The two main buttons, cut to the body's front.
+    + zone('g1', `<rect clip-path="url(#${clip})" x="${ox - 0.5}" y="${oy}" width="${half - 0.03 + 0.5}" height="2.1"/>`, [0.95, 1.9], 0.95, 0.25, true)
+    + zone('g2', `<rect clip-path="url(#${clip})" x="${ox + half + 0.03}" y="${oy}" width="${half + 0.5}" height="2.1"/>`, [2.15, 1.9], 2.2, 0.25, true)
+    + `<line class="mdiv" x1="${ox + half}" y1="${oy + 0.05}" x2="${ox + half}" y2="${oy + 2.1}"/>`
+    // G7 / G8 beside the left click, the wheel, and G9 behind it.
+    + zone('g8', r(0.42, 0.95, 0.3, 0.4), [0.57, 1.15], 0.57, 0.95, true)
+    + zone('g7', r(0.42, 1.4, 0.3, 0.4), [0.57, 1.6], 0.57, 1.4, true)
+    + zone('wu', r(half - 0.18, 0.55, 0.36, 0.3, 0.09), null, half, 0.55, true)
+    + zone('g3', r(half - 0.18, 0.88, 0.36, 0.34, 0.09), [half, 1.05], half, 0.88, true)
+    + zone('wd', r(half - 0.18, 1.25, 0.36, 0.3, 0.09), null, half, MOUSE_H, false)
+    + zone('g9', r(half - 0.17, 1.7, 0.34, 0.28), [half, 1.84], half, MOUSE_H, false)
+    // The thumb side: G6 (the sniper button) at the front, then G5 and G4.
+    + zone('g6', r(-0.02, 2.02, 0.28, 0.38, 0.1), [0.12, 2.21], 0.12, MOUSE_H, false)
+    + zone('g5', r(-0.2, 2.5, 0.26, 0.45), [-0.07, 2.72], -0.07, MOUSE_H, false)
+    + zone('g4', r(-0.26, 3.02, 0.26, 0.45), [-0.13, 3.24], -0.13, MOUSE_H, false)
+
   // Keys
   const keyEls = caps.map(c => {
     const name = m.keyName(c.code)
@@ -205,27 +260,6 @@ export function renderMap(m: MapInput): string {
       + `<rect x="${c.x}" y="${c.y}" width="${c.w - 0.1}" height="${c.h - 0.1}" rx="0.12"/>`
       + `<text x="${c.x + (c.w - 0.1) / 2}" y="${c.y + (c.h - 0.1) / 2}" font-size="${fs}">${esc(c.legend)}</text></g>`
   })
-
-  // Mouse
-  const half = MOUSE_W / 2
-  const btnH = MOUSE_H * 0.42
-  const wx = mx + half
-  const zone = (id: string, shape: string, ax: number, ay: number, up: boolean) => {
-    const p = MOUSE_PARTS.find(q => q[0] === id)!
-    const name = m.mouseName(p)
-    const d = describe(p[3], name, m.on(name))
-    call(name, d, ax, ay, up)
-    const cls = ['mz', d.label ? 'bound' : '', name.toUpperCase() === sel ? 'sel' : ''].filter(Boolean).join(' ')
-    return `<g class="${cls}"${d.label ? ` style="--c:${d.colour}"` : ''} data-action="ctl-mapkey" data-name="${esc(name)}" data-tip="${esc(d.tip)}">${shape}</g>`
-  }
-  const mouse = `<rect class="mbody" x="${mx}" y="${my}" width="${MOUSE_W}" height="${MOUSE_H}" rx="${half}"/>`
-    + zone('m1', `<path d="M${mx} ${my + half} A${half} ${half} 0 0 1 ${wx - 0.03} ${my} L${wx - 0.03} ${my + btnH} L${mx} ${my + btnH} Z"/>`, mx + half * 0.45, my + 0.17, true)
-    + zone('m2', `<path d="M${wx + 0.03} ${my} A${half} ${half} 0 0 1 ${mx + MOUSE_W} ${my + half} L${mx + MOUSE_W} ${my + btnH} L${wx + 0.03} ${my + btnH} Z"/>`, mx + MOUSE_W - half * 0.45, my + 0.17, true)
-    + zone('wu', `<rect x="${wx - 0.16}" y="${my + 0.3}" width="0.32" height="0.32" rx="0.08"/>`, wx, my + 0.3, true)
-    + zone('m3', `<rect x="${wx - 0.16}" y="${my + 0.68}" width="0.32" height="0.38" rx="0.08"/>`, wx, my + 0.68, true)
-    + zone('wd', `<rect x="${wx - 0.16}" y="${my + 1.12}" width="0.32" height="0.32" rx="0.08"/>`, wx, my + MOUSE_H, false)
-    + zone('m5', `<rect x="${mx - 0.15}" y="${my + 1.75}" width="0.22" height="0.55" rx="0.07"/>`, mx - 0.04, my + MOUSE_H, false)
-    + zone('m4', `<rect x="${mx - 0.15}" y="${my + 2.4}" width="0.22" height="0.55" rx="0.07"/>`, mx - 0.04, my + MOUSE_H, false)
 
   // Names and their lines
   arrange(callouts, totalW)
@@ -246,7 +280,7 @@ export function renderMap(m: MapInput): string {
     .join('')
     + callouts.map(c => group(c, `<text x="${c.lx}" y="${labelY(c)}" font-size="${FONT}">${esc(c.text)}</text>`)).join('')
   const totalH = top + kbH + 0.3 + bottomRows * TIER + 0.15
-  return `<svg class="kbm-svg" viewBox="-0.2 0 ${totalW + 0.2} ${totalH}" role="img" aria-label="Keyboard and mouse">`
+  return `<svg class="kbm-svg" viewBox="-0.2 0 ${totalW + 0.2} ${totalH}" role="img" aria-label="Keyboard and a Logitech G502 mouse">`
     + `<g transform="translate(0 ${top})">${keyEls.join('')}${mouse}</g>${lines}</svg>`
 }
 

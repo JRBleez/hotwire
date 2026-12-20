@@ -9,9 +9,9 @@
  * The two files are never mixed up: each engine's backend refuses the other's.
  * ============================================================================ */
 import { invoke } from '@tauri-apps/api/core'
-import { ENGINE_INFO, S, engine, esc, icons, notice, on, redraw, errorText, confirmDialog, usesHotwireControls } from './core'
+import { ENGINE_INFO, S, engine, esc, icons, notice, on, redraw, errorText, confirmDialog, askText, usesHotwireControls } from './core'
 import type { Bindings, BindingsPayload } from './types'
-import { renderLegend, renderMap, renderPick, type Category, type Layout, type OnKey } from './controls-map'
+import { renderLegend, renderMap, renderPick, type Category, type Layout, type MouseButtons, type OnKey } from './controls-map'
 
 /* ---------- key names ---------- */
 const LABELS: Record<string, string> = {
@@ -91,6 +91,8 @@ type Bind = [key: string, group: string, title: string, desc: string]
 interface HwSection { id: string; title: string; about: string }
 interface HwAction { key: string; section: string; label: string; short: string; about: string; default: string[]; single: boolean; pad: string }
 interface HwPayload { path: string; exists: boolean; sections: HwSection[]; actions: HwAction[]; keys: Record<string, string[]>; settings: Record<string, string>; ignored: string[] }
+/** Stock key layouts and the player's saved ones (`layouts.rs`). */
+interface LayoutsPayload { folder: string; stock: { id: string; name: string; about: string }[]; saved: string[]; current: string | null }
 
 /** The controller input behind each action, in words (VODKA's names in the engine's table). */
 const PAD_WORDS: Record<string, string> = {
@@ -218,6 +220,8 @@ let cancelledKey = ''
 let hwSaved: HwPayload | null = null
 let hwKeys: Record<string, string[]> = {}
 let hwSettings: Record<string, string> = {}
+let layouts: LayoutsPayload | null = null
+let layoutPick = ''
 // VODKA
 let vodkaSaved: Bindings | null = null
 let vodkaEdit: Bindings | null = null
@@ -229,6 +233,7 @@ let mapPick = ''
 let mapLayout: Layout = (() => { try { return localStorage.getItem('hotwire.keyboardLayout') === 'tkl' ? 'tkl' : 'full' } catch { return 'full' } })()
 let mapAll = (() => { try { return localStorage.getItem('hotwire.keyboardNames') === 'all' } catch { return false } })()
 let mapShown = (() => { try { return localStorage.getItem('hotwire.keyboardMap') !== 'hidden' } catch { return true } })()
+let mouseButtons: MouseButtons = (() => { try { return localStorage.getItem('hotwire.mouseButtons') === 'stock' ? 'stock' : 'ghub' } catch { return 'ghub' } })()
 
 function loadKey(): string {
   return `${engine()}|${S.config.paths.larpExe}|${S.config.paths.bindings}|${S.config.paths.gameDir}|${S.config.paths.dataDir}`
@@ -250,6 +255,7 @@ export async function loadControls(force = false): Promise<void> {
   try {
     if (usesHotwireControls()) {
       takeHotwire(await invoke<HwPayload>('load_controls', { config: S.config }))
+      await loadLayouts()
     } else {
       const payload = await invoke<BindingsPayload>('load_bindings', { bindingsPath: S.config.paths.bindings, gameDir: S.config.paths.gameDir })
       vodkaSaved = payload.bindings
@@ -261,6 +267,86 @@ export async function loadControls(force = false): Promise<void> {
     loading = false
   }
 }
+async function loadLayouts(): Promise<void> {
+  try {
+    layouts = await invoke<LayoutsPayload>('list_layouts', { config: S.config })
+    if (!layoutPick || !layoutName(layoutPick)) layoutPick = layouts.current ?? 'stock:gta5'
+  } catch (error) {
+    layouts = null
+    notice(error, true)
+  }
+}
+/** A layout's name, from `stock:<id>` / `saved:<name>`. */
+function layoutName(which: string): string {
+  const [kind, id] = [which.slice(0, which.indexOf(':')), which.slice(which.indexOf(':') + 1)]
+  if (kind === 'stock') return layouts?.stock.find(l => l.id === id)?.name ?? ''
+  return kind === 'saved' && layouts?.saved.includes(id) ? id : ''
+}
+function renderLayouts(): string {
+  if (!layouts) return ''
+  const options = [
+    `<optgroup label="Stock">${layouts.stock.map(l => `<option value="stock:${esc(l.id)}"${layoutPick === `stock:${l.id}` ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</optgroup>`,
+    layouts.saved.length ? `<optgroup label="Saved">${layouts.saved.map(n => `<option value="saved:${esc(n)}"${layoutPick === `saved:${n}` ? ' selected' : ''}>${esc(n)}</option>`).join('')}</optgroup>` : '',
+  ].join('')
+  const current = layouts.current ? layoutName(layouts.current) : ''
+  const pending = Object.keys(hwChanges().keys).length > 0
+  const about = layoutPick.startsWith('stock:') ? layouts.stock.find(l => `stock:${l.id}` === layoutPick)?.about ?? '' : 'One of your saved layouts.'
+  const inUse = layoutPick === layouts.current
+  return `<div class="layouts">
+    <div class="hstack" style="gap:8px;flex-wrap:wrap">
+      <span class="small">Layout</span>
+      <div class="select"><select data-select="ctl-layout">${options}</select></div>
+      <button class="btn sm" data-action="ctl-layout-use"${inUse && !pending ? ' disabled' : ''} data-tip="Put this layout's keys in every situation. Your mouse settings stay, and keys that aren't saved anywhere are saved first.">${inUse && !pending ? 'In use' : 'Use'}</button>
+      <button class="btn sm ghost" data-action="ctl-layout-save" data-tip="Save your current keys as a layout of your own">Save as...</button>
+      ${layoutPick.startsWith('saved:') ? `<button class="btn sm ghost" data-action="ctl-layout-delete" data-tip="Remove this saved layout">Delete</button>` : ''}
+    </div>
+    <div class="small" style="margin-top:6px">${esc(about)} <span class="muted">Now: ${current ? esc(current) : 'your own keys (Save as... to keep them)'}${pending ? ', with changes not saved yet' : ''}.</span></div>
+  </div>`
+}
+on.select['ctl-layout'] = (_t, value) => { layoutPick = value; redraw() }
+on.action['ctl-layout-use'] = async () => {
+  const name = layoutName(layoutPick)
+  if (!name) return
+  const pending = Object.keys(hwChanges().keys).length > 0
+  const text = `Put ${name}'s keys in every situation? Your mouse settings stay.${pending ? ' Your changes that aren\'t saved yet are dropped.' : ''} If your current keys aren't saved as a layout, they're saved first, so you can switch back.`
+  if (!(await confirmDialog(`Use ${name}`, text, 'Use layout'))) return
+  try {
+    const applied = await invoke<{ controls: HwPayload; kept: string | null }>('apply_layout', { config: S.config, which: layoutPick })
+    takeHotwire(applied.controls)
+    await loadLayouts()
+    notice(applied.kept ? `${name} keys saved. Your previous keys are saved as "${applied.kept}".` : `${name} keys saved.`)
+  } catch (error) {
+    notice(error, true)
+  }
+  redraw()
+}
+on.action['ctl-layout-save'] = async () => {
+  if (Object.keys(hwChanges().keys).length && !(await confirmDialog('Save as a layout', 'This saves the keys in your key file. You have changes that aren\'t saved yet: press Save first to include them.', 'Save without them'))) return
+  const name = await askText('Save as a layout', 'A name for your current keys (letters, numbers, spaces, - and _).', layoutPick.startsWith('saved:') ? layoutName(layoutPick) : '', 'Save')
+  if (!name) return
+  if (layouts?.saved.some(n => n.toLowerCase() === name.toLowerCase()) && !(await confirmDialog('Replace layout', `Replace your saved layout "${name}" with your current keys?`, 'Replace'))) return
+  try {
+    layouts = await invoke<LayoutsPayload>('save_layout', { config: S.config, name })
+    layoutPick = `saved:${layouts.saved.find(n => n.toLowerCase() === name.toLowerCase()) ?? name}`
+    notice(`Saved as "${name}".`)
+  } catch (error) {
+    notice(error, true)
+  }
+  redraw()
+}
+on.action['ctl-layout-delete'] = async () => {
+  const name = layoutName(layoutPick)
+  if (!name || !(await confirmDialog('Delete layout', `Remove your saved layout "${name}"? Your current keys don't change.`, 'Delete'))) return
+  try {
+    layouts = await invoke<LayoutsPayload>('delete_layout', { config: S.config, name })
+    layoutPick = layouts.current ?? 'stock:gta5'
+    notice(`Removed "${name}".`)
+  } catch (error) {
+    notice(error, true)
+  }
+  redraw()
+}
+
 export function forgetControls(): void {
   loadedKey = ''
   hwSaved = null
@@ -455,7 +541,8 @@ function renderKeyboardMap(binds: Bind[]): string {
   const map = renderMap({
     layout: mapLayout,
     keyName,
-    mouseName: part => part[1],
+    mouseName: name => name,
+    mouseButtons,
     on: name => onKey(binds, name, sit),
     blocked: code => {
       const f = code.match(/^F(\d{1,2})$/)
@@ -481,6 +568,7 @@ function renderKeyboardMap(binds: Bind[]): string {
       <div><b>${esc(sitName)}</b> <span class="small">Click a key, mouse button or name to change it. ${esc(note)}</span></div>
       <div class="hstack">
         <div class="seg">${([['full', 'Full size'], ['tkl', 'Tenkeyless']] as [Layout, string][]).map(([v, l]) => `<button data-seg="ctl-maplayout" data-value="${v}" aria-pressed="${mapLayout === v}">${l}</button>`).join('')}</div>
+        <div class="seg" data-tip="What your G502's extra buttons send. G Hub keys: G6 5, G4 6, G5 7, G7 8, G8 9, G9 Esc (set them in Logitech G Hub; the GTA V Classic + G502 layout uses them). Out of the box: only G4 and G5 reach games, as the side buttons.">${([['ghub', 'G Hub keys'], ['stock', 'Out of the box']] as [MouseButtons, string][]).map(([v, l]) => `<button data-seg="ctl-mousebuttons" data-value="${v}" aria-pressed="${mouseButtons === v}">${l}</button>`).join('')}</div>
         <label class="hstack small" style="gap:6px" data-tip="Name every key, not only each action's main key"><span>All names</span><span class="switch"><input type="checkbox" data-toggle="ctl-mapall"${mapAll ? ' checked' : ''}><span></span></span></label>
         <button class="btn sm ghost" data-action="ctl-maptoggle" data-tip="Hide the picture">Hide</button>
       </div>
@@ -518,11 +606,11 @@ export function renderControls(): string {
         ${hw ? '<span class="chip" style="margin-left:8px">Separate keys for each situation</span>' : ''}
         <div class="small">Press Change, then the key or mouse button you want. ${hw ? 'Walking and driving have their own binds, so W can walk and Up can be the gas. Saved to hotwire-controls.ini; the engine picks it up even while you play.' : 'Saved to bindings.ini; the engine reloads it even while you play.'}</div>
         ${ignored}
+        ${hw ? renderLayouts() : ''}
       </div>
       <div class="hstack">
         ${hw
-          ? `<button class="btn sm" data-action="ctl-preset" data-preset="hotwire" data-tip="Every key back to Hotwire's defaults (LarpCity's Classic PC feel). Mouse settings stay.">Hotwire defaults</button>
-             <button class="btn sm ghost" data-action="ctl-open" data-tip="Open hotwire-controls.ini in Notepad">${icons.folder} File</button>`
+          ? `<button class="btn sm ghost" data-action="ctl-open" data-tip="Open hotwire-controls.ini in Notepad">${icons.folder} File</button>`
           : `<button class="btn sm" data-action="ctl-preset" data-preset="larpstyle" data-tip="LarpCity's Classic PC keys for VODKA: Shift sprints, Space jumps, Ctrl crouches">LarpCity-style keys</button>
              <button class="btn sm" data-action="ctl-preset" data-preset="vodka" data-tip="VODKA's own default keys">VODKA defaults</button>`}
       </div>
@@ -612,6 +700,11 @@ on.action['ctl-maptoggle'] = () => {
 on.toggle['ctl-mapall'] = t => {
   mapAll = (t as HTMLInputElement).checked
   try { localStorage.setItem('hotwire.keyboardNames', mapAll ? 'all' : 'main') } catch { /* only a convenience */ }
+  redraw()
+}
+on.seg['ctl-mousebuttons'] = (_t, value) => {
+  mouseButtons = value === 'stock' ? 'stock' : 'ghub'
+  try { localStorage.setItem('hotwire.mouseButtons', mouseButtons) } catch { /* only a convenience */ }
   redraw()
 }
 on.seg['ctl-maplayout'] = (_t, value) => {
@@ -715,6 +808,7 @@ on.action['ctl-save'] = async () => {
       const { keys, settings } = hwChanges()
       const n = Object.keys(keys).length + Object.keys(settings).length
       takeHotwire(await invoke<HwPayload>('save_controls', { config: S.config, keys, settings }))
+      await loadLayouts()
       notice(`Keys saved: ${n} changed. The engine picks them up even mid-game.`)
     } else if (vodkaEdit) {
       const payload = await invoke<BindingsPayload>('save_bindings', { bindingsPath: S.config.paths.bindings, gameDir: S.config.paths.gameDir, bindings: vodkaEdit })

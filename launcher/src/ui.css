@@ -457,6 +457,7 @@ body.pad :focus { outline: 3px solid var(--accent) !important; outline-offset: 2
 .dialog h3 { margin: 0 0 8px; font-size: 18px; }
 .dialog p { margin: 0; color: var(--fg-muted); line-height: 1.55; white-space: pre-line; }
 .dialog .hstack { margin-top: 18px; justify-content: flex-end; }
+.dialog-input { width: 100%; margin-top: 14px; }
 
 /* ---------- mods ---------- */
 .dropzone{display:flex;align-items:center;gap:14px;padding:18px 20px;margin:4px 0 10px;border:1.5px dashed var(--border-strong,#3a3a42);border-radius:12px;background:var(--surface);cursor:pointer;transition:border-color .15s,background .15s}
@@ -514,6 +515,8 @@ body.pad :focus { outline: 3px solid var(--accent) !important; outline-offset: 2
 
 /* ---------- Controls: keyboard and mouse picture ---------- */
 .kbm-card { margin-bottom: 14px; }
+.layouts { margin-top: 10px; }
+.layouts .select select { min-width: 200px; }
 .kbm-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; font-size: 12px; color: var(--fg-muted); }
 .kbm-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .kbm-legend i, .kbm-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
@@ -533,6 +536,9 @@ body.pad :focus { outline: 3px solid var(--accent) !important; outline-offset: 2
 .kbm-svg .mbody { fill: var(--bg-elevated); stroke: var(--border-strong); stroke-width: .04; }
 .kbm-svg .mz > * { fill: var(--surface); stroke: var(--border-strong); stroke-width: .03; cursor: pointer; }
 .kbm-svg .mz:hover > * { fill: var(--surface-hover); }
+.kbm-svg .mz.off > * { cursor: not-allowed; opacity: .45; }
+.kbm-svg .mdiv { stroke: var(--surface); stroke-width: .07; pointer-events: none; }
+.kbm-svg .mtag { fill: var(--fg-subtle); font-weight: 700; }
 .kbm-svg .mz.bound > * { fill: color-mix(in srgb, var(--c) 30%, var(--bg-elevated)); stroke: var(--c); stroke-width: .05; }
 .kbm-svg .co { cursor: pointer; }
 .kbm-svg .co line { stroke: var(--c); stroke-width: .035; opacity: .85; }

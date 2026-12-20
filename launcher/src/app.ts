@@ -475,6 +475,10 @@ function renderTools(): string {
       <summary>NVIDIA Instant Replay or Record turns itself off in the game</summary>
       <div>The NVIDIA app doesn't recognise Hotwire as a game, so it can only record it through desktop capture. In the game, press <b>Alt+Z</b>, open <b>Instant Replay → Configure video capture</b> (the gear), turn <b>Desktop capture</b> on, then turn Instant Replay on again. Protected video playing on the same PC, like a streaming site or a Discord stream, can still switch recording off. OBS with Game Capture, or Windows' own recorder (<b>Win+Alt+R</b>), also work.</div>
     </details>
+    <details class="faq" data-faq="g502"${faqOpen.has('g502') ? ' open' : ''}>
+      <summary>Setting up a Logitech G502 for the GTA V Classic + G502 layout</summary>
+      <div>Out of the box only its two side buttons reach games. In Logitech G Hub, give the others keys: <b>G6</b> (thumb) 5, <b>G4</b> 6, <b>G5</b> 7, <b>G7</b> 8, <b>G8</b> 9 and <b>G9</b> Esc. Then pick the layout on the Controls page. In game, G6 is Focus (the horn in a car), G4 cover (the radio), G5 quick throw (headlights), G7 the phone, G8 the map and G9 pause.</div>
+    </details>
 
     <div class="section-h">Log</div>
     <div class="log" id="log">${logTail || '<span class="muted">The game\'s log shows up here while it runs.</span>'}</div>

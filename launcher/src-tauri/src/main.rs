@@ -6,6 +6,7 @@ mod bugreport;
 mod controls;
 mod crashes;
 mod displays;
+mod layouts;
 mod engines;
 mod hotwire_update;
 mod hardware;
@@ -124,6 +125,47 @@ fn save_controls(
 fn reset_controls(state: State<'_, Launcher>, config: Config) -> Reply<controls::ControlsPayload> {
     let _lock = state.settings_io.lock().unwrap();
     reply(controls_path(&config).and_then(|path| controls::reset_keys(&path)))
+}
+
+/// Hotwire: the stock key layouts and the player's saved ones (the first time, their own
+/// keys are saved as "My layout").
+#[tauri::command]
+fn list_layouts(state: State<'_, Launcher>, config: Config) -> Reply<layouts::LayoutsPayload> {
+    let _lock = state.settings_io.lock().unwrap();
+    reply(controls_path(&config).and_then(|path| layouts::list(&path)))
+}
+
+/// Hotwire: saves the current keys as a named layout.
+#[tauri::command]
+fn save_layout(state: State<'_, Launcher>, config: Config, name: String) -> Reply<layouts::LayoutsPayload> {
+    let _lock = state.settings_io.lock().unwrap();
+    reply(controls_path(&config).and_then(|path| layouts::save(&path, &name)))
+}
+
+/// Hotwire: removes a saved layout.
+#[tauri::command]
+fn delete_layout(state: State<'_, Launcher>, config: Config, name: String) -> Reply<layouts::LayoutsPayload> {
+    let _lock = state.settings_io.lock().unwrap();
+    reply(controls_path(&config).and_then(|path| layouts::delete(&path, &name)))
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Applied {
+    controls: controls::ControlsPayload,
+    /// What the replaced keys were saved as, when no layout had them.
+    kept: Option<String>,
+}
+
+/// Hotwire: puts a layout's keys in hotwire-controls.ini (mouse settings kept).
+#[tauri::command]
+fn apply_layout(state: State<'_, Launcher>, config: Config, which: String) -> Reply<Applied> {
+    let _lock = state.settings_io.lock().unwrap();
+    reply(
+        controls_path(&config)
+            .and_then(|path| layouts::apply(&path, &which))
+            .map(|(controls, kept)| Applied { controls, kept }),
+    )
 }
 
 /// Hotwire: opens one of the active engine's folders in Explorer.
@@ -751,6 +793,10 @@ fn main() {
             load_controls,
             save_controls,
             reset_controls,
+            list_layouts,
+            save_layout,
+            delete_layout,
+            apply_layout,
             open_folder,
             hardware_info,
             displays,
