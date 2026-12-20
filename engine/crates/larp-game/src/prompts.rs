@@ -1161,10 +1161,10 @@ pub(crate) fn with_alternates(
     let abc = abc.do_abc().ok_or(Refusal::Unreadable)?;
     let combined = movie.with_sprite_copies(&copies, &abc).ok_or(Refusal::Unreadable)?;
     // Hotwire: the title's own icon names, exported to the movies that import them (the
-    // HUD's pop-up tips among them), become live icons too, so pictures already on screen
-    // follow the device rather than the look their movie loaded with.
-    // HOTWIRE_LIVE_EXPORTS=0 leaves the exports as they were.
-    if std::env::var("HOTWIRE_LIVE_EXPORTS").is_ok_and(|v| v.trim() == "0") {
+    // HUD's pop-up tips among them), can become live icons too. Off unless
+    // HOTWIRE_LIVE_EXPORTS=1: the pop-up tips draw their icons inline in the text, where an
+    // icon's code never runs, so a live icon there drew nothing (0.8.3.13).
+    if !std::env::var("HOTWIRE_LIVE_EXPORTS").is_ok_and(|v| v.trim() == "1") {
         return Ok((combined, exported));
     }
     let own: Vec<Vec<u8>> = movie
@@ -2013,8 +2013,8 @@ mod tests {
             assert!(classes.contains(&(id, class)));
         }
         assert_eq!(exported.iter().map(|look| look.style).collect::<Vec<_>>(), [None, Some(Style::KeyCaps)]);
-        // Hotwire: each of the title's icon names is also linked to its live class on a
-        // sprite of its own (what a movie importing the name gets), not to its base sprite.
+        // Hotwire: the icon names stay on their base sprites unless HOTWIRE_LIVE_EXPORTS=1
+        // (the pop-up tips draw icons inline, where a live icon drew nothing).
         let mut linked = 0;
         for (id, class) in base.classes().unwrap() {
             let Some(number) = class.strip_prefix(ICON_CLASS).and_then(|n| std::str::from_utf8(n).ok()?.parse::<u32>().ok())
@@ -2027,7 +2027,7 @@ mod tests {
                 linked += 1;
             }
         }
-        assert!(linked >= 20, "{linked} icon names linked to live icons");
+        assert_eq!(linked, 0, "{linked} icon names linked to live icons");
 
         // Hotwire: with the menus' and the shops' key caps drawn, each gameplay icon carries
         // a copy of its own button's cap from each, and the live icons have every look.

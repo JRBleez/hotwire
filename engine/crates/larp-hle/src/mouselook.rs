@@ -858,8 +858,13 @@ fn raw_input(lparam: isize) {
             crate::vehicle::note_mouse_motion();
         }
         // Require at least 4 raw counts in a single packet so nudging the desk
-        // does not switch live prompts back to keyboard/mouse.
-        if mouse.lLastX.saturating_abs().saturating_add(mouse.lLastY.saturating_abs()) >= 4 {
+        // does not switch live prompts back to keyboard/mouse. Hotwire: and never as the
+        // first input of the run. The mouse moving over the window while the game starts
+        // made the HUD load key caps with a pad in hand; until a key, click or pad press,
+        // the start-time pad check picks the look.
+        if mouse.lLastX.saturating_abs().saturating_add(mouse.lLastY.saturating_abs()) >= 4
+            && crate::modules::gameinput::last_input().is_some()
+        {
             crate::modules::gameinput::note_input(crate::modules::gameinput::LastInput::KeyboardMouse);
         }
         if STICK_ROUTED.load(Ordering::Relaxed) {

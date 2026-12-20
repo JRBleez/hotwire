@@ -11,11 +11,15 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 - **Frame generation pauses in menus** (`dlssfg.rs` `hotwire_pause_for_menu`, called from `hotwire_menu_tick::tick`):
   while a menu or the map is up no frames are generated (they smeared menu transitions and the pointer); DLSS keeps
   its resources while off, so it resumes without a rebuild. `HOTWIRE_FG_IN_MENUS=1` keeps it on.
-- **Prompts already on screen follow the device** (`prompts.rs` `with_alternates`, `larp-formats` `Movie::with_live_exports`):
-  the title's HUD imports its button pictures from the icon movie by export name, so they kept the look the HUD
-  loaded with (key caps after a mouse move at start, all run). Each title icon name is now exported from an empty
-  sprite of its live class, so an imported picture follows the device like the others. `HOTWIRE_LIVE_EXPORTS=0`
-  turns it off.
+- **Pop-up tips show their button pictures again** (`prompts.rs`, live exports now off unless
+  `HOTWIRE_LIVE_EXPORTS=1`): 0.8.3.13 exported each title icon name from an empty sprite of its live class so
+  imported pictures would follow the device. The HUD's pop-up tips draw their icons inline in the text, where an
+  icon's code never runs, so they drew nothing. The exports are back to the title's own sprites; a tip keeps the
+  look its movie loaded with, so that first pick matters (next entry). (`Movie::with_live_exports` stays for a later
+  frame-based fix.)
+- **Mouse movement is never the first input** (`mouselook.rs`): the mouse crossing the window while the game started
+  counted as keyboard/mouse use, so the HUD loaded key caps with a pad in hand. Until a key, click or pad press, the
+  start-time pad check picks the look.
 - **Shops & wardrobe keys** (`hotwire_controls.rs` `Section::Shops`, `hotwire_mnk.rs` `Bindings::shops`, `mnk.rs`,
   `menumouse.rs` `in_shop`): the title's `shop_menu` screen (gun and clothing stores, the wardrobe) gets its own
   section, like the weapon wheel's: the On foot keys still work, a key set here takes over. Defaults: E selects (A),
