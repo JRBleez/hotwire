@@ -2906,9 +2906,17 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
         gameplay_controls,
     );
     let pad = m.triggers.finish(pad, on_foot && !unlocked);
-    // Hotwire: what the weapon wheel is sent (diagnostics).
+    // Hotwire: what the weapon wheel is sent, and which key set it got (diagnostics). The
+    // wheel's own keys are used on foot and as a passenger; in a driver's seat the Driving
+    // keys stay.
     if in_world && radial_wheel {
-        hotwire::note_wheel_buttons(pad.pad.buttons);
+        let own = matches!(seat, Seat::None | Seat::Passenger);
+        hotwire::note_wheel_seat(Some((actual_seat, seat, own)));
+        if own {
+            hotwire::note_wheel_buttons(pad.pad.buttons);
+        }
+    } else {
+        hotwire::note_wheel_seat(None);
     }
     Some(pad)
 }

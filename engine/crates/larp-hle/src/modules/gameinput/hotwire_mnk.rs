@@ -118,6 +118,25 @@ pub(super) fn note_wheel(on: bool) {
     }
 }
 
+/// Logs, once each time the weapon wheel opens or its seat changes, the seat the game reports,
+/// the one the keys follow and whether the wheel's own keys are in use (`None`: closed).
+pub(super) fn note_wheel_seat(open: Option<(Seat, Seat, bool)>) {
+    use std::sync::Mutex;
+    static LAST: Mutex<Option<(Seat, Seat, bool)>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if *last != open {
+        *last = open;
+        if let Some((actual, keys, own)) = open {
+            tracing::info!(
+                ?actual,
+                ?keys,
+                wheel_keys = own,
+                "hotwire: weapon wheel open (wheel_keys=false: the Driving or Flying keys are in use)"
+            );
+        }
+    }
+}
+
 /// Logs the controller buttons sent while the weapon wheel is open, each time they change
 /// (diagnostics: which button a wheel key reaches the title as). 200 lines a session.
 static WHEEL_BUTTONS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
