@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, SystemTime};
 
-use super::{Pick, QUEUED, State, When, file, ours, parse, read_settings, state};
+use super::{Pick, QUEUED, State, When, file, ours, parse, read_ini as read_settings, state};
 
 /// How often the file is looked at.
 const EVERY: Duration = Duration::from_millis(400);

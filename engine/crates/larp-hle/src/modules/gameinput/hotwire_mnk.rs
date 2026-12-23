@@ -14,6 +14,7 @@ pub(crate) mod table;
 use table::Section;
 
 /// The other situations' key sets, kept on the on-foot set.
+#[derive(Clone)]
 pub(super) struct Situations {
     driving: Bindings,
     flying: Bindings,
