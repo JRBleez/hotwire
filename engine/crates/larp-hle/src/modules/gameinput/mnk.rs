@@ -4303,9 +4303,9 @@ pub(crate) mod tests {
         assert!(parse_bindings(file, true).is_err());
 
         // Nothing usable left: the default keys, as for a file without actions.
-        assert_eq!(parse_at_startup("A = F13").unwrap().axes[5], [b'W']);
+        assert_eq!(parse_at_startup("A = F99").unwrap().axes[5], [b'W']);
         // Never turn input on against a file that says, or may say, off.
-        assert!(!parse_at_startup("A = F13\nEnabled = 0").unwrap().enabled);
+        assert!(!parse_at_startup("A = F99\nEnabled = 0").unwrap().enabled);
         assert!(parse_at_startup("Enabled = nope").is_err());
         // A readable file is read as before.
         assert!(parse_at_startup(DEFAULT_BINDINGS_INI).unwrap().same_keys(&parse(DEFAULT_BINDINGS_INI).unwrap()));
