@@ -47,7 +47,7 @@
 
 ## Always current, then more
 
-Hotwire's engine, **hotwire-core**, is built on [VODKA](https://github.com/skuza-oss/vodka). Every VODKA release is
+Hotwire's engine, **hotwire-core**, is built on [VODKA](https://git.gtahub.st/skuza/vodka). Every VODKA release is
 merged into Hotwire, so you get all of its fixes and speed-ups. On top of that come Hotwire's own improvements:
 better keyboard and mouse play, menus and controls that feel native on PC, and the launcher features above. Bigger
 engine work (performance, loading and stability) is next. Today's engine: hotwire-core 0.7.3 on VODKA 0.7.6.
@@ -141,7 +141,7 @@ Every push builds both on GitHub Actions; the download is the `Hotwire` folder (
 
 ## Credits and license
 
-Hotwire stands on the work of others: [VODKA](https://github.com/skuza-oss/vodka) by skuza, the
+Hotwire stands on the work of others: [VODKA](https://git.gtahub.st/skuza/vodka) by skuza, the
 [VIctory](https://github.com/Marvisak/VIctory) layer it grew from, LarpCity and its contributors, and
 more. The full list is in [CREDITS.md](CREDITS.md) and on Hotwire's first-start credits screen.
 

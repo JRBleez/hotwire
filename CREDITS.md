@@ -12,7 +12,7 @@ It lives in `launcher/src/credits.ts`. Keep the two in step.
 - **LarpCity** by the LarpCity team and contributors (GPL-3.0-or-later): [github.com/larpcity/larp](https://github.com/larpcity/larp).
   Hotwire's engine takes chosen LarpCity features, ported in one at a time: first its keyboard and mouse
   model, then the F9 performance panel, the in-game F10 menu and its AMD / Intel Arc work.
-- **VODKA** by skuza (GPL-3.0-or-later): [github.com/skuza-oss/vodka](https://github.com/skuza-oss/vodka).
+- **VODKA** by skuza (GPL-3.0-or-later): [git.gtahub.st/skuza/vodka](https://git.gtahub.st/skuza/vodka).
   The base of Hotwire's engine (`engine/`, shipped as `hotwire-core.exe`), Hotwire's backup engine, and the
   base of Hotwire's launcher itself (the Tauri app in `launcher/`, PC Setup, runtime downloads, live
   controller / keyboard button prompts and more).

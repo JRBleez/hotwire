@@ -75,7 +75,8 @@ impl Bindings {
         match seat {
             Seat::Driver | Seat::BoatDriver => &h.driving,
             Seat::AircraftPilot => &h.flying,
-            Seat::None | Seat::Passenger => self,
+            // A drone keeps VODKA's drone keys (the On foot set carries them).
+            Seat::None | Seat::Passenger | Seat::DronePilot => self,
         }
     }
 
@@ -198,7 +199,7 @@ pub(crate) fn situation_native_actions(
     seat: Seat,
     held: impl Fn(u8) -> bool,
 ) -> NativeActionSettings {
-    let mut cfg = if seat == Seat::AircraftPilot { super::pilot_native_actions(cfg, held) } else { cfg };
+    let mut cfg = if seat.is_aircraft() { super::pilot_native_actions(cfg, seat, held) } else { cfg };
     if active() {
         let on_foot = matches!(seat, Seat::None | Seat::Passenger);
         if on_foot {

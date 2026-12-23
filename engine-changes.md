@@ -4,6 +4,20 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **On VODKA 0.9.2** (was 0.8.1). VODKA's GitHub repository was taken down on 22 December 2026; it now lives at
+  [git.gtahub.st/skuza/vodka](https://git.gtahub.st/skuza/vodka). Merged with Hotwire's changes kept:
+  - Prompts: VODKA now picks the look from the last device, else what was connected at start (SDL pads too);
+    Hotwire still looks for a PlayStation pad again each second until the first input (`run.rs`), and mouse
+    movement still never counts as the first input (`gameinput.rs` `mouse_moved`). VODKA's own experiment for
+    pictures already on screen (`LARP_PROMPTS_LIVE_SYMBOLS=1`, off by default) replaces Hotwire's live exports, which
+    are removed. Menus and shops still show their own keys (`hook.rs`).
+  - Native actions: VODKA's three new pilot slots (yaw left / right, fire) come first; the wheel's next-wheel slot
+    is now 12 (`0x102c`). The pilot's keys come from the Flying key set (`mnk.rs` `pilot_native_actions`); a drone
+    keeps VODKA's drone keys.
+  - Frame generation still pauses in menus; the F9 counter still follows the overlay's simple size (VODKA's
+    `set_size` now takes a size); the crash dump still follows VODKA's crash report; the map's list and the menu
+    mouse keep Hotwire's clicks alongside VODKA's new click and touchpad handling; the key layer keeps the
+    situations on VODKA's new slow walk (`Walk`, unbound) and gas ramp.
 - **Menu and shop prompts name their own keys** (`prompts.rs` `MENU_LOOK` / `SHOP_LOOK`, `use_menu_keys` /
   `use_shop_keys`, `show_caps_in`; `hook.rs` `combined` draws both once; `mnk.rs` hands over the keys and switches
   each poll): two more key cap looks on every gameplay icon, drawn from the Menus & map and the Shops & wardrobe key
