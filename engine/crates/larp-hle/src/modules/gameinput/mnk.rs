@@ -4291,7 +4291,8 @@ pub(crate) mod tests {
 
     #[test]
     fn an_unreadable_line_does_not_turn_input_off_at_startup() {
-        let file = "\u{feff}NativeAim = 0\nMoveUp = I, F13 # forward\nA = F13\nB = C\nSensitivity = fast, 2\nnoise\n";
+        // Hotwire: F99, not VODKA's F13 (Hotwire reads F13-F24).
+        let file = "\u{feff}NativeAim = 0\nMoveUp = I, F99 # forward\nA = F99\nB = C\nSensitivity = fast, 2\nnoise\n";
         assert!(parse(file).is_err());
         let b = parse_at_startup(file).unwrap();
         assert!(b.enabled && !b.aim.native);
