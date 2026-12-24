@@ -141,10 +141,13 @@ export function renderModsSection(): string {
     chip = update
       ? `<span class="chip warn" data-tip="You have ${esc(installed)}">${esc(latest!.version)} available</span>`
       : `<span class="chip ok">Installed ${esc(installed)}</span>`
-    desc = (update ? `You have ${installed}. ` : '') + 'Open it in game with F4. On a controller: RB + D-pad left (PlayStation: R1 + left). Your Kerosene settings, outfits and bookmarks are kept when you update.'
+    desc = (update ? `You have ${installed}. ` : '') + (st.keroseneOn
+      ? 'Open it in game with F4. On a controller: RB + D-pad left (PlayStation: R1 + left). Your Kerosene settings, outfits and bookmarks are kept when you update.'
+      : 'Switched off: the game starts without the mod menu. Switch it on to use it again.')
     buttons = update
       ? `<button class="btn sm primary" data-action="ks-install" data-tip="Download and install ${esc(latest!.version)}"${dis}>${icons.download} Update</button>`
       : `<button class="btn sm" data-action="ks-check" data-tip="Look for a newer Kerosene"${dis}>${icons.refresh} Check for updates</button>`
+    buttons = toggle('mod-on:Kerosene.asi', st.keroseneOn, `data-tip="Switch the mod menu on or off"${dis}`) + buttons
     buttons += `<button class="btn sm ghost" data-action="ks-uninstall" data-tip="Moves Kerosene into the Kerosene-backup folder; add-ons stay"${dis}>${icons.x} Uninstall</button>`
   }
   const latestNote = latestError && !latest ? `<div class="small">Couldn't check for the newest Kerosene right now. You can still install from a zip you downloaded.</div>` : ''
@@ -167,7 +170,19 @@ export function renderModsSection(): string {
     : '<div class="card empty">No add-ons yet.</div>'
   const needsHook = st && !st.viceHook && addons.length ? '<div class="small warn-text">Add-ons run on Kerosene\'s script hook. Install Kerosene above so they load.</div>' : ''
 
+  // ---- every mod at once
+  const master = st?.loader
+    ? row(
+        'Mods',
+        st.modsOn
+          ? 'Mods load when the game starts. Switch off to play without any of them; nothing is removed.'
+          : 'Switched off: the game starts without any mods. Nothing was removed; switch on to load them again.',
+        toggle('mods-all', st.modsOn, `data-tip="Switch every mod on or off at once"${dis}`),
+      )
+    : ''
+
   return `
+    ${master ? `<div class="section-h">All mods</div>${master}` : ''}
     <div class="section-h">Kerosene mod menu</div>
     ${row('Kerosene', desc, `${chip}${buttons}`)}
     ${progText}${running}${foreign}${latestNote}
@@ -232,6 +247,12 @@ on.action['mod-remove'] = async t => {
   if (!(await confirmDialog('Remove add-on?', `Remove ${name}? It's moved into the Kerosene-backup folder.`, 'Remove'))) return
   await run('Removing...', async () => {
     await invoke('mod_remove', { config: S.config, name })
+  })
+}
+
+on.toggle['mods-all'] = async (_t, value) => {
+  await run('Saving...', async () => {
+    await invoke('mods_set_on', { config: S.config, on: value === '1' })
   })
 }
 

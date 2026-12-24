@@ -279,6 +279,10 @@ export interface ModsStatus {
   modsDir: string
   loaderDir: string
   kerosene: string | null
+  /** Kerosene.asi, not Kerosene.asi.off. */
+  keroseneOn: boolean
+  /** The mod loader is on (xinput1_4.dll, not xinput1_4.dll.off): mods load at all. */
+  modsOn: boolean
   viceHook: boolean
   loader: boolean
   foreignLoader: boolean

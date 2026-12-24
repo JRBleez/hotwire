@@ -57,6 +57,11 @@ impl Layout {
         self.loader_dir.join("xinput1_4.dll")
     }
 
+    /// Hotwire: the loader while every mod is switched off.
+    fn loader_off(&self) -> PathBuf {
+        self.loader_dir.join("xinput1_4.dll.off")
+    }
+
     fn backup_dir(&self, what: &str) -> PathBuf {
         let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         self.root.join("Kerosene-backup").join(format!("{what}-{stamp}"))
@@ -78,6 +83,10 @@ pub struct ModsStatus {
     pub loader_dir: PathBuf,
     /// Installed Kerosene version ("unknown" when Kerosene.asi has no version tag).
     pub kerosene: Option<String>,
+    /// Hotwire: Kerosene is switched on (`Kerosene.asi`, not `Kerosene.asi.off`).
+    pub kerosene_on: bool,
+    /// Hotwire: mods load at all (the loader is `xinput1_4.dll`, not `xinput1_4.dll.off`).
+    pub mods_on: bool,
     pub vice_hook: bool,
     pub loader: bool,
     /// An xinput1_4.dll is there but Kerosene's script hook isn't: probably another mod's loader.
@@ -112,13 +121,21 @@ fn progress(app: &AppHandle, message: &str, bytes: u64, total: Option<u64>) {
 
 pub fn status(layout: &Layout) -> ModsStatus {
     let asi = layout.mods_dir.join("Kerosene.asi");
-    let kerosene = asi.is_file().then(|| asi_version(&asi).unwrap_or_else(|| "unknown".to_owned()));
+    let asi_off = layout.mods_dir.join("Kerosene.asi.off");
+    let kerosene_on = asi.is_file();
+    let kerosene = [&asi, &asi_off]
+        .into_iter()
+        .find(|p| p.is_file())
+        .map(|p| asi_version(p).unwrap_or_else(|| "unknown".to_owned()));
     let vice_hook = layout.mods_dir.join("ViceHook.dll").is_file();
-    let loader = layout.loader().is_file();
+    let mods_on = layout.loader().is_file();
+    let loader = mods_on || layout.loader_off().is_file();
     ModsStatus {
         mods_dir: layout.mods_dir.clone(),
         loader_dir: layout.loader_dir.clone(),
         kerosene,
+        kerosene_on,
+        mods_on,
         vice_hook,
         loader,
         foreign_loader: loader && !vice_hook,
@@ -452,6 +469,7 @@ fn install_zip_file(layout: &Layout, file: &mut fs::File, replace_loader: bool) 
     let mut archive = ZipArchive::new(file).context("That isn't a zip file Hotwire can open")?;
     ensure!(is_kerosene_zip(&mut archive), "That zip isn't a Kerosene release for Hotwire or VODKA (it needs bin\\xinput1_4.dll and mods\\Kerosene.asi). Use the Kerosene-…-larp.zip, not the victory-darner one.");
     ensure!(archive.len() <= MAX_ENTRIES, "That zip has too many files");
+    switch_on_for_install(layout)?;
     let before = status(layout);
     ensure!(
         !before.foreign_loader || replace_loader,
@@ -507,8 +525,9 @@ pub fn uninstall(layout: &Layout) -> Result<PathBuf> {
     let mut writer = Writer::new(layout, "uninstalled");
     if st.loader && st.vice_hook {
         writer.stash(&layout.loader())?;
+        writer.stash(&layout.loader_off())?;
     }
-    for name in ["Kerosene.asi", "ViceHook.dll", "Kerosene"] {
+    for name in ["Kerosene.asi", "Kerosene.asi.off", "ViceHook.dll", "Kerosene"] {
         writer.stash(&layout.mods_dir.join(name))?;
     }
     Ok(writer.backup)
@@ -524,10 +543,48 @@ fn plain_name(name: &str) -> Result<&str> {
     Ok(name)
 }
 
+/// Switches every mod on or off at once: the loader that loads them is `xinput1_4.dll`, kept
+/// as `xinput1_4.dll.off` while off (Kerosene, its script hook and the add-ons stay put).
+pub fn set_mods_on(layout: &Layout, on: bool) -> Result<()> {
+    let (dll, off) = (layout.loader(), layout.loader_off());
+    if on {
+        if dll.is_file() {
+            // Both: the plain one is newer (an install while off); the old copy goes.
+            if off.is_file() {
+                fs::remove_file(&off).with_context(|| format!("Removing {}", off.display()))?;
+            }
+            return Ok(());
+        }
+        ensure!(off.is_file(), "There's no mod loader to switch on; install Kerosene first");
+        fs::rename(&off, &dll).with_context(|| format!("Renaming {}", off.display()))
+    } else {
+        if !dll.is_file() {
+            return Ok(());
+        }
+        if off.is_file() {
+            fs::remove_file(&off).with_context(|| format!("Removing {}", off.display()))?;
+        }
+        fs::rename(&dll, &off).with_context(|| format!("Renaming {}", dll.display()))
+    }
+}
+
+/// An install puts the files back on: a switched-off Kerosene or loader is switched on first,
+/// so the new files don't land beside an `.off` copy.
+fn switch_on_for_install(layout: &Layout) -> Result<()> {
+    let asi = layout.mods_dir.join("Kerosene.asi");
+    let asi_off = layout.mods_dir.join("Kerosene.asi.off");
+    if asi_off.is_file() && !asi.exists() {
+        fs::rename(&asi_off, &asi).with_context(|| format!("Renaming {}", asi_off.display()))?;
+    }
+    if layout.loader_off().is_file() {
+        set_mods_on(layout, true)?;
+    }
+    Ok(())
+}
+
 pub fn set_enabled(layout: &Layout, name: &str, enabled: bool) -> Result<()> {
     let name = plain_name(name)?;
     ensure!(name.to_ascii_lowercase().ends_with(".asi"), "Only .asi add-ons can be switched on and off");
-    ensure!(!name.eq_ignore_ascii_case("Kerosene.asi"), "Uninstall Kerosene instead of switching it off");
     let on = layout.mods_dir.join(name);
     let off = layout.mods_dir.join(format!("{name}.off"));
     let (from, to) = if enabled { (off, on) } else { (on, off) };
@@ -740,6 +797,38 @@ mod tests {
         // A fresh Kerosene: the four unbound, the menu key left to Kerosene.
         let (fresh, _) = with_unbound_hotkeys("", true);
         assert!(fresh.starts_with("# Kerosene settings") && fresh.contains("ghost_key=none\n") && !fresh.contains("menu_key"));
+    }
+
+    #[test]
+    fn mods_and_kerosene_switch_off_and_on_by_renaming() {
+        let dir = std::env::temp_dir().join(format!("hotwire-mods-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("mods")).unwrap();
+        let layout = Layout { root: dir.clone(), loader_dir: dir.clone(), mods_dir: dir.join("mods") };
+        fs::write(layout.loader(), b"loader").unwrap();
+        fs::write(dir.join("mods/ViceHook.dll"), b"hook").unwrap();
+        fs::write(dir.join("mods/Kerosene.asi"), b"\0v1.2.3\0").unwrap();
+        let st = status(&layout);
+        assert!(st.mods_on && st.kerosene_on && st.loader);
+        // Every mod off: the loader is kept as .off, and Kerosene still shows as installed.
+        set_mods_on(&layout, false).unwrap();
+        let st = status(&layout);
+        assert!(!st.mods_on && st.loader && !st.foreign_loader);
+        assert!(layout.loader_off().is_file() && !layout.loader().exists());
+        set_mods_on(&layout, true).unwrap();
+        assert!(status(&layout).mods_on);
+        // Kerosene (the mod menu) off on its own.
+        set_enabled(&layout, "Kerosene.asi", false).unwrap();
+        let st = status(&layout);
+        assert!(!st.kerosene_on);
+        assert_eq!(st.kerosene.as_deref(), Some("1.2.3"));
+        assert!(st.addons.is_empty(), "Kerosene isn't listed as an add-on");
+        // An install switches both back on first.
+        set_mods_on(&layout, false).unwrap();
+        switch_on_for_install(&layout).unwrap();
+        let st = status(&layout);
+        assert!(st.mods_on && st.kerosene_on);
+        fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

@@ -288,6 +288,12 @@ fn mod_set_enabled(state: State<'_, Launcher>, config: Config, name: String, ena
     reply(mod_operation(&state, &config, |layout| mods::set_enabled(layout, &name, enabled)))
 }
 
+/// Hotwire: every mod on or off at once (the mod loader is renamed).
+#[tauri::command]
+fn mods_set_on(state: State<'_, Launcher>, config: Config, on: bool) -> Reply<()> {
+    reply(mod_operation(&state, &config, |layout| mods::set_mods_on(layout, on)))
+}
+
 #[tauri::command]
 fn mod_remove(state: State<'_, Launcher>, config: Config, name: String) -> Reply<()> {
     reply(mod_operation(&state, &config, |layout| mods::remove(layout, &name)))
@@ -830,6 +836,7 @@ fn main() {
             kerosene_uninstall,
             mods_import,
             mod_set_enabled,
+            mods_set_on,
             mod_remove,
             hotwire_update_check,
             hotwire_update_install,
