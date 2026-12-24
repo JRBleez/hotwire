@@ -75,7 +75,7 @@ impl Bindings {
         let Some(h) = &self.hotwire else { return self };
         if menus {
             // Hotwire: the map has its own (no jump key on its marker button).
-            if crate::mouselook::ui_mode() == super::menumouse::UiMode::Map {
+            if crate::mouselook::ui_mode() == super::UiMode::Map {
                 return &h.map;
             }
             return &h.menus;
