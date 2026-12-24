@@ -48,7 +48,7 @@ const CLASSIC: &[(&str, &str)] = &[
     ("menus.left", "A, Left"),
     ("menus.right", "D, Right"),
     ("shops.select", "Enter"),
-    ("shops.back", "Backspace"),
+    ("shops.back", "Backspace, Esc"),
     ("shops.tab_left", "Q"),
     ("shops.tab_right", "E"),
     ("shops.up", "W, Up"),

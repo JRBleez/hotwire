@@ -254,7 +254,7 @@ pub const ACTIONS: &[Action] = &[
     act(W, "item_right", "Item to the right", "Item right", "Steps right through a slot's items (the wheel's RT). Right click.", "RT", "Mouse2"),
     // Shops and the wardrobe. The On foot keys still work; these take over their keys.
     act(SH, "select", "Select / buy", "Select", "Buys, tries on or picks the highlighted item (the A button).", "A", "E"),
-    act(SH, "back", "Back", "Back", "Your On foot reload key (B) does this too.", "B", "none"),
+    act(SH, "back", "Back", "Back", "Esc backs out of a shop or the wardrobe rather than pausing over it. Your On foot reload key (B) does this too.", "B", "Esc"),
     act(SH, "tab_left", "Previous tab", "Prev tab", "The tabs along the top: outfits, tops, bottoms... (LB).", "LB", "A"),
     act(SH, "tab_right", "Next tab", "Next tab", "(RB).", "RB", "D"),
     act(SH, "up", "Up", "Up", "Moves through the items (the D-pad).", "DpadUp", "W"),
@@ -1058,6 +1058,7 @@ mod tests {
         assert!(line("DpadUp").starts_with("DpadUp = W"), "{}", line("DpadUp"));
         assert!(line("DpadDown").starts_with("DpadDown = S"), "{}", line("DpadDown"));
         assert!(line("B").contains('R'), "the On foot reload key still backs out: {}", line("B"));
+        assert!(line("B").contains("Esc"), "Esc backs out of a shop rather than pausing: {}", line("B"));
         assert!(!line("DpadRight").contains('E'), "E selects here: {}", line("DpadRight"));
         for stick in ["MoveUp", "MoveDown", "MoveLeft", "MoveRight"] {
             let l = line(stick);
