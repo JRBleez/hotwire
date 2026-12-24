@@ -38,6 +38,8 @@ pub(super) fn picture(label: &str) -> Option<Picture> {
         "MMB" => buttons(Button::Wheel),
         "M4" => buttons(Button::Back),
         "M5" => buttons(Button::Forward),
+        // Hotwire: a wheel notch, the wheel lit (up or down by the label).
+        "MW\u{2191}" | "MW\u{2193}" => buttons(Button::Wheel),
         "Space" => wide(vec![space_sign()]),
         "Shift" => wide(shift_sign(None)),
         "LShift" => wide(shift_sign(Some(Side::Left))),

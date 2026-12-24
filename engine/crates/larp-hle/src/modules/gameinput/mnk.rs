@@ -2084,7 +2084,7 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
     if b.hotwire.is_some() {
         larp_game::prompts::use_menu_keys(bound_keys_of(b.situation(Seat::None, true)));
         larp_game::prompts::use_shop_keys(bound_keys_of(b.shop_set()));
-        larp_game::prompts::use_wheel_keys(bound_keys_of(b.wheel_set()));
+        larp_game::prompts::use_wheel_keys(bound_keys_with(b.wheel_set(), true));
         hotwire::prompt_keys(keys, &bound_keys_of(b.situation(Seat::None, true)))
     } else {
         keys
@@ -2179,11 +2179,17 @@ fn driving_keys_of(b: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
 }
 
 fn bound_keys_of(b: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
+    bound_keys_with(b, false)
+}
+
+/// Hotwire: `keep_wheel` keeps the mouse wheel's notches as keys (the weapon wheel's wear
+/// style is on the wheel, and its prompt shows it); elsewhere the wheel isn't named.
+fn bound_keys_with(b: &Bindings, keep_wheel: bool) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
     use larp_core::pad::PadControl as C;
     let dedup = |iter: Vec<u8>| -> Vec<u8> {
         let mut out = Vec::new();
         for vk in iter {
-            if vk != 0 && vk != WHEEL_UP && vk != WHEEL_DOWN && !out.contains(&vk) {
+            if vk != 0 && (keep_wheel || (vk != WHEEL_UP && vk != WHEEL_DOWN)) && !out.contains(&vk) {
                 out.push(vk);
             }
         }

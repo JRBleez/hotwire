@@ -185,6 +185,9 @@ fn key_label(virtual_key: u8) -> Option<&'static str> {
         0x04 => "MMB",
         0x05 => "M4",
         0x06 => "M5",
+        // Hotwire: the mouse wheel's notches (the key layer's stand-in keys 0x0E / 0x0F).
+        0x0E => "MW\u{2191}",
+        0x0F => "MW\u{2193}",
         VK_BACK => "\u{232B}",
         VK_TAB => "Tab",
         VK_RETURN => "\u{21B5}",
