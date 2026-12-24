@@ -97,6 +97,93 @@ pub(crate) fn mouse_off_here() -> bool {
     mouse_off_on(crate::mouselook::menu_or_paused())
 }
 
+/// Hotwire diagnostics: what the mouse did during one shop visit, logged as it closes.
+#[derive(Default)]
+struct ShopVisit {
+    on: bool,
+    /// Left / right clicks, wheel notches and tilts that came as window messages.
+    msg_left: u32,
+    msg_right: u32,
+    msg_wheel: u32,
+    msg_tilt: u32,
+    /// Other mouse messages (moves and button-ups).
+    msg_other: u32,
+    /// Left / right presses seen by the poll alone.
+    poll_left: u32,
+    poll_right: u32,
+    /// Polls with the hidden pointer outside the window.
+    outside: u32,
+}
+
+static SHOP_VISIT: Mutex<ShopVisit> = Mutex::new(ShopVisit {
+    on: false,
+    msg_left: 0,
+    msg_right: 0,
+    msg_wheel: 0,
+    msg_tilt: 0,
+    msg_other: 0,
+    poll_left: 0,
+    poll_right: 0,
+    outside: 0,
+});
+
+/// Hotwire: keeps the hidden pointer inside the window while a shop is up (`on`), so its
+/// clicks and wheel reach the game's window rather than whatever sits under a pointer
+/// that wandered off it; lets it go again after. Called every poll.
+pub(crate) fn hold_in_shop(hwnd: *mut std::ffi::c_void, on: bool) {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+    static HELD: AtomicBool = AtomicBool::new(false);
+    // SAFETY: plain queries on a window of this process and a clip of the cursor.
+    unsafe {
+        let on = on && !hwnd.is_null() && wm::GetForegroundWindow() == hwnd;
+        if !on {
+            if HELD.swap(false, Ordering::Relaxed) {
+                wm::ClipCursor(std::ptr::null());
+            }
+            return;
+        }
+        let mut rect = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        if wm::GetClientRect(hwnd, &mut rect) == 0 {
+            return;
+        }
+        let mut tl = POINT { x: rect.left, y: rect.top };
+        let mut br = POINT { x: rect.right, y: rect.bottom };
+        if ClientToScreen(hwnd, &mut tl) == 0 || ClientToScreen(hwnd, &mut br) == 0 || br.x - tl.x <= 4 || br.y - tl.y <= 4 {
+            return;
+        }
+        let mut at = POINT { x: 0, y: 0 };
+        if wm::GetCursorPos(&mut at) != 0 && (at.x < tl.x || at.x >= br.x || at.y < tl.y || at.y >= br.y) {
+            lock(&SHOP_VISIT).outside += 1;
+        }
+        let clip = RECT { left: tl.x + 1, top: tl.y + 1, right: br.x - 1, bottom: br.y - 1 };
+        wm::ClipCursor(&clip);
+        HELD.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Hotwire diagnostics: a shop visit starts or ends (`shop`, each poll); its end logs what came in.
+fn note_shop_visit(shop: bool) {
+    let mut v = lock(&SHOP_VISIT);
+    if shop == v.on {
+        return;
+    }
+    if !shop {
+        tracing::info!(
+            clicks_left = v.msg_left,
+            clicks_right = v.msg_right,
+            wheel_notches = v.msg_wheel,
+            tilts = v.msg_tilt,
+            other_mouse_messages = v.msg_other,
+            poll_left = v.poll_left,
+            poll_right = v.poll_right,
+            pointer_outside_polls = v.outside,
+            "menu mouse: shop closed (clicks, wheel and tilt from window messages; poll_ the presses only the poll saw)"
+        );
+    }
+    *v = ShopVisit { on: shop, ..Default::default() };
+}
+
 fn lock<T>(m: &'static Mutex<T>) -> MutexGuard<'static, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -306,6 +393,9 @@ struct Ui {
     /// screen hook has to take first, when it was clicked, and when the hook
     /// took it.
     click: Option<(u64, Instant, Option<Instant>)>,
+    /// Hotwire: in a shop, the mouse buttons held at the last poll (None until the first
+    /// poll there), so a click the window's messages missed still presses A / B.
+    shop_held: Option<u32>,
 }
 
 static UI: Mutex<Ui> = Mutex::new(Ui {
@@ -327,6 +417,7 @@ static UI: Mutex<Ui> = Mutex::new(Ui {
     wheel_fast: false,
     tilt_rest: 0,
     click: None,
+    shop_held: None,
 });
 
 impl Ui {
@@ -458,6 +549,16 @@ pub(super) fn window_message(mode: UiMode, hwnd: *mut std::ffi::c_void, message:
     // is B (the Pay 'n' Spray, the wardrobe, the gun store).
     if mode == UiMode::Menu && (wm::WM_MOUSEFIRST..=wm::WM_MOUSELAST).contains(&message) && mouse_off_here() {
         HOVER_TAKEN.store(HOVER_SEQ.load(Ordering::Acquire), Ordering::Release);
+        {
+            let mut v = lock(&SHOP_VISIT);
+            match message {
+                wm::WM_LBUTTONDOWN | wm::WM_LBUTTONDBLCLK => v.msg_left += 1,
+                wm::WM_RBUTTONDOWN | wm::WM_RBUTTONDBLCLK => v.msg_right += 1,
+                wm::WM_MOUSEWHEEL => v.msg_wheel += 1,
+                wm::WM_MOUSEHWHEEL => v.msg_tilt += 1,
+                _ => v.msg_other += 1,
+            }
+        }
         match message {
             wm::WM_LBUTTONDOWN | wm::WM_LBUTTONDBLCLK => ui.pulse(A),
             wm::WM_RBUTTONDOWN | wm::WM_RBUTTONDBLCLK => ui.pulse(B),
@@ -642,13 +743,33 @@ pub(super) fn pad(mode: UiMode, buttons_held: u32) -> PadState {
     // Hotwire: a shop takes only the clicks, wheel and tilt (`window_message`): no held
     // buttons, no pointer clicks waiting on a hover.
     let shop = mode == UiMode::Menu && mouse_off_here();
+    note_shop_visit(shop);
     if shop {
         ui.click = None;
         ui.lmb = Default::default();
         ui.rmb = false;
         ui.xb1 = false;
         ui.xb2 = false;
+        // A press the window's messages didn't bring (the poll sees the buttons
+        // themselves): A for the left button, B for the right. A button already held
+        // as the shop opened waits to be let go. With the message too it stays one press.
+        let pressed = ui.shop_held.map_or(0, |was| buttons_held & !was);
+        ui.shop_held = Some(buttons_held);
+        let fresh = |b: u32, ui: &Ui| !ui.pulses.iter().any(|(p, _)| *p == b);
+        if pressed & (1 << 1) != 0 {
+            if fresh(A, &*ui) {
+                lock(&SHOP_VISIT).poll_left += 1;
+            }
+            ui.pulse(A);
+        }
+        if pressed & (1 << 2) != 0 {
+            if fresh(B, &*ui) {
+                lock(&SHOP_VISIT).poll_right += 1;
+            }
+            ui.pulse(B);
+        }
     } else {
+        ui.shop_held = None;
         ui.poll_buttons(buttons_held);
     }
     let now = Instant::now();

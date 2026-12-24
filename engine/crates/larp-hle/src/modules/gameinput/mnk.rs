@@ -3329,6 +3329,8 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     let in_world = ui == UiMode::None && crate::mouselook::menu_or_paused().is_none();
     let native_eligible = crate::mouselook::installed() && in_world && !unlocked;
     crate::mouselook::set_captured(hwnd, native_eligible);
+    // Hotwire: a shop's hidden pointer stays inside the window, so its clicks and wheel come here.
+    super::menumouse::hold_in_shop(hwnd, ui == UiMode::Menu && super::menumouse::mouse_off_here() && !menu_open());
     // Hotwire: the cursor follows the mode and the controller at once.
     hotwire_cursor::poll(hwnd, ui);
     // Windows asks for the cursor only as the mouse moves or clicks: the click
