@@ -240,7 +240,7 @@ pub const ACTIONS: &[Action] = &[
     act(M, "zoom_in", "Zoom in / right trigger", "Zoom in", "", "RT", "PageUp"),
     // The weapon wheel (on foot). The On foot keys still work; these take over their keys.
     act(W, "select", "Select / apply", "Select", "Applies the highlighted outfit or item (the wheel's A, your sprint key too).", "A", "E"),
-    act(W, "use_item", "Put on / take off (L3)", "Use item", "The wheel's L3: puts on or takes off a mask or accessory where the prompt shows your crouch key.", "LS", "none"),
+    act(W, "use_item", "Weapons / items (L3)", "Weapons/items", "The wheel's L3: switches between the weapons and the items wheel (where the prompt shows your crouch key). Your crouch key does it too.", "LS", "Shift"),
     act(W, "next_panel", "Next panel", "Next panel", "Weapons, outfits and so on. Your On foot cover key (RB) does this too.", "RB", "none"),
     act(W, "button_a", "Wheel A button", "Wheel A", "Whatever the wheel's A button does on this panel (its prompt shows it).", "A", "none"),
     act(W, "button_b", "Wheel B button", "Wheel B", "", "B", "none"),
@@ -250,6 +250,8 @@ pub const ACTIONS: &[Action] = &[
     act(W, "dpad_down", "Wheel D-pad down", "D-pad down", "", "DpadDown", "none"),
     act(W, "dpad_left", "Wheel D-pad left", "D-pad left", "", "DpadLeft", "none"),
     act(W, "dpad_right", "Wheel D-pad right", "D-pad right", "", "DpadRight", "none"),
+    act(W, "item_left", "Item to the left", "Item left", "Steps left through a slot's items (the wheel's LT). Left click, so it goes the way you click.", "LT", "Mouse1"),
+    act(W, "item_right", "Item to the right", "Item right", "Steps right through a slot's items (the wheel's RT). Right click.", "RT", "Mouse2"),
     // Shops and the wardrobe. The On foot keys still work; these take over their keys.
     act(SH, "select", "Select / buy", "Select", "Buys, tries on or picks the highlighted item (the A button).", "A", "E"),
     act(SH, "back", "Back", "Back", "Your On foot reload key (B) does this too.", "B", "none"),
@@ -1009,7 +1011,7 @@ mod tests {
             ("everywhere", &["pause", "camera", "phone", "quick_nav", "dpad_left", "interact", "look_behind", "confirm",
                 "back", "mouse_stick"]),
             ("wheel", &["select", "use_item", "next_panel", "button_a", "button_b", "button_x", "button_y", "dpad_up", "dpad_down",
-                "dpad_left", "dpad_right"]),
+                "dpad_left", "dpad_right", "item_left", "item_right"]),
             ("shops", &["select", "back", "tab_left", "tab_right", "up", "down", "left", "right", "option_x", "option_y",
                 "trigger_left", "trigger_right"]),
         ];
@@ -1028,8 +1030,12 @@ mod tests {
         let c = Controls::default();
         let text = c.vodka_text(Section::Wheel);
         let line = |name: &str| text.lines().find(|l| l.starts_with(&format!("{name} = "))).unwrap().to_owned();
-        assert_eq!(line("A"), "A = E, Shift, Enter");
-        assert_eq!(line("LS"), "LS = Ctrl");
+        // Shift switches between the weapons and items wheels (L3), so it isn't A here.
+        assert_eq!(line("A"), "A = E, Enter");
+        assert_eq!(line("LS"), "LS = Shift, Ctrl");
+        // Left click steps left (LT), right click right (RT), the other way round from on foot.
+        assert_eq!(line("LT"), "LT = Mouse1");
+        assert_eq!(line("RT"), "RT = Mouse2");
         assert_eq!(line("LB"), "LB = Tab");
         assert_eq!(line("DpadRight"), "DpadRight = Right", "E is the wheel's here");
         assert_eq!(line("MoveUp"), "MoveUp = W");

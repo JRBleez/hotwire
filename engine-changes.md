@@ -4,6 +4,10 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **Weapon wheel: Shift switches weapons / items, clicks go the way you click** (`hotwire_controls.rs`): the wheel's
+  L3 (`use_item`, now "Weapons / items") defaults to Shift, so Shift isn't the wheel's A any more (E and Enter are);
+  Ctrl still works through crouch. New `item_left` (LT, Mouse1) and `item_right` (RT, Mouse2) put left click on the
+  wheel's left step and right click on its right one (on foot they were the other way round: shoot is RT).
 - **Esc goes back in menus** (`hotwire_controls.rs`, Menus & map back default `Backspace, Esc`): Esc was Pause
   everywhere, so in the pause menu's map it closed the whole pause menu. Now, in the map from the pause menu, it
   goes back to the pause menu, and at the pause menu's top it goes back to the game. Existing key files keep their
