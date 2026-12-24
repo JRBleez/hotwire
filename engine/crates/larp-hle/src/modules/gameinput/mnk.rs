@@ -1227,7 +1227,7 @@ fn ensure_parent(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
+// Hotwire: also used outside tests, to create a missing key file with the right defaults.
 fn save_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     ensure_parent(path)?;
     let tmp = path.with_extension("ini.new");
