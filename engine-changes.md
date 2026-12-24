@@ -4,6 +4,10 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **Esc goes back in menus** (`hotwire_controls.rs`, Menus & map back default `Backspace, Esc`): Esc was Pause
+  everywhere, so in the pause menu's map it closed the whole pause menu. Now, in the map from the pause menu, it
+  goes back to the pause menu, and at the pause menu's top it goes back to the game. Existing key files keep their
+  keys (the Controls page can add Esc to Back).
 - **On VODKA 0.9.2** (was 0.8.1). VODKA's GitHub repository was taken down on 22 December 2026; it now lives at
   [git.gtahub.st/skuza/vodka](https://git.gtahub.st/skuza/vodka). Merged with Hotwire's changes kept:
   - Prompts: VODKA now picks the look from the last device, else what was connected at start (SDL pads too);

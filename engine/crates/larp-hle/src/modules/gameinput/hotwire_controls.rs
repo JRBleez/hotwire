@@ -227,7 +227,7 @@ pub const ACTIONS: &[Action] = &[
     act(F, "wheel", "Weapon / radio wheel", "Wheel", "", "LB", "Tab"),
     // Menus & map
     act(M, "confirm", "Confirm", "Confirm", "", "A", "Enter, E"),
-    act(M, "back", "Back", "Back", "", "B", "Backspace"),
+    act(M, "back", "Back", "Back", "", "B", "Backspace, Esc"),
     act(M, "up", "Up", "Up", "Moves through menus and the map's side list (the D-pad). The mouse moves the map.", "DpadUp", "W"),
     act(M, "down", "Down", "Down", "", "DpadDown", "S"),
     act(M, "left", "Left", "Left", "", "DpadLeft", "A"),
@@ -942,7 +942,9 @@ mod tests {
         // Menus take the On foot keys too: Shift (sprint, A) confirms, R (reload, B) goes back.
         // E selects (A) by default, so it isn't Interact (D-pad right) in menus.
         assert_eq!(line(&menus, "A"), "Enter, E, Shift");
-        assert_eq!(line(&menus, "B"), "Backspace, R");
+        // Esc goes back too (in the pause menu's map, back to the pause menu; at its top, out).
+        assert_eq!(line(&menus, "B"), "Backspace, Esc, R");
+        assert!(!line(&menus, "Menu").contains("Esc"), "Esc isn't Pause in menus");
         assert_eq!(line(&menus, "LB"), "Tab");
         assert_eq!(line(&menus, "RB"), "Q, Mouse5");
         assert_eq!(line(&menus, "X"), "X, Space");
