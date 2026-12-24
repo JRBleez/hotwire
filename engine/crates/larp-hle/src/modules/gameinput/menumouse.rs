@@ -54,6 +54,10 @@ const CLICK_WAIT: Duration = Duration::from_millis(150);
 /// A wheel notch on a menu: pressed this long, then let go this long.
 const WHEEL_PULSE: Duration = Duration::from_millis(70);
 const WHEEL_GAP: Duration = Duration::from_millis(40);
+/// Hotwire: with notches waiting (a quick scroll), shorter: still a few frames down and
+/// up at 30 fps, so a fast scroll moves as far as it was scrolled without the wait.
+const WHEEL_PULSE_FAST: Duration = Duration::from_millis(36);
+const WHEEL_GAP_FAST: Duration = Duration::from_millis(30);
 
 /// One drag step since the map last took one: where the cursor was and is
 /// (normalized to the client area), and by how many pixels it moved.
@@ -294,6 +298,10 @@ struct Ui {
     /// The wheel's press: up or down, and since when; then a gap until.
     wheel_now: Option<(bool, Instant)>,
     wheel_free_at: Option<Instant>,
+    /// Hotwire: the press now is a quick scroll's (the shorter timing).
+    wheel_fast: bool,
+    /// Hotwire: the wheel's tilt left (-) / right (+) not yet a whole notch.
+    tilt_rest: i32,
     /// A left click on a menu waiting to be A: the cursor's number the
     /// screen hook has to take first, when it was clicked, and when the hook
     /// took it.
@@ -316,6 +324,8 @@ static UI: Mutex<Ui> = Mutex::new(Ui {
     wheel_rest: 0,
     wheel_now: None,
     wheel_free_at: None,
+    wheel_fast: false,
+    tilt_rest: 0,
     click: None,
 });
 
@@ -426,6 +436,7 @@ fn ignored_while_held(message: u32) -> bool {
             | wm::WM_MBUTTONDBLCLK
             | wm::WM_XBUTTONDBLCLK
             | wm::WM_MOUSEWHEEL
+            | wm::WM_MOUSEHWHEEL
     )
 }
 
@@ -584,6 +595,16 @@ pub(super) fn window_message(mode: UiMode, hwnd: *mut std::ffi::c_void, message:
                 ui.wheel_steps = (ui.wheel_steps + notches).clamp(-16, 16);
             }
         }
+        // Hotwire: tilting the wheel left or right moves between a menu's tabs (LB / RB),
+        // as Settings' Controls / Gameplay / Display row; a held tilt repeats.
+        wm::WM_MOUSEHWHEEL if !map => {
+            ui.tilt_rest += i32::from((wparam >> 16) as u16 as i16);
+            while ui.tilt_rest.abs() >= 120 {
+                let right = ui.tilt_rest > 0;
+                ui.tilt_rest -= if right { 120 } else { -120 };
+                ui.pulse(if right { RIGHT_SHOULDER } else { LEFT_SHOULDER });
+            }
+        }
         _ => return false,
     }
     true
@@ -632,14 +653,17 @@ pub(super) fn pad(mode: UiMode, buttons_held: u32) -> PadState {
         buttons |= RIGHT_SHOULDER;
     }
     // The wheel: one press per notch, a gap between.
+    let (pulse, gap) = if ui.wheel_fast { (WHEEL_PULSE_FAST, WHEEL_GAP_FAST) } else { (WHEEL_PULSE, WHEEL_GAP) };
     if let Some((_, since)) = ui.wheel_now
-        && now.duration_since(since) >= WHEEL_PULSE
+        && now.duration_since(since) >= pulse
     {
         ui.wheel_now = None;
-        ui.wheel_free_at = Some(now + WHEEL_GAP);
+        ui.wheel_free_at = Some(now + gap);
     }
     if ui.wheel_now.is_none() && ui.wheel_steps != 0 && ui.wheel_free_at.is_none_or(|t| now >= t) {
         let up = ui.wheel_steps > 0;
+        // Hotwire: more notches waiting than this one: the quick timing.
+        ui.wheel_fast = ui.wheel_steps.abs() >= 2;
         ui.wheel_steps -= if up { 1 } else { -1 };
         ui.wheel_now = Some((up, now));
     }
