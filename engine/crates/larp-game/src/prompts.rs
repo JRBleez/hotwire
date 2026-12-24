@@ -2064,12 +2064,15 @@ mod tests {
     fn bound_keys_name_each_control_by_its_first_key_with_a_label() {
         use super::labels_for;
         let bound = vec![
-            (PadControl::A, vec![0x0E, 0x10, 0x0D]),
+            // Hotwire: 0x07 (no key cap); 0x0E is the mouse wheel's up notch now, which has one.
+            (PadControl::A, vec![0x07, 0x10, 0x0D]),
             (PadControl::RightTrigger, vec![0x01]),
             (PadControl::X, vec![0x20]),
             (PadControl::Y, vec![b'5']),
         ];
         assert_eq!(labels_for(Some(&bound), &[PadControl::A]), Some(vec!["Shift"]));
+        let wheel = vec![(PadControl::Up, vec![0x0E, 0x26])];
+        assert_eq!(labels_for(Some(&wheel), &[PadControl::Up]), Some(vec!["MW\u{2191}"]));
         assert_eq!(labels_for(Some(&bound), &[PadControl::RightTrigger]), Some(vec!["LMB"]));
         assert_eq!(labels_for(Some(&bound), &[PadControl::X, PadControl::Y]), Some(vec!["Space", "5"]));
         // Not bound to keyboard keys (the right stick is the mouse): show Mouse key caps
