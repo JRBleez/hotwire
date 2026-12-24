@@ -1530,6 +1530,7 @@ pub(crate) mod hotwire_hover_diag;
 pub(crate) mod hotwire_menu_tick;
 use hotwire_hover_diag as hd;
 pub use hotwire_map_hover::pointer_over_list as map_pointer_over_list;
+pub use hotwire_map_hover::click as map_list_click;
 
 /// What the mouse is for now: the map, a menu, or the world (also with F10
 /// open, or without the hooks).

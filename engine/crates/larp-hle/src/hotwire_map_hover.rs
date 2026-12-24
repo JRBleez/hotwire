@@ -13,6 +13,7 @@
 // which only means no pointer on the map, never a broken map.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use super::{
     BASE, FWUI_CTRL_PROCESS_FOCUS, FWUI_CTRL_SET_TARGET, FWUI_MGR_PROCESS_FOCUS, FWUI_MGR_SET_TARGET, HitTarget, Hover, Regs,
@@ -34,6 +35,142 @@ const LIST_PAD: f32 = 12.0;
 
 fn list_box() -> std::sync::MutexGuard<'static, Option<[f32; 4]>> {
     LIST_BOX.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The side panel's columns: the icon strip, and the list beside it (a category's rows,
+/// or a row's own list, which opens in its place).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Column {
+    Strip,
+    List,
+}
+
+/// What the side panel last showed under the mouse, for clicks and for moving between
+/// its columns (the title takes input in one column at a time, and only that column's
+/// items answer the hover).
+#[derive(Default)]
+struct Panel {
+    /// The strip's and the list's boxes (padded), as last seen.
+    strip: Option<[f32; 4]>,
+    list: Option<[f32; 4]>,
+    /// The list under the mouse at the last look, and its column.
+    hit: Option<(u64, Column)>,
+    /// The column whose items answered last (where the title's input is, as far as we know).
+    focus: Option<Column>,
+    /// A row was clicked: right was sent to open it, and A follows if no new list came.
+    pending: Option<(u64, Instant)>,
+    /// Presses sent to move between columns since the last answer, and when.
+    moves: u8,
+    moved_at: Option<Instant>,
+}
+
+static PANEL: std::sync::Mutex<Panel> = std::sync::Mutex::new(Panel {
+    strip: None,
+    list: None,
+    hit: None,
+    focus: None,
+    pending: None,
+    moves: 0,
+    moved_at: None,
+});
+
+fn panel() -> std::sync::MutexGuard<'static, Panel> {
+    PANEL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// How long after a row's right press to look whether it opened a list.
+const OPEN_WAIT: Duration = Duration::from_millis(180);
+/// Give up on that look after this long (the pointer stayed between items).
+const OPEN_GIVE_UP: Duration = Duration::from_millis(600);
+/// At most this many presses to move between columns until an item answers again.
+const MAX_MOVES: u8 = 2;
+const MOVE_GAP: Duration = Duration::from_millis(450);
+
+/// The strip is tall and narrow; a list is wide.
+fn column_of(bounds: [f32; 4]) -> Column {
+    if bounds[3] > bounds[2] * 3.0 { Column::Strip } else { Column::List }
+}
+
+fn inside(b: Option<[f32; 4]>, px: f32, py: f32) -> bool {
+    b.is_some_and(|[x, y, w, h]| px >= x && px <= x + w && py >= y && py <= y + h)
+}
+
+/// A press the panel decided on while its lock was held; sent after (the menu mouse's
+/// window side takes its own lock, then the panel's, for a click).
+static PRESS: AtomicU32 = AtomicU32::new(0);
+
+fn press_later(button: u32) {
+    PRESS.store(button, Ordering::Relaxed);
+}
+
+fn note_panel(what: &str, column: Option<Column>) {
+    static LINES: AtomicU32 = AtomicU32::new(0);
+    if LINES.fetch_add(1, Ordering::Relaxed) < 200 {
+        tracing::info!(what, ?column, "hotwire cursor: map side panel");
+    }
+}
+
+/// A left click on the side panel: on the strip, right (opens its list, as D); on a list's
+/// row, right too, and A a moment later unless a new list opened (a › row opens with
+/// right; any other row's action is A).
+pub fn click() -> u32 {
+    let mut p = panel();
+    match p.hit {
+        Some((_, Column::Strip)) => {
+            note_panel("click on the strip: open", Some(Column::Strip));
+            mm::HOTWIRE_PANEL_OPEN
+        }
+        Some((list, Column::List)) => {
+            p.pending = Some((list, Instant::now()));
+            note_panel("click on a row: open, else select", Some(Column::List));
+            mm::HOTWIRE_PANEL_OPEN
+        }
+        None => mm::HOTWIRE_PANEL_SELECT,
+    }
+}
+
+/// After a row's right press: A if the same list is still under the mouse (nothing opened).
+fn settle(p: &mut Panel, hit: Option<(u64, Column)>, between: bool) {
+    let Some((list, at)) = p.pending else { return };
+    let waited = at.elapsed();
+    if waited < OPEN_WAIT {
+        return;
+    }
+    match hit {
+        Some((now, _)) if now == list => {
+            p.pending = None;
+            note_panel("the row opened nothing: select", Some(Column::List));
+            press_later(mm::HOTWIRE_PANEL_SELECT);
+        }
+        Some(_) => {
+            p.pending = None;
+            note_panel("the row opened a list", Some(Column::List));
+        }
+        None if between && waited < OPEN_GIVE_UP => {}
+        None => {
+            p.pending = None;
+            note_panel("the row's list is gone (it opened something)", Some(Column::List));
+        }
+    }
+}
+
+/// Nothing answered under the mouse: over the other column's box, move the title's input
+/// there (back to the strip, or right into the list).
+fn cross(p: &mut Panel, px: f32, py: f32) {
+    if p.moves >= MAX_MOVES || p.moved_at.is_some_and(|t| t.elapsed() < MOVE_GAP) || p.pending.is_some() {
+        return;
+    }
+    let press = match p.focus {
+        Some(Column::List) if inside(p.strip, px, py) => Some((mm::HOTWIRE_PANEL_BACK, "to the strip")),
+        Some(Column::Strip) if inside(p.list, px, py) => Some((mm::HOTWIRE_PANEL_OPEN, "into the list")),
+        _ => None,
+    };
+    if let Some((button, what)) = press {
+        p.moves += 1;
+        p.moved_at = Some(Instant::now());
+        note_panel(what, p.focus);
+        press_later(button);
+    }
 }
 
 /// The mouse is over the map's side list.
@@ -65,6 +202,7 @@ fn note_item(list: u64, id0: i32) {
 /// Not on the map.
 pub(super) fn clear() {
     *list_box() = None;
+    *panel() = Panel::default();
     if OVER_LIST.swap(false, Ordering::Relaxed) {
         tracing::debug!("hotwire cursor: map closed");
     }
@@ -82,7 +220,9 @@ fn set(over: bool, what: &'static str, share: f32) {
 /// # Safety
 /// `regs` the screens hook's saved registers.
 pub(super) unsafe fn screens(regs: *mut Regs) {
-    let Some([nx, ny]) = mm::take_hover_if_moved() else { return };
+    // Hotwire: also look again, unmoved, when a clicked row is due its answer.
+    let due = panel().pending.is_some_and(|(_, at)| at.elapsed() >= OPEN_WAIT);
+    let Some([nx, ny]) = mm::take_hover_if_moved().or_else(|| due.then(mm::cursor_norm)) else { return };
     let base = BASE.load(Ordering::Acquire);
     // SAFETY: `callhook`'s saved registers.
     let regs = unsafe { &*regs };
@@ -124,9 +264,21 @@ pub(super) unsafe fn screens(regs: *mut Regs) {
                 walk_focus(base, kind == 1, obj, obj, px, py, 0, &mut best);
             }
             let found = match best {
-                Some((_, Hover::ListItem { list_widget, .. })) => {
-                    *list_box() = widget_bounds(base, list_widget)
-                        .map(|[x, y, w, h]| [x - LIST_PAD, y - LIST_PAD, w + 2.0 * LIST_PAD, h + 2.0 * LIST_PAD]);
+                Some((_, Hover::ListItem { list, list_widget, .. })) => {
+                    let bounds = widget_bounds(base, list_widget);
+                    let padded = bounds.map(|[x, y, w, h]| [x - LIST_PAD, y - LIST_PAD, w + 2.0 * LIST_PAD, h + 2.0 * LIST_PAD]);
+                    *list_box() = padded;
+                    let column = bounds.map_or(Column::List, column_of);
+                    let mut p = panel();
+                    match column {
+                        Column::Strip => p.strip = padded,
+                        Column::List => p.list = padded,
+                    }
+                    p.hit = Some((list, column));
+                    p.focus = Some(column);
+                    p.moves = 0;
+                    let hit = p.hit;
+                    settle(&mut p, hit, false);
                     (true, "list item", 0.0)
                 }
                 // Hotwire: between a list's items, still on the list (nothing new selected).
@@ -134,6 +286,7 @@ pub(super) unsafe fn screens(regs: *mut Regs) {
                     list_box().is_some_and(|[x, y, w, h]| px >= x && px <= x + w && py >= y && py <= y + h)
                 }) =>
                 {
+                    settle(&mut panel(), None, true);
                     return (true, "between items", 0.0);
                 }
                 Some((area, Hover::Widget { .. })) if screen_area > 0.0 => {
@@ -142,6 +295,12 @@ pub(super) unsafe fn screens(regs: *mut Regs) {
                 }
                 _ => {
                     *list_box() = None;
+                    let mut p = panel();
+                    p.hit = None;
+                    settle(&mut p, None, false);
+                    if let Some((px, py)) = point {
+                        cross(&mut p, px, py);
+                    }
                     (false, "nothing", 0.0)
                 }
             };
@@ -156,6 +315,10 @@ pub(super) unsafe fn screens(regs: *mut Regs) {
             found
         }
     });
+    let press = PRESS.swap(0, Ordering::Relaxed);
+    if press != 0 {
+        mm::hotwire_panel_press(press);
+    }
     let (over, what, share) = found.unwrap_or((false, "failed", 0.0));
     set(over, what, share);
 }

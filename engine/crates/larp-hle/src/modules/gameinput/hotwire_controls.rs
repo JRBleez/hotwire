@@ -600,6 +600,33 @@ impl Controls {
 
     /// `situation` (not `Everywhere`) as a complete VODKA bindings text: its own
     /// actions, then the Everywhere actions whose keys it doesn't use.
+    /// The map's keys: the Menus keys, without the On foot jump key on X (the map's X adds
+    /// a marker, and Space set one by accident) unless a Menus key is that key too.
+    pub fn map_text(&self) -> String {
+        let used = self.used_in(Section::Menus);
+        let jump: Vec<String> = self
+            .keys(Section::OnFoot, "jump")
+            .iter()
+            .filter(|k| !used.iter().any(|u| same_key(u, k)))
+            .cloned()
+            .collect();
+        self.vodka_text(Section::Menus)
+            .lines()
+            .map(|line| match line.split_once(" = ") {
+                Some(("X", keys)) => {
+                    let kept: Vec<&str> = keys
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|k| !k.is_empty() && *k != "none" && !jump.iter().any(|j| same_key(j, k)))
+                        .collect();
+                    format!("X = {}", if kept.is_empty() { "none".to_owned() } else { kept.join(", ") })
+                }
+                _ => line.to_owned(),
+            })
+            .map(|l| l + "\n")
+            .collect()
+    }
+
     pub fn vodka_text(&self, situation: Section) -> String {
         let used = self.used_in(situation);
         let mut out = String::from("# Made by Hotwire from hotwire-controls.ini\n");
@@ -1023,6 +1050,21 @@ mod tests {
         }
         let headers: Vec<_> = Section::ALL.iter().map(|s| Section::from_header(s.title())).collect();
         assert_eq!(headers, Section::ALL.map(Some), "section headers still read");
+    }
+
+    #[test]
+    fn the_map_leaves_the_jump_key_off_its_marker_button() {
+        let c = Controls::default();
+        let line = |text: &str, name: &str| {
+            text.lines().find(|l| l.starts_with(&format!("{name} = "))).unwrap().to_owned()
+        };
+        assert_eq!(line(&c.vodka_text(Section::Menus), "X"), "X = X, Space");
+        assert_eq!(line(&c.map_text(), "X"), "X = X");
+        // Everything else is the menus' (R still goes back).
+        assert_eq!(line(&c.map_text(), "B"), line(&c.vodka_text(Section::Menus), "B"));
+        // A Menus key that is the jump key stays.
+        let mine = parse("[On foot]\njump = Space\n[Menus & map]\noption_x = Space\n");
+        assert_eq!(line(&mine.map_text(), "X"), "X = Space");
     }
 
     #[test]

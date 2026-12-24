@@ -19,6 +19,8 @@ pub(super) struct Situations {
     driving: Bindings,
     flying: Bindings,
     menus: Bindings,
+    /// The map (the Menus keys without the On foot jump key on its marker button).
+    map: Bindings,
     /// The weapon wheel open on foot.
     wheel: Bindings,
     /// Shops and the wardrobe.
@@ -59,6 +61,7 @@ pub(super) fn parse(file: &str, live: bool) -> Result<Bindings, String> {
         driving: read(Section::Driving)?,
         flying: read(Section::Flying)?,
         menus: read(Section::Menus)?,
+        map: decode_bindings(&controls.map_text()).map(|(b, ..)| b).map_err(|e| format!("Map: {e}"))?,
         wheel: read(Section::Wheel)?,
         shops: read(Section::Shops)?,
     }));
@@ -71,6 +74,10 @@ impl Bindings {
     pub(super) fn situation(&self, seat: Seat, menus: bool) -> &Bindings {
         let Some(h) = &self.hotwire else { return self };
         if menus {
+            // Hotwire: the map has its own (no jump key on its marker button).
+            if crate::mouselook::ui_mode() == super::menumouse::UiMode::Map {
+                return &h.map;
+            }
             return &h.menus;
         }
         match seat {

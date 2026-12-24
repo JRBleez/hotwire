@@ -4,6 +4,15 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **The map's side panel works by mouse** (`hotwire_map_hover.rs`, `menumouse.rs`): a click on the icon strip opens
+  its list (right, as D, not A); a click on a list's row sends right too, and A a moment later unless a new list
+  opened (a › row opens with right, any other row's action is A). Pointing at the other column moves the title's
+  input there (back to the strip, or right into the list; at most two presses until an item answers), so the
+  hover follows the mouse across columns. Presses are sent after the panel's lock is let go.
+- **The map's wheel click is 2D view** (R3, as the map's prompt shows; VODKA made it X, add marker). X still adds a
+  marker.
+- **Space doesn't add a marker on the map** (`hotwire_controls.rs` `map_text`, `hotwire_mnk.rs`): the map has its
+  own key set, the Menus keys without the On foot jump key on X, unless a Menus key is that key too.
 - **Weapon wheel: Shift switches weapons / items, clicks go the way you click** (`hotwire_controls.rs`): the wheel's
   L3 (`use_item`, now "Weapons / items") defaults to Shift, so Shift isn't the wheel's A any more (E and Enter are);
   Ctrl still works through crouch. New `item_left` (LT, Mouse1) and `item_right` (RT, Mouse2) put left click on the

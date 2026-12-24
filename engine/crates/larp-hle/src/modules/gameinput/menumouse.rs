@@ -7,7 +7,7 @@
 //! down, the side buttons the shoulders. On the map the cursor is the map's
 //! own: dragging with the left (or middle) button pans it 1:1, the wheel
 //! zooms about the cursor, a left click (no drag) is A (a waypoint), right
-//! click B, a middle click X.
+//! click B, a middle click R3 (2D view; Hotwire, was X).
 //!
 //! The window's thread feeds it (`window_message`), the poll takes the pad
 //! it makes (`pad`), the title's map and menu threads take the cursor, drag
@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::RECT;
 use windows_sys::Win32::UI::WindowsAndMessaging as wm;
 
-use super::{A, B, DOWN, KeyState, LEFT_SHOULDER, PadState, RIGHT_SHOULDER, UP, X};
+use super::{A, B, DOWN, KeyState, LEFT_SHOULDER, PadState, RIGHT, RIGHT_SHOULDER, RIGHT_STICK, UP};
 
 /// What the mouse is for now.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -126,6 +126,20 @@ pub fn take_hover_if_moved() -> Option<[f32; 2]> {
     let seq = HOVER_SEQ.load(Ordering::Acquire);
     (HOVER_TAKEN.swap(seq, Ordering::AcqRel) != seq).then(cursor_norm)
 }
+
+/// Hotwire: a press for the map's side panel from its hover (`hotwire_map_hover`): open a
+/// list (`RIGHT`), select (`A`) or go back a column (`B`). Only while the map is up.
+pub fn hotwire_panel_press(button: u32) {
+    let mut ui = lock(&UI);
+    if ui.mode == UiMode::Map {
+        ui.pulse(button);
+    }
+}
+
+/// Hotwire: the pad bits the map's side panel uses (open, select, back).
+pub const HOTWIRE_PANEL_OPEN: u32 = RIGHT;
+pub const HOTWIRE_PANEL_SELECT: u32 = A;
+pub const HOTWIRE_PANEL_BACK: u32 = B;
 
 /// The map's cursor follows the mouse (it moved, clicked or scrolled on the map).
 pub fn map_cursor_active() -> bool {
@@ -494,8 +508,10 @@ pub(super) fn window_message(mode: UiMode, hwnd: *mut std::ffi::c_void, message:
             // Hotwire: over the map's icon strip or side list a click is the item's, as on a
             // menu: A now, no pan, and the map's own cursor (which would set a destination
             // under the list) stays where it is.
+            // On the icon strip a click opens its list (right, as D); on a row that opens a
+            // list (›) it opens it, else it's the row's A (`hotwire_map_hover::click`).
             if map && crate::mouselook::map_pointer_over_list() {
-                ui.pulse(A);
+                ui.pulse(crate::mouselook::map_list_click());
                 return true;
             }
             ui.lmb.press(at, norm);
@@ -523,7 +539,9 @@ pub(super) fn window_message(mode: UiMode, hwnd: *mut std::ffi::c_void, message:
         }
         wm::WM_MBUTTONUP if map => {
             if ui.mmb.release() {
-                ui.pulse(X);
+                // Hotwire: the wheel click is the map's 2D view (R3), as its prompt shows
+                // (the click is your look-behind key's); X adds a marker.
+                ui.pulse(RIGHT_STICK);
             }
         }
         wm::WM_MBUTTONDOWN | wm::WM_MBUTTONUP => {}
