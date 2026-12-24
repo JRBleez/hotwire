@@ -536,9 +536,7 @@ body.pad :focus { outline: 3px solid var(--accent) !important; outline-offset: 2
 .kbm-svg .mbody { fill: var(--bg-elevated); stroke: var(--border-strong); stroke-width: .04; }
 .kbm-svg .mz > * { fill: var(--surface); stroke: var(--border-strong); stroke-width: .03; cursor: pointer; }
 .kbm-svg .mz:hover > * { fill: var(--surface-hover); }
-.kbm-svg .mz.off > * { cursor: not-allowed; opacity: .45; }
 .kbm-svg .mdiv { stroke: var(--surface); stroke-width: .07; pointer-events: none; }
-.kbm-svg .mtag { fill: var(--fg-subtle); font-weight: 700; }
 .kbm-svg .mz.bound > * { fill: color-mix(in srgb, var(--c) 30%, var(--bg-elevated)); stroke: var(--c); stroke-width: .05; }
 .kbm-svg .co { cursor: pointer; }
 .kbm-svg .co line { stroke: var(--c); stroke-width: .035; opacity: .85; }

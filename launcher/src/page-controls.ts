@@ -11,7 +11,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { ENGINE_INFO, S, engine, esc, icons, notice, on, redraw, errorText, confirmDialog, askText, usesHotwireControls } from './core'
 import type { Bindings, BindingsPayload } from './types'
-import { renderLegend, renderMap, renderPick, type Category, type Layout, type MouseButtons, type OnKey } from './controls-map'
+import { renderLegend, renderMap, renderPick, type Category, type Layout, type OnKey } from './controls-map'
 
 /* ---------- key names ---------- */
 const LABELS: Record<string, string> = {
@@ -233,7 +233,6 @@ let mapPick = ''
 let mapLayout: Layout = (() => { try { return localStorage.getItem('hotwire.keyboardLayout') === 'tkl' ? 'tkl' : 'full' } catch { return 'full' } })()
 let mapAll = (() => { try { return localStorage.getItem('hotwire.keyboardNames') === 'all' } catch { return false } })()
 let mapShown = (() => { try { return localStorage.getItem('hotwire.keyboardMap') !== 'hidden' } catch { return true } })()
-let mouseButtons: MouseButtons = (() => { try { return localStorage.getItem('hotwire.mouseButtons') === 'stock' ? 'stock' : 'ghub' } catch { return 'ghub' } })()
 
 function loadKey(): string {
   return `${engine()}|${S.config.paths.larpExe}|${S.config.paths.bindings}|${S.config.paths.gameDir}|${S.config.paths.dataDir}`
@@ -542,7 +541,6 @@ function renderKeyboardMap(binds: Bind[]): string {
     layout: mapLayout,
     keyName,
     mouseName: name => name,
-    mouseButtons,
     on: name => onKey(binds, name, sit),
     blocked: code => {
       const f = code.match(/^F(\d{1,2})$/)
@@ -568,7 +566,6 @@ function renderKeyboardMap(binds: Bind[]): string {
       <div><b>${esc(sitName)}</b> <span class="small">Click a key, mouse button or name to change it. ${esc(note)}</span></div>
       <div class="hstack">
         <div class="seg">${([['full', 'Full size'], ['tkl', 'Tenkeyless']] as [Layout, string][]).map(([v, l]) => `<button data-seg="ctl-maplayout" data-value="${v}" aria-pressed="${mapLayout === v}">${l}</button>`).join('')}</div>
-        <div class="seg" data-tip="What your G502's extra buttons send. G Hub keys: G6 5, G4 6, G5 7, G7 8, G8 9, G9 Esc (set them in Logitech G Hub; the GTA V Classic + G502 layout uses them). Out of the box: only G4 and G5 reach games, as the side buttons.">${([['ghub', 'G Hub keys'], ['stock', 'Out of the box']] as [MouseButtons, string][]).map(([v, l]) => `<button data-seg="ctl-mousebuttons" data-value="${v}" aria-pressed="${mouseButtons === v}">${l}</button>`).join('')}</div>
         <label class="hstack small" style="gap:6px" data-tip="Name every key, not only each action's main key"><span>All names</span><span class="switch"><input type="checkbox" data-toggle="ctl-mapall"${mapAll ? ' checked' : ''}><span></span></span></label>
         <button class="btn sm ghost" data-action="ctl-maptoggle" data-tip="Hide the picture">Hide</button>
       </div>
@@ -700,11 +697,6 @@ on.action['ctl-maptoggle'] = () => {
 on.toggle['ctl-mapall'] = t => {
   mapAll = (t as HTMLInputElement).checked
   try { localStorage.setItem('hotwire.keyboardNames', mapAll ? 'all' : 'main') } catch { /* only a convenience */ }
-  redraw()
-}
-on.seg['ctl-mousebuttons'] = (_t, value) => {
-  mouseButtons = value === 'stock' ? 'stock' : 'ghub'
-  try { localStorage.setItem('hotwire.mouseButtons', mouseButtons) } catch { /* only a convenience */ }
   redraw()
 }
 on.seg['ctl-maplayout'] = (_t, value) => {
