@@ -240,8 +240,8 @@ pub const ACTIONS: &[Action] = &[
     act(M, "zoom_in", "Zoom in / right trigger", "Zoom in", "", "RT", "PageUp"),
     // The weapon wheel (on foot). The On foot keys still work; these take over their keys.
     act(W, "select", "Select / apply", "Select", "Applies the highlighted outfit or item (the wheel's A, your sprint key too).", "A", "E"),
-    act(W, "use_item", "Weapons / items (L3)", "Weapons/items", "The wheel's L3: switches between the weapons and the items wheel (where the prompt shows your crouch key). Your crouch key does it too.", "LS", "Shift"),
-    act(W, "next_panel", "Next panel", "Next panel", "Weapons, outfits and so on. Your On foot cover key (RB) does this too.", "RB", "none"),
+    act(W, "use_item", "Put on / take off (L3)", "Use item", "The wheel's L3: puts on or takes off a mask or accessory where the prompt shows your crouch key.", "LS", "none"),
+    act(W, "next_panel", "Weapons / items", "Weapons/items", "Switches between the weapons and the items wheel (the wheel's RB). Your On foot cover key does it too.", "RB", "Shift"),
     act(W, "button_a", "Wheel A button", "Wheel A", "Whatever the wheel's A button does on this panel (its prompt shows it).", "A", "none"),
     act(W, "button_b", "Wheel B button", "Wheel B", "", "B", "none"),
     act(W, "button_x", "Wheel X button", "Wheel X", "", "X", "none"),
@@ -1072,9 +1072,10 @@ mod tests {
         let c = Controls::default();
         let text = c.vodka_text(Section::Wheel);
         let line = |name: &str| text.lines().find(|l| l.starts_with(&format!("{name} = "))).unwrap().to_owned();
-        // Shift switches between the weapons and items wheels (L3), so it isn't A here.
+        // Shift switches between the weapons and items wheels (RB), so it isn't A here.
         assert_eq!(line("A"), "A = E, Enter");
-        assert_eq!(line("LS"), "LS = Shift, Ctrl");
+        assert_eq!(line("LS"), "LS = Ctrl");
+        assert!(line("RB").starts_with("RB = Shift"), "{}", line("RB"));
         // Left click steps left (LT), right click right (RT), the other way round from on foot.
         assert_eq!(line("LT"), "LT = Mouse1");
         assert_eq!(line("RT"), "RT = Mouse2");

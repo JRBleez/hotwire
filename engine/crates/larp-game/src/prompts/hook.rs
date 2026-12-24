@@ -542,7 +542,7 @@ fn combined(
     base_movie: &'static [u8],
     looks: &[(Option<Style>, &[u8])],
     driving: &OnceCell<Option<Vec<u8>>>,
-    situations: &[OnceCell<Option<Vec<u8>>>; 2],
+    situations: &[OnceCell<Option<Vec<u8>>>; 3],
     fonts: &OnceCell<Fonts>,
 ) -> &'static [u8] {
     let made_before = |kept: &Kept| {
@@ -572,8 +572,8 @@ fn combined(
             super::labels_for(Some(bound), controls)
         }).ok()
     });
-    // Hotwire: the menus' and the shops' key caps, drawn once the same way.
-    let keys_of = [super::menu_keys(), super::shop_keys()];
+    // Hotwire: the menus', the shops' and the weapon wheel's key caps, drawn once the same way.
+    let keys_of = [super::menu_keys(), super::shop_keys(), super::wheel_keys()];
     let situation: Vec<Option<&[u8]>> = situations
         .iter()
         .zip(keys_of)
@@ -589,7 +589,7 @@ fn combined(
             .as_deref()
         })
         .collect();
-    let (movie, exported) = match with_alternates(base_movie, looks, driving.as_deref(), [situation[0], situation[1]]) {
+    let (movie, exported) = match with_alternates(base_movie, looks, driving.as_deref(), [situation[0], situation[1], situation[2]]) {
         Ok(made) => made,
         Err(_) => {
             warn_once(Warning::NoAlternates);
@@ -656,7 +656,7 @@ unsafe fn keep(memory: &InMemory) {
             let mut looks: Vec<(Option<Style>, &'static [u8])> = vec![(None, own)];
             looks.extend(redrawn.iter().map(|&(style, movie)| (Some(style), movie)));
             let driving = OnceCell::new();
-            let situations = [OnceCell::new(), OnceCell::new()];
+            let situations = [OnceCell::new(), OnceCell::new(), OnceCell::new()];
             for &(base, base_movie) in &looks {
                 served.push((base, combined(original, base, base_movie, &looks, &driving, &situations, &fonts)));
             }

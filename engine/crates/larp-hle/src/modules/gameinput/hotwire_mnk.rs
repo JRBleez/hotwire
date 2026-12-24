@@ -102,6 +102,11 @@ impl Bindings {
     /// The key set while the weapon wheel is open on foot (a VODKA `bindings.ini`: its one set).
     pub(super) fn wheel(&self) -> &Bindings {
         note_wheel(true);
+        self.wheel_set()
+    }
+
+    /// The same, without noting that it's in use (for the prompts' key caps).
+    pub(super) fn wheel_set(&self) -> &Bindings {
         self.hotwire.as_ref().map_or(self, |h| &h.wheel)
     }
 }
@@ -313,9 +318,10 @@ mod tests {
             b.buttons.iter().filter(|&&(_, x)| x == bit).map(|&(vk, _)| vk).collect()
         };
         // E applies the highlighted outfit or item (A); Shift switches between the weapons and
-        // items wheels (L3), so it isn't A here.
+        // items wheels (RB), so it isn't A here.
         assert_eq!(pressing(wheel, A), [b'E', 0x0D]);
-        assert_eq!(pressing(wheel, LEFT_STICK), [0x10, 0x11], "Shift and Ctrl switch weapons / items");
+        assert_eq!(pressing(wheel, LEFT_STICK), [0x11], "Ctrl still puts a mask on and off");
+        assert!(pressing(wheel, RIGHT_SHOULDER).contains(&0x10), "Shift switches weapons / items");
         // Tab keeps holding the wheel open, Q still moves to the next panel.
         assert_eq!(pressing(wheel, LEFT_SHOULDER), [0x09]);
         assert!(pressing(wheel, RIGHT_SHOULDER).contains(&b'Q'));
@@ -337,7 +343,7 @@ mod tests {
         assert!(!old.contains("[Weapon wheel]") && !old.contains("use_item"));
         let foot = parse(&old, false).unwrap();
         assert_eq!(pressing(foot.wheel(), A), [b'E', 0x0D]);
-        assert_eq!(pressing(foot.wheel(), LEFT_STICK), [0x10, 0x11], "the wheel's defaults: Shift switches");
+        assert!(pressing(foot.wheel(), RIGHT_SHOULDER).contains(&0x10), "the wheel's defaults: Shift switches");
     }
 
     #[test]

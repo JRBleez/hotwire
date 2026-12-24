@@ -292,12 +292,18 @@ pub fn use_driving_keys(keys: Vec<(PadControl, Vec<u8>)>) {
 /// first (E for A in a shop, not the On foot Shift) rather than the On foot ones.
 static MENU_KEYS: OnceLock<Vec<(PadControl, Vec<u8>)>> = OnceLock::new();
 static SHOP_KEYS: OnceLock<Vec<(PadControl, Vec<u8>)>> = OnceLock::new();
-/// The key cap look of the menus and of the shops (after the literal A one).
+/// And the weapon wheel's (Shift for the weapons / items switch, the clicks the other way round).
+static WHEEL_KEYS: OnceLock<Vec<(PadControl, Vec<u8>)>> = OnceLock::new();
+/// The key cap look of the menus, the shops and the weapon wheel (after the literal A one).
 const MENU_LOOK: usize = LITERAL_LOOK + 1;
 const SHOP_LOOK: usize = LITERAL_LOOK + 2;
+const WHEEL_LOOK: usize = LITERAL_LOOK + 3;
 /// The package prefixes of those looks' copies.
 pub(crate) const MENU_PLATFORM: &[u8] = b"platform_hwmenu";
 pub(crate) const SHOP_PLATFORM: &[u8] = b"platform_hwshop";
+pub(crate) const WHEEL_PLATFORM: &[u8] = b"platform_hwwheel";
+/// The situations' platforms, in the order of their looks.
+pub(crate) const SITUATION_PLATFORMS: [&[u8]; 3] = [MENU_PLATFORM, SHOP_PLATFORM, WHEEL_PLATFORM];
 
 pub fn use_menu_keys(keys: Vec<(PadControl, Vec<u8>)>) {
     let _ = MENU_KEYS.set(keys);
@@ -315,12 +321,21 @@ pub(crate) fn shop_keys() -> Option<&'static [(PadControl, Vec<u8>)]> {
     SHOP_KEYS.get().map(Vec::as_slice)
 }
 
+pub fn use_wheel_keys(keys: Vec<(PadControl, Vec<u8>)>) {
+    let _ = WHEEL_KEYS.set(keys);
+}
+
+pub(crate) fn wheel_keys() -> Option<&'static [(PadControl, Vec<u8>)]> {
+    WHEEL_KEYS.get().map(Vec::as_slice)
+}
+
 /// Where the key caps are for now: in the world (the layouts above), a menu, a shop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CapsIn {
     World = 0,
     Menu = 1,
     Shop = 2,
+    Wheel = 3,
 }
 
 static CAPS_IN: AtomicU8 = AtomicU8::new(0);
@@ -335,6 +350,7 @@ pub(crate) fn situation_look() -> Option<usize> {
     match CAPS_IN.load(Ordering::Relaxed) {
         1 => Some(MENU_LOOK),
         2 => Some(SHOP_LOOK),
+        3 => Some(WHEEL_LOOK),
         _ => None,
     }
 }
@@ -797,13 +813,13 @@ pub(crate) const LIVE_PLATFORM: &[u8] = b"platform_live";
 pub(crate) const LOOK_PROBE: &[u8] = b"larp_look.Current";
 
 /// Three standard looks plus the current on-foot and driving key caps.
-pub(crate) const LOOK_MARKERS: [&[u8]; SHOP_LOOK + 1] = [
+pub(crate) const LOOK_MARKERS: [&[u8]; WHEEL_LOOK + 1] = [
     b"larp_look.L0", b"larp_look.L1", b"larp_look.L2", b"larp_look.L3", b"larp_look.L4",
     b"larp_look.L5", b"larp_look.L6", b"larp_look.L7", b"larp_look.L8", b"larp_look.L9",
     b"larp_look.L10", b"larp_look.L11", b"larp_look.L12", b"larp_look.L13",
     b"larp_look.L14", b"larp_look.L15", b"larp_look.L16", b"larp_look.L17",
-    // Hotwire: the menus' and the shops' key caps.
-    b"larp_look.L18", b"larp_look.L19",
+    // Hotwire: the menus', the shops' and the weapon wheel's key caps.
+    b"larp_look.L18", b"larp_look.L19", b"larp_look.L20",
 ];
 
 const CAP_PROBE: &[u8] = b"larp_look.Cap";
@@ -1036,7 +1052,7 @@ fn live_base(
     Some(())
 }
 
-fn add_gameplay_caps(classes: &mut Vec<Vec<u8>>, number: u32, key_icons: u64, driving_icons: u64, situations: [u64; 2]) {
+fn add_gameplay_caps(classes: &mut Vec<Vec<u8>>, number: u32, key_icons: u64, driving_icons: u64, situations: [u64; 3]) {
     let keyboard = alternate_platform(Some(Style::KeyCaps));
     for source in FOOT_SOURCES {
         let icon = PAD_ICONS[usize::from(source)];
@@ -1066,7 +1082,7 @@ fn add_gameplay_caps(classes: &mut Vec<Vec<u8>>, number: u32, key_icons: u64, dr
     });
     // Hotwire: this button's key in the menus and in the shops (the usual cap where
     // that key set draws none).
-    for (platform, drawn) in [(MENU_PLATFORM, situations[0]), (SHOP_PLATFORM, situations[1])] {
+    for (platform, drawn) in SITUATION_PLATFORMS.into_iter().zip(situations) {
         classes.push(if drawn & (1u64 << number) != 0 { icon_class(platform, number) } else { icon_class(keyboard, number) });
     }
 }
@@ -1085,7 +1101,7 @@ pub(crate) fn with_alternates(
     base: &[u8],
     looks: &[(Option<Style>, &[u8])],
     driving: Option<&[u8]>,
-    situations: [Option<&[u8]>; 2],
+    situations: [Option<&[u8]>; 3],
 ) -> Result<(Vec<u8>, Vec<Exported>), Refusal> {
     let movie = Movie::parse(base).ok_or(Refusal::NotIconMovie)?;
     let read: Vec<(Option<Style>, Icons)> = looks
@@ -1151,8 +1167,8 @@ pub(crate) fn with_alternates(
     // Hotwire: the menus' and the shops' key caps, for the buttons with a key cap.
     let situation_movies: Vec<Option<Icons>> =
         situations.iter().map(|bytes| bytes.and_then(|b| read_icons(b).ok())).collect();
-    let mut situation_icons = [0u64; 2];
-    for (slot, (icons, platform)) in situation_movies.iter().zip([MENU_PLATFORM, SHOP_PLATFORM]).enumerate() {
+    let mut situation_icons = [0u64; 3];
+    for (slot, (icons, platform)) in situation_movies.iter().zip(SITUATION_PLATFORMS).enumerate() {
         let Some(icons) = icons else { continue };
         for (sprite, name) in icons.movie.classes().ok_or(Refusal::Unreadable)? {
             let Some(number) = name.strip_prefix(ICON_CLASS).and_then(|_| icon_number(name)) else {
@@ -1422,12 +1438,16 @@ mod tests {
         assert_eq!(boat.marker(6), 1, "no land handbrake on boats");
         // Hotwire: the menus' and the shops' caps sit after the literal A one, and each
         // gameplay icon names its own button's key there (the usual cap when undrawn).
-        assert_eq!((super::MENU_LOOK, super::SHOP_LOOK), (super::LITERAL_LOOK + 1, super::LITERAL_LOOK + 2));
+        assert_eq!(
+            (super::MENU_LOOK, super::SHOP_LOOK, super::WHEEL_LOOK),
+            (super::LITERAL_LOOK + 1, super::LITERAL_LOOK + 2, super::LITERAL_LOOK + 3)
+        );
         let mut names = super::LOOKS.map(|style| super::icon_class(super::alternate_platform(style), 30)).to_vec();
-        super::add_gameplay_caps(&mut names, 30, u64::MAX, 0, [1 << 30, 0]);
+        super::add_gameplay_caps(&mut names, 30, u64::MAX, 0, [1 << 30, 0, 1 << 30]);
         assert_eq!(names.len(), super::LOOK_MARKERS.len());
         assert_eq!(names[super::MENU_LOOK], super::icon_class(super::MENU_PLATFORM, 30));
         assert_eq!(names[super::SHOP_LOOK], super::icon_class(super::alternate_platform(Some(super::Style::KeyCaps)), 30));
+        assert_eq!(names[super::WHEEL_LOOK], super::icon_class(super::WHEEL_PLATFORM, 30));
         assert_eq!(boat.driving_label(10), Some(10));
         let ambiguous = KeyCapLayout::driving_with_literals(|_| Some(7), &[7]);
         assert_eq!(ambiguous.marker(7), 1);
@@ -1461,7 +1481,7 @@ mod tests {
         let selected = |layout: KeyCapLayout, button: u8, available| {
             let number = super::PAD_ICONS[usize::from(button)];
             let mut names = super::LOOKS.map(|style| icon_class(alternate_platform(style), number)).to_vec();
-            add_gameplay_caps(&mut names, number, available, 0, [0, 0]);
+            add_gameplay_caps(&mut names, number, available, 0, [0, 0, 0]);
             names[layout.marker(button)].clone()
         };
 
@@ -1474,7 +1494,7 @@ mod tests {
         let bound = [(PadControl::LeftStick, vec![0x11]), (PadControl::B, vec![b'R'])];
         let keys = super::draw_key_caps(&own, &square, &|c| super::labels_for(Some(&bound), c)).unwrap();
         let looks: [(Option<Style>, &[u8]); 2] = [(None, &own), (Some(Style::KeyCaps), &keys)];
-        let (_, exported) = super::with_alternates(&keys, &looks, None, [None, None]).unwrap();
+        let (_, exported) = super::with_alternates(&keys, &looks, None, [None, None, None]).unwrap();
         let available = exported[1].numbers;
         assert_eq!(available & (1 << 16), 0);
         assert_eq!(selected(standard, 5, available), icon_class(alternate_platform(None), 31));
@@ -1505,7 +1525,7 @@ mod tests {
             let labels = [30, 32, 31, 33].map(|number| {
                 let source = cap_number(&cap_probe(number).unwrap()).unwrap();
                 let mut names = super::LOOKS.map(|style| icon_class(alternate_platform(style), number)).to_vec();
-                add_gameplay_caps(&mut names, number, u64::MAX, 0, [0, 0]);
+                add_gameplay_caps(&mut names, number, u64::MAX, 0, [0, 0, 0]);
                 let class = &names[layout.marker(source)];
                 assert!(class.starts_with(alternate_platform(Some(super::Style::KeyCaps))));
                 let icon = icon_number(class).unwrap();
@@ -1961,7 +1981,7 @@ mod tests {
         let bound = [(PadControl::A, vec![1]), (PadControl::B, vec![2]), (PadControl::X, vec![4])];
         let keys = draw_key_caps(&own, &|_| None, &|c| labels_for(Some(&bound), c)).unwrap();
         let style = Some(Style::KeyCaps);
-        let (combined, _) = with_alternates(&own, &[(None, &own), (style, &keys)], None, [None, None]).unwrap();
+        let (combined, _) = with_alternates(&own, &[(None, &own), (style, &keys)], None, [None, None, None]).unwrap();
         let movie = Movie::parse(&combined).unwrap();
         let classes = movie.classes().unwrap();
         let sprites = movie.sprites().unwrap();
@@ -2167,7 +2187,7 @@ mod tests {
                 (LITERAL_A_SLOT, vec![literal_key]),
             ];
             let driving = draw_key_caps(&own, glyph, &|c| labels_for(Some(&bindings), c)).unwrap();
-            super::with_alternates(&keys, &looks, Some(&driving), [None, None]).unwrap().0
+            super::with_alternates(&keys, &looks, Some(&driving), [None, None, None]).unwrap().0
         };
         let combined = draw(VK_RETURN, &square);
         let movie = Movie::parse(&combined).unwrap();
@@ -2180,7 +2200,7 @@ mod tests {
             let mut names = super::LOOKS
                 .map(|style| super::icon_class(super::alternate_platform(style), number))
                 .to_vec();
-            super::add_gameplay_caps(&mut names, number, u64::MAX, driving_icons, [0, 0]);
+            super::add_gameplay_caps(&mut names, number, u64::MAX, driving_icons, [0, 0, 0]);
             let name = &names[layout.marker(source)];
             let &(id, _) = classes.iter().find(|(_, class)| *class == name.as_slice()).unwrap();
             let sprite = sprites.iter().find(|s| s.id == id).unwrap();
@@ -2257,7 +2277,7 @@ mod tests {
         let keys = Style::KeyCaps.redraw(&own, &square).unwrap();
         let looks: [(Option<Style>, &[u8]); 2] = [(None, &own), (Some(Style::KeyCaps), &keys)];
 
-        let (combined, exported) = with_alternates(&keys, &looks, Some(&keys), [None, None]).unwrap();
+        let (combined, exported) = with_alternates(&keys, &looks, Some(&keys), [None, None, None]).unwrap();
 
         let movie = Movie::parse(&combined).expect("a whole movie, its length in its header");
         let classes = movie.classes().unwrap();
@@ -2308,10 +2328,10 @@ mod tests {
 
         // Hotwire: with the menus' and the shops' key caps drawn, each gameplay icon carries
         // a copy of its own button's cap from each, and the live icons have every look.
-        let (with_places, _) = with_alternates(&keys, &looks, Some(&keys), [Some(&keys), Some(&keys)]).unwrap();
+        let (with_places, _) = with_alternates(&keys, &looks, Some(&keys), [Some(&keys), Some(&keys), Some(&keys)]).unwrap();
         let movie = Movie::parse(&with_places).unwrap();
         let classes = movie.classes().unwrap();
-        for platform in [super::MENU_PLATFORM, super::SHOP_PLATFORM] {
+        for platform in super::SITUATION_PLATFORMS {
             let drawn = classes.iter().filter(|(_, c)| c.starts_with(platform)).count();
             assert!(drawn >= 8, "{} pad icons drawn for {}", drawn, String::from_utf8_lossy(platform));
         }
@@ -2330,7 +2350,7 @@ mod tests {
         if !with_live_symbols(None) {
             return;
         }
-        let (combined, _) = with_alternates(&keys, &looks, None, [None, None]).unwrap();
+        let (combined, _) = with_alternates(&keys, &looks, None, [None, None, None]).unwrap();
         let classes = Movie::parse(&combined).unwrap().classes().unwrap();
         for (id, class) in Movie::parse(&keys).unwrap().classes().unwrap() {
             assert!(classes.contains(&(id, class)));

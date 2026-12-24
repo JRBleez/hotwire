@@ -4,6 +4,9 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **The weapon wheel's prompts name its own keys** (`prompts.rs` `WHEEL_LOOK`, `hook.rs`, `mnk.rs`): a third
+  situation look beside the menus' and the shops' (`platform_hwwheel`, `larp_look.L20`), shown while the wheel's own
+  key set is in use, so "next wheel" shows Shift and the item steps show the clicks that do them.
 - **The map's side panel works by mouse** (`hotwire_map_hover.rs`, `menumouse.rs`): a click on the icon strip opens
   its list (right, as D, not A); a click on a list's row sends right too, and A a moment later unless a new list
   opened (a › row opens with right, any other row's action is A). Pointing at the other column moves the title's
@@ -14,8 +17,8 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 - **Space doesn't add a marker on the map** (`hotwire_controls.rs` `map_text`, `hotwire_mnk.rs`): the map has its
   own key set, the Menus keys without the On foot jump key on X, unless a Menus key is that key too.
 - **Weapon wheel: Shift switches weapons / items, clicks go the way you click** (`hotwire_controls.rs`): the wheel's
-  L3 (`use_item`, now "Weapons / items") defaults to Shift, so Shift isn't the wheel's A any more (E and Enter are);
-  Ctrl still works through crouch. New `item_left` (LT, Mouse1) and `item_right` (RT, Mouse2) put left click on the
+  RB (`next_panel`, now "Weapons / items") defaults to Shift, so Shift isn't the wheel's A any more (E and Enter are);
+  your cover key still works too. (0.8.3.28 put Shift on L3, the wrong button.) New `item_left` (LT, Mouse1) and `item_right` (RT, Mouse2) put left click on the
   wheel's left step and right click on its right one (on foot they were the other way round: shoot is RT).
 - **Esc goes back in shops and the wardrobe too** (Shops & wardrobe back default `Esc`; GTA V Classic
   `Backspace, Esc`): it opened the pause menu over the shop.
