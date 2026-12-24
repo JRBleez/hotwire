@@ -255,12 +255,12 @@ pub const ACTIONS: &[Action] = &[
     // Shops and the wardrobe. The On foot keys still work; these take over their keys.
     act(SH, "select", "Select / buy", "Select", "Buys, tries on or picks the highlighted item (the A button).", "A", "E"),
     act(SH, "back", "Back", "Back", "Esc backs out of a shop or the wardrobe rather than pausing over it. Your On foot reload key (B) does this too.", "B", "Esc"),
-    act(SH, "tab_left", "Previous tab", "Prev tab", "The tabs along the top: outfits, tops, bottoms... (LB).", "LB", "A"),
-    act(SH, "tab_right", "Next tab", "Next tab", "(RB).", "RB", "D"),
+    act(SH, "tab_left", "Previous tab", "Prev tab", "The tabs along the top: outfits, tops, bottoms... (LB). Tilting the mouse wheel left does this too. While a key is set here, your On foot keys for LB stop switching tabs in shops.", "LB", "Left"),
+    act(SH, "tab_right", "Next tab", "Next tab", "(RB). Tilting the mouse wheel right does this too. While a key is set here, your On foot keys for RB stop switching tabs in shops.", "RB", "Right"),
     act(SH, "up", "Up", "Up", "Moves through the items (the D-pad).", "DpadUp", "W"),
     act(SH, "down", "Down", "Down", "", "DpadDown", "S"),
-    act(SH, "left", "Left", "Left", "Your Left arrow key does this too.", "DpadLeft", "none"),
-    act(SH, "right", "Right", "Right", "Your Right arrow key does this too.", "DpadRight", "none"),
+    act(SH, "left", "Left", "Left", "Moves left through the items and colour grids (D-pad left).", "DpadLeft", "A"),
+    act(SH, "right", "Right", "Right", "(D-pad right).", "DpadRight", "D"),
     act(SH, "option_x", "Option (X)", "Option X", "The shop's X button action.", "X", "none"),
     act(SH, "option_y", "Option (Y)", "Option Y", "The shop's Y button action (hold to inspect a gun).", "Y", "none"),
     act(SH, "trigger_left", "Left trigger", "LT", "", "LT", "none"),
@@ -663,7 +663,12 @@ impl Controls {
                 // Menus and the map: the On foot keys work too, as on foot (with its
                 // Everywhere keys), unless a Menus key takes the same key. The game's
                 // prompts can show one key per button for both, so it must work in both.
-                if situation.takes_foot_keys() {
+                // Shops: tab keys set here replace the On foot LB / RB keys (Tab, the cover
+                // key), so the tabs only move on the keys asked for.
+                let own_tabs = situation == Section::Shops
+                    && matches!(name, "LB" | "RB")
+                    && !self.pressing(Section::Shops, name).is_empty();
+                if situation.takes_foot_keys() && !own_tabs {
                     let foot_used = self.used_in(Section::OnFoot);
                     let foot = self.pressing(Section::OnFoot, name).into_iter().chain(
                         self.pressing(Section::Everywhere, name)
@@ -1091,13 +1096,16 @@ mod tests {
     }
 
     #[test]
-    fn shops_take_e_to_select_and_a_d_for_the_tabs_and_keep_r_for_back() {
+    fn shops_take_e_to_select_arrows_for_the_tabs_a_d_to_move_and_keep_r_for_back() {
         let c = Controls::default();
         let text = c.vodka_text(Section::Shops);
         let line = |name: &str| text.lines().find(|l| l.starts_with(&format!("{name} = "))).unwrap().to_owned();
         assert!(line("A").starts_with("A = E"), "{}", line("A"));
-        assert!(line("LB").starts_with("LB = A"), "{}", line("LB"));
-        assert!(line("RB").starts_with("RB = D"), "{}", line("RB"));
+        assert_eq!(line("LB"), "LB = Left", "the On foot LB keys (Tab) stop switching tabs");
+        assert_eq!(line("RB"), "RB = Right", "the On foot RB key (cover) stops switching tabs");
+        assert!(line("DpadLeft").starts_with("DpadLeft = A"), "{}", line("DpadLeft"));
+        assert!(line("DpadRight").starts_with("DpadRight = D"), "{}", line("DpadRight"));
+        assert!(!line("DpadLeft").contains("Left,") && !line("DpadLeft").ends_with("Left"), "{}", line("DpadLeft"));
         assert!(line("DpadUp").starts_with("DpadUp = W"), "{}", line("DpadUp"));
         assert!(line("DpadDown").starts_with("DpadDown = S"), "{}", line("DpadDown"));
         assert!(line("B").contains('R'), "the On foot reload key still backs out: {}", line("B"));
@@ -1112,9 +1120,14 @@ mod tests {
         let mine = "[On foot]\nsprint = Shift\nreload = R\n[Menus & map]\nconfirm = Enter\n[Everywhere]\ninteract = E, Right\n";
         let c = parse(mine);
         assert_eq!(c.keys(Section::Shops, "select"), ["E"]);
-        assert_eq!(c.keys(Section::Shops, "tab_left"), ["A"]);
+        assert_eq!(c.keys(Section::Shops, "tab_left"), ["Left"]);
         assert_eq!(c.keys(Section::Menus, "confirm"), ["Enter"], "your Menus keys stay yours");
         assert_eq!(Section::from_header("Shops & wardrobe"), Some(Section::Shops));
+        // With no shop tab keys, the On foot LB / RB keys switch tabs again.
+        let c = parse("[Shops & wardrobe]\ntab_left = none\ntab_right = none\n");
+        let text = c.vodka_text(Section::Shops);
+        let lb = text.lines().find(|l| l.starts_with("LB = ")).unwrap();
+        assert!(lb != "LB = none", "{lb}");
     }
 
     #[test]

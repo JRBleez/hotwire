@@ -4,6 +4,11 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **Shops: tabs on the arrow keys, W / A / S / D move** (`hotwire_controls.rs`: Shops & wardrobe `tab_left` /
+  `tab_right` default Left / Right, `left` / `right` default A / D, so colour grids move on W / A / S / D). While shop
+  tab keys are set, the On foot LB / RB keys (Tab, the cover key) no longer switch shop tabs (`vodka_text`). The menu
+  mouse's wheel tilt still switches tabs; a mouse that can't tilt-scroll can send the arrow keys instead. The stock
+  GTA V Classic layouts match (`layouts.rs`).
 - **Weapon wheel: wear style on the mouse wheel** (`hotwire_controls.rs`: Weapon wheel `dpad_up` / `dpad_down`
   default WheelUp / WheelDown, "Wear style up / down"). The wheel's prompts keep the mouse wheel's notches as keys
   (`mnk.rs` `bound_keys_with`) and draw them as the mouse with its wheel lit (`prompts.rs` `MW↑` / `MW↓`).
