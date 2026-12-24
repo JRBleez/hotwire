@@ -3416,6 +3416,21 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
         hotwire::note_shops(false);
         b.situation(seat, !in_world)
     };
+    // Hotwire: a key held when the key set changes (a shop or menu closing, the weapon wheel
+    // opening, getting in a car) and meaning something else in the new set is ignored there
+    // until let go: Esc held to leave a shop (Back) doesn't then pause (Esc in the world).
+    let set_tag: u16 = if in_world && radial_wheel && matches!(seat, Seat::None | Seat::Passenger) {
+        1
+    } else if !in_world && super::menumouse::in_shop() {
+        2
+    } else if !in_world {
+        if ui == UiMode::Map { 4 } else { 3 }
+    } else {
+        16 + seat as u16
+    };
+    let latched = held_across(set_tag, sb, keys);
+    let held_raw = held;
+    let held = |vk: u8| held_raw(vk) && (latched.is_empty() || !key_sides(vk).iter().any(|s| latched.contains(s)));
     let (sprint_buttons, sprint_tap_release) =
         lock_sprint().sample(b, held, ui == UiMode::None && !driving && !seat.is_aircraft(), now);
 
@@ -3528,6 +3543,60 @@ fn walk_stick(
 
 /// The poll reports Shift, Ctrl and Alt by side only (`0xA0`..=`0xA5`).
 /// Each generic modifier (`0x10`..=`0x12`) matches either physical key.
+/// Hotwire: keys held across a change of key set, and what each meant in the last set.
+struct HeldAcross {
+    tag: u16,
+    meant: Vec<(u8, u64)>,
+    latched: Vec<u8>,
+}
+
+static HELD_ACROSS: Mutex<HeldAcross> = Mutex::new(HeldAcross { tag: 0, meant: Vec::new(), latched: Vec::new() });
+
+/// What a physical key does in a key set: its buttons, and the axes it pushes (high bits).
+fn key_meaning(b: &Bindings, physical: u8) -> u64 {
+    let hits = |bound: u8| bound != 0 && key_sides(bound).contains(&physical);
+    let mut meaning = 0u64;
+    for &(bound, bit) in &b.buttons {
+        if hits(bound) {
+            meaning |= u64::from(bit);
+        }
+    }
+    for (i, axis) in b.axes.iter().enumerate() {
+        if axis.iter().any(|&bound| hits(bound)) {
+            meaning |= 1 << (32 + i);
+        }
+    }
+    meaning
+}
+
+/// The physical keys to ignore now: those held when the key set (`tag`) changed whose meaning
+/// changed with it, until each is let go. A key that means the same in both (Tab opening the
+/// weapon wheel) carries on.
+fn held_across(tag: u16, b: &Bindings, keys: &[KeyState]) -> Vec<u8> {
+    let mut h = HELD_ACROSS.lock().unwrap_or_else(|e| e.into_inner());
+    h.latched.retain(|vk| keys.iter().any(|k| k.virtual_key == *vk));
+    let meant: Vec<(u8, u64)> = keys.iter().map(|k| (k.virtual_key, key_meaning(b, k.virtual_key))).collect();
+    if h.tag != tag {
+        let changed: Vec<u8> = meant
+            .iter()
+            .filter(|&&(vk, now)| h.meant.iter().any(|&(was_vk, was)| was_vk == vk && was != now))
+            .map(|&(vk, _)| vk)
+            .collect();
+        for vk in changed {
+            if !h.latched.contains(&vk) {
+                h.latched.push(vk);
+                static LINES: AtomicU32 = AtomicU32::new(0);
+                if LINES.fetch_add(1, Relaxed) < 50 {
+                    tracing::info!(vk, from = h.tag, to = tag, "hotwire: a key held into another key set waits to be let go");
+                }
+            }
+        }
+        h.tag = tag;
+    }
+    h.meant = meant;
+    h.latched.clone()
+}
+
 fn key_sides(vk: u8) -> [u8; 2] {
     match vk {
         0x10 => [0xA0, 0xA1],
