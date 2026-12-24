@@ -452,11 +452,31 @@ pub(super) fn window_message(mode: UiMode, hwnd: *mut std::ffi::c_void, message:
     if larp_gpu::pipeline::holding_input() && ignored_while_held(message) {
         return true;
     }
-    // Hotwire: a mouse-off screen takes the mouse's messages and does nothing with them:
-    // no clicks, no wheel, and the pointer's moves select nothing.
+    // Hotwire: a shop (`shop_menu`) has no pointer: its items don't follow the mouse, so
+    // moves select nothing. The mouse still works there like keys: the wheel moves up and
+    // down, a tilt moves between tabs, a left click is A on what's selected, a right click
+    // is B (the Pay 'n' Spray, the wardrobe, the gun store).
     if mode == UiMode::Menu && (wm::WM_MOUSEFIRST..=wm::WM_MOUSELAST).contains(&message) && mouse_off_here() {
-        *ui = Ui { mode, ..Default::default() };
         HOVER_TAKEN.store(HOVER_SEQ.load(Ordering::Acquire), Ordering::Release);
+        match message {
+            wm::WM_LBUTTONDOWN | wm::WM_LBUTTONDBLCLK => ui.pulse(A),
+            wm::WM_RBUTTONDOWN | wm::WM_RBUTTONDBLCLK => ui.pulse(B),
+            wm::WM_MOUSEWHEEL => {
+                ui.wheel_rest += i32::from((wparam >> 16) as u16 as i16);
+                let notches = ui.wheel_rest / 120;
+                ui.wheel_rest %= 120;
+                ui.wheel_steps = (ui.wheel_steps + notches).clamp(-16, 16);
+            }
+            wm::WM_MOUSEHWHEEL => {
+                ui.tilt_rest += i32::from((wparam >> 16) as u16 as i16);
+                while ui.tilt_rest.abs() >= 120 {
+                    let right = ui.tilt_rest > 0;
+                    ui.tilt_rest -= if right { 120 } else { -120 };
+                    ui.pulse(if right { RIGHT_SHOULDER } else { LEFT_SHOULDER });
+                }
+            }
+            _ => {}
+        }
         return true;
     }
     let at = ((lparam & 0xffff) as u16 as i16 as i32, ((lparam >> 16) & 0xffff) as u16 as i16 as i32);
@@ -619,12 +639,18 @@ pub(super) fn pad(mode: UiMode, buttons_held: u32) -> PadState {
     if mode == UiMode::None {
         return PadState::default();
     }
-    // Hotwire: nothing from the mouse on a mouse-off screen (a click begun before it opened too).
-    if mode == UiMode::Menu && mouse_off_here() {
-        *ui = Ui { mode, ..Default::default() };
-        return PadState::default();
+    // Hotwire: a shop takes only the clicks, wheel and tilt (`window_message`): no held
+    // buttons, no pointer clicks waiting on a hover.
+    let shop = mode == UiMode::Menu && mouse_off_here();
+    if shop {
+        ui.click = None;
+        ui.lmb = Default::default();
+        ui.rmb = false;
+        ui.xb1 = false;
+        ui.xb2 = false;
+    } else {
+        ui.poll_buttons(buttons_held);
     }
-    ui.poll_buttons(buttons_held);
     let now = Instant::now();
     if let Some((seq, clicked, taken)) = ui.click {
         let taken = taken.or_else(|| (HOVER_TAKEN.load(Ordering::Acquire) >= seq).then_some(now));

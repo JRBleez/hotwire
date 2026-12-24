@@ -4,6 +4,19 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **Weapon wheel: wear style on the mouse wheel** (`hotwire_controls.rs`: Weapon wheel `dpad_up` / `dpad_down`
+  default WheelUp / WheelDown, "Wear style up / down"). The wheel's prompts keep the mouse wheel's notches as keys
+  (`mnk.rs` `bound_keys_with`) and draw them as the mouse with its wheel lit (`prompts.rs` `MW↑` / `MW↓`).
+- **Menus: quick wheel scrolls keep up; the wheel's tilt moves between tabs** (`menumouse.rs`): with notches waiting,
+  each press is shorter (36 ms down, 30 ms up, from 70 / 40); tilting the wheel left / right is LB / RB (Settings'
+  tab row, a shop's tabs).
+- **Shops take the mouse like keys** (`menumouse.rs`): still no pointer there (a shop's items don't follow it), but
+  the wheel moves up and down, the tilt moves between tabs, a left click is A on what's selected and a right click
+  is B (the Pay 'n' Spray, the wardrobe, the gun store).
+- **A key held into another key set waits to be let go** (`mnk.rs` `held_across`): when the key set changes (a shop
+  or menu closing, the weapon wheel opening, a seat changing), a key held through it that means something else in the
+  new set is ignored there until released. Esc held to leave the Pay 'n' Spray (Back) no longer opens the pause menu.
+  A key that means the same in both (Tab opening the weapon wheel) carries on.
 - **The weapon wheel's prompts name its own keys** (`prompts.rs` `WHEEL_LOOK`, `hook.rs`, `mnk.rs`): a third
   situation look beside the menus' and the shops' (`platform_hwwheel`, `larp_look.L20`), shown while the wheel's own
   key set is in use, so "next wheel" shows Shift and the item steps show the clicks that do them.
