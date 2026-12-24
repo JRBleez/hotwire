@@ -14,7 +14,7 @@ import type {
   Paths,
   ProcessStatus,
   RuntimeProgress,
-  DisplayInfo, SetupCheck,
+  DisplayInfo, SetupCheck, Tuning,
   Theme,
   Values,
 } from './types'
@@ -45,6 +45,8 @@ export const S = {
   packages: [] as Package[],
   runtimeProgress: undefined as RuntimeProgress | undefined,
   checks: [] as SetupCheck[],
+  /** Hotwire: Recommended for this PC (Tools). */
+  tuning: null as Tuning | null,
   checksLoading: false,
   displays: [] as DisplayInfo[],
   notice: undefined as { text: string; error: boolean } | undefined,

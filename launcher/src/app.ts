@@ -21,7 +21,7 @@ import { forgetMods, importFiles, refreshMods, renderModsSection, setDragOver } 
 import { autoCheck, renderUpdates, updateChip, updatesBadge } from './page-updates'
 import { loadSteam, renderSteamSection } from './page-steam'
 import { loadCrashes, renderCrashSection, showCrash } from './page-crashes'
-import type { Bootstrap, DisplayInfo, EngineId, Hardware, LaunchOptions, LogLine, Package, Paths, ProcessStatus, RuntimeProgress, SaveSource, SetupCheck } from './types'
+import type { Bootstrap, DisplayInfo, EngineId, Hardware, LaunchOptions, LogLine, Package, Paths, ProcessStatus, RuntimeProgress, SaveSource, SetupCheck, TuneChange, Tuning } from './types'
 import './ui.css'
 
 const PAGES: { id: PageId; name: string; icon: string; sub: string }[] = [
@@ -359,12 +359,94 @@ async function runChecks(): Promise<void> {
     ])
     S.checks = checks
     S.displays = displays
+    await loadTuning()
   } catch (error) {
     notice(error, true)
   }
   S.checksLoading = false
   if (S.page === 'tools') redraw()
   drawChrome()
+}
+
+/* Hotwire: Recommended for this PC (tuning.rs). */
+
+/** How a stored value reads: an empty launch value is Auto, `default` the game's own. */
+function tuneValue(c: TuneChange, v: string): string {
+  if (v === '') return 'Auto'
+  if (v === 'default') return c.key === 'texture_detail' ? 'Full' : 'Default'
+  if (c.key === 'console') return v === 'series-x' ? 'Series X' : v === 'series-s' ? 'Series S' : v
+  if (c.key === 'resolution') return v.replace('x', '×')
+  return v.charAt(0).toUpperCase() + v.slice(1)
+}
+
+function machineLine(t: Tuning): string {
+  const m = t.machine
+  const parts = [m.gpu || 'Graphics card not read']
+  if (m.vramGb > 0) parts.push(`${Math.round(m.vramGb)} GB VRAM`)
+  if (m.ramGb > 0) parts.push(`${Math.round(m.ramGb)} GB RAM`)
+  if (m.cpu) parts.push(m.threads ? `${m.cpu} (${m.threads} threads)` : m.cpu)
+  return parts.join(' · ')
+}
+
+async function loadTuning(): Promise<Tuning | null> {
+  if (!S.config.paths.dataDir) return null
+  await loadSettings()
+  try {
+    S.tuning = await invoke<Tuning>('pc_tuning', { config: S.config, values: S.values })
+  } catch (error) {
+    notice(error, true)
+  }
+  return S.tuning
+}
+
+/** Applies every recommended change: the settings to settings.ini, the rest to the launch options. */
+async function applyTuning(t: Tuning): Promise<void> {
+  const settings: Record<string, string> = {}
+  const launch = S.config.launch as unknown as Record<string, unknown>
+  for (const c of t.changes) {
+    if (c.place === 'setting') settings[c.key] = c.to
+    else launch[c.key] = c.to === '' ? null : c.to
+  }
+  if (Object.keys(settings).length) {
+    S.values = await invoke<typeof S.values>('save_settings', { dataDir: S.config.paths.dataDir, changes: settings })
+    resetSettingsState()
+  }
+  if (t.machine.gpu) S.config.tunedFor = t.machine.gpu
+  await saveConfig()
+  const running = S.process?.active ? ' Restart the game for them to take effect.' : ''
+  notice(`Applied ${t.changes.length} recommended setting${t.changes.length === 1 ? '' : 's'} for ${t.machine.gpu || 'this PC'}.${running}`)
+  await loadTuning()
+}
+
+function renderTuning(): string {
+  const t = S.tuning
+  if (!t) return S.checksLoading ? '' : `<div class="card empty">${S.ready ? 'Not checked yet.' : 'Finish setup on the Play page first.'}</div>`
+  const rows = t.changes.map(c => row(c.label, c.why, `<span class="chip warn">${esc(tuneValue(c, c.from))} → ${esc(tuneValue(c, c.to))}</span>`)).join('')
+  const notes = t.notes.map(n => row('Note', n, '<span class="chip info">Info</span>')).join('')
+  const fits = t.changes.length ? '' : row('Your settings', `They fit this PC (${esc(t.tier)}).`, '<span class="chip ok"><span class="dot ok"></span>OK</span>')
+  return `${row('This PC', machineLine(t), `<span class="chip info">${esc(t.tier)}</span>`)}${fits}${rows}${notes}
+    ${t.changes.length ? `<div class="hstack" style="margin-top:10px"><button class="btn sm primary" data-action="tune-apply">Apply recommended</button></div>` : ''}`
+}
+
+/** Settings tuned on another card (copied from a friend's PC) or never tuned: offer the
+ * recommendations once for this card. */
+async function offerTuning(): Promise<void> {
+  const t = await loadTuning()
+  const gpu = t?.machine.gpu
+  if (!t || !gpu || S.config.tunedFor === gpu) return
+  if (t.changes.length) {
+    const from = S.config.tunedFor ? `These settings were tuned on ${S.config.tunedFor}.` : 'Some of your settings ask more of this PC than it has.'
+    const list = t.changes.map(c => `• ${c.label}: ${tuneValue(c, c.from)} → ${tuneValue(c, c.to)}`).join('\n')
+    const ok = await confirmDialog(
+      'Recommended settings for this PC',
+      `${from} Hotwire found ${machineLine(t)}.\n\nRecommended:\n${list}\n\nYou can see and apply these any time in Tools → Recommended for this PC.`,
+      'Apply',
+      'Not now',
+    )
+    if (ok) { await applyTuning(t); return }
+  }
+  S.config.tunedFor = gpu
+  await saveConfig().catch(() => undefined)
 }
 
 /** The engine's F10 menu colours (config.rs MENU_ACCENTS). */
@@ -445,6 +527,10 @@ function renderTools(): string {
   const themes = PALETTE_PRESETS.map(p => `<button class="pill" data-action="theme" data-theme="${p.id}" aria-pressed="${p.id === active}" data-tip="${esc(p.tagline)}"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${p.tokens.accent};margin-right:6px;vertical-align:-1px"></span>${esc(p.name)}</button>`).join('')
   const logTail = S.logs.slice(-300).map(lg => `<div${lg.err ? ' class="err"' : ''}>${esc(lg.text)}</div>`).join('')
   return `
+    <div class="section-h">Recommended for this PC</div>
+    <div class="small" style="margin:-4px 0 10px">Settings for your graphics card's video memory, RAM and screen. Handy after copying settings from another PC.</div>
+    ${renderTuning()}
+
     <div class="section-h">PC check</div>
     <div class="small" style="margin:-4px 0 10px">The usual causes of crashes and low frame rates, with one-click fixes.</div>
     ${checks}
@@ -540,6 +626,11 @@ on.action['credits-continue'] = async () => {
 }
 on.action['credits-again'] = () => showWelcomeCredits()
 on.action.checks = () => runChecks()
+on.action['tune-apply'] = async () => {
+  if (!S.tuning?.changes.length) return
+  try { await applyTuning(S.tuning) } catch (error) { notice(error, true) }
+  redraw()
+}
 on.action.fix = async t => {
   // The resolution is the launcher's own setting: set it here.
   const check = S.checks.find(c => c.id === t.dataset.id)
@@ -814,7 +905,7 @@ async function main(): Promise<void> {
     .then(h => { S.hardware = h; if (S.page === 'play') render() })
     .catch(() => undefined)
     .finally(() => { void autoCheck() })
-  if (S.config.paths.dataDir) void loadSettings()
+  if (S.config.paths.dataDir) void loadSettings().then(() => { if (S.ready && S.config.creditsSeen) void offerTuning() })
   void loadSteam()
   void loadCrashes()
   window.setInterval(liveTick, 1000)

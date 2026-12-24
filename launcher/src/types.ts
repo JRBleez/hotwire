@@ -88,6 +88,8 @@ export interface Config {
   autoCheckUpdates?: boolean
   /** Hotwire: offer pre-release / test builds of the engines. */
   includeTestBuilds?: boolean
+  /** Hotwire: the graphics card the settings were last tuned for (Recommended for this PC). */
+  tunedFor?: string
 }
 
 export type EngineId = 'hotwire' | 'vodka'
@@ -246,6 +248,34 @@ export interface SetupCheck {
   reboot: boolean
   /** For fixes the launcher applies itself: the value to set (the resolution). */
   value?: string | null
+}
+
+/** Hotwire: the PC as the recommendations see it (tuning.rs). */
+export interface Machine {
+  gpu: string
+  vramGb: number
+  ramGb: number
+  cpu: string
+  threads: number
+  nvidia: boolean
+  rtx: number | null
+}
+
+/** Hotwire: one recommended change: a settings.ini option or a launch option. */
+export interface TuneChange {
+  place: 'setting' | 'launch'
+  key: string
+  label: string
+  from: string
+  to: string
+  why: string
+}
+
+export interface Tuning {
+  machine: Machine
+  tier: string
+  changes: TuneChange[]
+  notes: string[]
 }
 
 /** A screen the game can play on (displays.rs). */

@@ -12,6 +12,7 @@ mod hotwire_update;
 mod hardware;
 mod mods;
 mod pcsetup;
+mod tuning;
 mod process;
 mod runtimes;
 mod settings;
@@ -655,6 +656,14 @@ async fn pc_checks(state: State<'_, Launcher>, config: Config, console: String, 
         .map_err(|error| error.to_string())
 }
 
+/// Hotwire: the recommended settings for this PC (Tools → Recommended for this PC).
+#[tauri::command]
+async fn pc_tuning(config: Config, values: settings::Values) -> Reply<tuning::Tuning> {
+    async_runtime::spawn_blocking(move || tuning::for_this_pc(&values, &config.launch))
+        .await
+        .map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 async fn pc_fix(state: State<'_, Launcher>, config: Config, id: String) -> Reply<String> {
     let root = runtime_root(&state, &config);
@@ -810,6 +819,7 @@ fn main() {
             save_config,
             load_settings,
             save_settings,
+            pc_tuning,
             load_bindings,
             save_bindings,
             reset_bindings,

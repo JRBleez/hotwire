@@ -4,8 +4,9 @@
 //! fix where one can be applied from here, and the import of saves from a
 //! LarpCity install.
 //!
-//! The graphics preset by VRAM is decided here ([`recommended_preset`]) but
-//! applied by the frontend, which owns the launcher config and settings.ini.
+//! The settings for the card's video memory are recommended in `tuning.rs` (Tools →
+//! Recommended for this PC) and applied by the frontend, which owns the launcher config and
+//! settings.ini.
 
 use std::{
     fs,
@@ -60,21 +61,6 @@ impl Check {
     }
 }
 
-/// Recommended console profile and texture detail for a card with
-/// `vram_gb` GB: Series S up to 10 GB, textures two levels down up to 6 GB
-/// (suggested, never forced: the Setup tab applies it on request).
-pub fn recommended_preset(vram_gb: f64) -> Option<(&'static str, &'static str)> {
-    if vram_gb <= 0.0 {
-        None
-    } else if vram_gb < 7.0 {
-        Some(("series-s", "2 levels down"))
-    } else if vram_gb < 11.0 {
-        Some(("series-s", "default"))
-    } else {
-        None
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Small Windows readers, through the tools every Windows has (reg, tasklist).
 // ---------------------------------------------------------------------------
@@ -85,7 +71,7 @@ fn run(program: &str, args: &[&str]) -> Option<String> {
 }
 
 /// The data of value `name` under `key` as `reg query` prints it.
-fn reg_value(key: &str, name: &str) -> Option<String> {
+pub(crate) fn reg_value(key: &str, name: &str) -> Option<String> {
     let text = run("reg.exe", &["query", key, "/v", name])?;
     parse_reg_value(&text, name)
 }
@@ -153,19 +139,19 @@ pub fn hardware() -> Hardware {
 }
 
 #[derive(Debug, Default)]
-struct Facts {
-    gpu: String,
-    vendor: u32,
-    vram_gb: f64,
+pub(crate) struct Facts {
+    pub(crate) gpu: String,
+    pub(crate) vendor: u32,
+    pub(crate) vram_gb: f64,
     /// NVIDIA's driver version (e.g. 572.16), from the user-mode driver version.
     nvidia_driver: Option<(u32, u32)>,
     /// Hardware (non-software) adapters.
     adapters: usize,
-    ram_gb: f64,
+    pub(crate) ram_gb: f64,
 }
 
 #[cfg(windows)]
-fn facts() -> Facts {
+pub(crate) fn facts() -> Facts {
     use windows::Win32::{
         Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIAdapter1, IDXGIDevice, IDXGIFactory1, IDXGIFactory6, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE},
         System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
@@ -218,7 +204,7 @@ fn facts() -> Facts {
 }
 
 #[cfg(not(windows))]
-fn facts() -> Facts {
+pub(crate) fn facts() -> Facts {
     Facts::default()
 }
 
@@ -439,23 +425,6 @@ fn check_driver(facts: &Facts) -> Option<Check> {
             format!("{detail} Older than {}.{:02}: update for DLSS 4 / Frame Generation and fewer driver resets.", MIN_NVIDIA_DRIVER.0, MIN_NVIDIA_DRIVER.1),
         )
         .fix("Get the latest driver", false, false)
-    })
-}
-
-fn check_preset(facts: &Facts, console: &str, texture: &str) -> Option<Check> {
-    let (want_console, want_texture) = recommended_preset(facts.vram_gb)?;
-    let title = "Settings for your VRAM";
-    let ok = console == want_console && (want_texture == "default" || texture == want_texture);
-    let wanted = if want_texture == "default" {
-        "Series S".to_owned()
-    } else {
-        "Series S and Texture Detail −2 levels (fixes textures staying black or blurry on 6 GB cards)".to_owned()
-    };
-    Some(if ok {
-        Check::new("preset", title, Status::Ok, format!("Matches the recommendation for {:.0} GB: {wanted}.", facts.vram_gb))
-    } else {
-        Check::new("preset", title, Status::Warn, format!("Recommended for {:.0} GB: {wanted}.", facts.vram_gb))
-            .fix("Apply recommended", false, false)
     })
 }
 
@@ -798,13 +767,12 @@ fn check_memory(facts: &Facts, cache_dir: &Path) -> Check {
 }
 
 /// Every check, for the launcher's config and the settings it read.
-pub fn run_checks(config: &Config, root: &Path, console: &str, texture: &str) -> Vec<Check> {
+pub fn run_checks(config: &Config, root: &Path, _console: &str, _texture: &str) -> Vec<Check> {
     let facts = facts();
     let procs = processes();
     let exe = &config.paths.larp_exe;
     let mut checks = vec![check_gpu(&facts)];
     checks.extend(check_driver(&facts));
-    checks.extend(check_preset(&facts, console, texture));
     checks.extend(check_resolution(config, &crate::displays::detect()));
     checks.push(check_pagefile(&facts));
     checks.extend(check_nvprofile(&facts, exe, root));
@@ -1002,15 +970,6 @@ pub fn import_saves(source: &Path, data_dir: &Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn presets_follow_vram() {
-        assert_eq!(recommended_preset(5.9), Some(("series-s", "2 levels down")));
-        assert_eq!(recommended_preset(8.0), Some(("series-s", "default")));
-        assert_eq!(recommended_preset(10.0), Some(("series-s", "default")));
-        assert_eq!(recommended_preset(12.0), None);
-        assert_eq!(recommended_preset(0.0), None);
-    }
 
     #[test]
     fn pagefile_values_are_read() {

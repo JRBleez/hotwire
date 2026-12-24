@@ -168,6 +168,10 @@ pub struct Config {
     /// Hotwire: offer pre-release / test builds of the engines too.
     #[serde(default, rename = "includeTestBuilds")]
     pub include_test_builds: bool,
+    /// Hotwire: the graphics card the settings were last tuned for (Recommended for this PC),
+    /// so settings copied from another PC are noticed.
+    #[serde(default, rename = "tunedFor", skip_serializing_if = "Option::is_none")]
+    pub tuned_for: Option<String>,
 }
 
 /// The engines Hotwire can start the game with.
@@ -222,6 +226,7 @@ impl Default for Config {
             engine_paths: Default::default(),
             auto_check_updates: true,
             include_test_builds: false,
+            tuned_for: None,
         }
     }
 }
