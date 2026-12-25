@@ -4,6 +4,12 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **Black squares and blooms under DLSS** (`larp-gpu/src/dlss/sanitize.rs`, called in `dlss.rs` before the Super
+  Resolution and Ray Reconstruction evaluations): a NaN or infinity in the colour or motion vectors spreads over a DLSS
+  block and stays in its history (near the sun, on car paint, on glass). One compute pass copies both into pooled
+  rings of four, with non-finite values set to 0 (and negative colour to 0); UNORM inputs pass through. RR's own colour
+  copy is left alone. Ported from Vertex v3.3.0 (Neon and the Vertex Team), which adapted it from Tequila; Hotwire
+  flushes the list's pending barriers first. `LARP_DLSS_SANITIZE=0` turns it off.
 - **Picture in F10** (`larp-game/src/hotwire_picture.rs`, shared with the launcher; `larp-hle/src/settings/menu/hotwire_picture.rs`):
   a Picture row (Console, Sharp, Pro) in the Graphics tab, before Detail. Choosing a level writes each of its title
   settings through the menu's own `change`, so they apply at once. Mixed hand-set values show as Custom.

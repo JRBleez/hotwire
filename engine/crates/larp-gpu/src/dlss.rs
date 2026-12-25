@@ -55,6 +55,8 @@ use crate::console::Console;
 use crate::object::This;
 
 mod bias_mask;
+// Hotwire: NaN/Inf cleaning of DLSS inputs, ported from Vertex (via Tequila).
+mod sanitize;
 pub mod nr;
 
 /// The title's upscaler is answered by DLSS or FSR where the host has one
@@ -2905,10 +2907,17 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
                 let generated = guides.reactive.as_ref().map(Interface::as_raw);
                 let title = if combining { generated.or(reactive) } else { reactive };
                 let rr_reactive = bias_mask::for_dispatch(true, title, generated);
+                // Hotwire: clean NaN/Inf out of the colour and motion vectors before RR reads
+                // them (black squares near the sun, on paint and glass). RR's own colour copy
+                // is left as it is.
+                let vector_render = if ctx.flags & FFX_DISPLAY_RESOLUTION_MV != 0 { upscale } else { render };
+                let title_color = if guides.color.is_none() { color } else { std::ptr::null_mut() };
+                let (clean_color, clean_vectors) = sanitize::record_pair(list, state, title_color, render, vectors, vector_render);
+                let (eval_color, eval_vectors) = (clean_color.unwrap_or(color), clean_vectors.unwrap_or(vectors));
                 let result = {
                     let _held = lock();
                     evaluate_with_history(&feature.last_evaluated, dispatch, rr_reset, |reset| {
-                        set_eval_common(&map, color, dlss_out, depth, vectors, None, jitter, scale, render, frame_ms, pre_exposure, reset);
+                        set_eval_common(&map, eval_color, dlss_out, depth, eval_vectors, None, jitter, scale, render, frame_ms, pre_exposure, reset);
                         map.set_resource(c"DLSS.Input.DiffuseAlbedo", guides.albedo.as_raw());
                         map.set_resource(c"DLSS.Input.SpecularAlbedo", guides.specular.as_raw());
                         map.set_resource(c"GBuffer.Normals", guides.normals.as_raw());
@@ -3058,10 +3067,14 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
             let sr_reset = reset || crate::rr::switching(false);
             let sr_reactive = bias_mask::for_dispatch(false, reactive, None);
             let exposure = exposure.filter(|_| !feature.auto_exposure);
+            // Hotwire: clean NaN/Inf out of the colour and motion vectors before DLSS reads them.
+            let vector_render = if ctx.flags & FFX_DISPLAY_RESOLUTION_MV != 0 { upscale } else { render };
+            let (clean_color, clean_vectors) = sanitize::record_pair(list, state, color, render, vectors, vector_render);
+            let (eval_color, eval_vectors) = (clean_color.unwrap_or(color), clean_vectors.unwrap_or(vectors));
             let result = {
                 let _held = lock();
                 evaluate_with_history(&feature.last_evaluated, dispatch, sr_reset, |reset| {
-                    set_eval_common(&map, color, dlss_out, depth, vectors, exposure, jitter, scale, render, frame_ms, pre_exposure, reset);
+                    set_eval_common(&map, eval_color, dlss_out, depth, eval_vectors, exposure, jitter, scale, render, frame_ms, pre_exposure, reset);
                     map.set_resource(c"DLSS.Input.Bias.Current.Color.Mask", sr_reactive.unwrap_or(std::ptr::null_mut()));
                     list.flush_pending_barriers();
                     // SAFETY: an open host list, a live feature and its map.
