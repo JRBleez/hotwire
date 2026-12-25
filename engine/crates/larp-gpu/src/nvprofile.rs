@@ -30,6 +30,18 @@
 //!   run it once as administrator. At each start the game checks the same
 //!   setting ([`apply`]) and only writes it if needed.
 //!
+//! Hotwire: the heap is a size in bytes, not a set of bits: 0x4000_0000 is
+//! 1024 MiB and 0x8000_0000 is 2048 MiB (the driver's default, unset, is
+//! 512 MiB). A value is only ever raised to the one wanted ([`Wanted`]),
+//! never OR-ed: OR-ing 1024 into 2048 would make 0xC000_0000. Hotwire's
+//! launcher offers 2048 MiB on cards with 8 GB or more and, with it, the
+//! shader cache in a folder of its own (`<engine>\cache\nv-dxcache`,
+//! settings 0x0019_9FFF and 0x00AC_8497) so other games can't evict its
+//! warm shaders: `hotwire-core.exe nvprofile --heap-mb 2048 --isolate-cache`.
+//! `--status` reads without writing. Adapted from Vertex
+//! (`crates/vertex-common/src/nvprofile.rs`, GPL-3.0-or-later, Neon and the
+//! Vertex Team, adapted by them from larp (CNF) and larp-rtx (Darner)).
+//!
 //! Not known: whether a write takes effect in the process that made it
 //! (the driver may have read the profile already), so the line of a write
 //! says that the next start has it for certain. Nothing is done under Wine,
@@ -50,9 +62,20 @@ const FIND_APPLICATION_BY_NAME: u32 = 0xEEE5_66B2;
 const SET_SETTING: u32 = 0x577D_D202;
 const GET_SETTING: u32 = 0x73BF_8338;
 
-/// The setting and the bit of its value that is set.
+/// The setting and the value set at each start (1024 MiB, in bytes).
 const SETTING: u32 = 0x001A_BC0F;
 const BIT: u32 = 0x4000_0000;
+/// Hotwire: heap sizes in bytes.
+pub const HEAP_1024_MIB: u32 = 0x4000_0000;
+pub const HEAP_2048_MIB: u32 = 0x8000_0000;
+/// Hotwire: the shader disk cache's folder (a WSTRING) and its largest size
+/// in MiB (a DWORD; `u32::MAX` is no limit).
+const CACHE_PATH: u32 = 0x0019_9FFF;
+const CACHE_MAX: u32 = 0x00AC_8497;
+const CACHE_UNLIMITED: u32 = u32::MAX;
+/// `NVDRS_SETTING_TYPE` values.
+const DWORD: u32 = 0;
+const WSTRING: u32 = 3;
 
 /// The profile a program with none is put into.
 const PROFILE: &str = "larp";
@@ -94,6 +117,36 @@ struct Application {
 struct Value {
     dword: u32,
     rest: [u8; 4096],
+}
+
+impl Value {
+    /// Hotwire: the union's bytes (a WSTRING is 2048 UTF-16 units from the start).
+    fn bytes(&mut self) -> &mut [u8] {
+        // SAFETY: two plain fields, 4100 bytes with no padding.
+        unsafe { std::slice::from_raw_parts_mut((self as *mut Value).cast::<u8>(), size_of::<Value>()) }
+    }
+
+    fn set_text(&mut self, text: &str) -> bool {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        if units.len() >= 2048 || units.contains(&0) {
+            return false;
+        }
+        let bytes = self.bytes();
+        bytes.fill(0);
+        for (i, unit) in units.into_iter().enumerate() {
+            bytes[i * 2..i * 2 + 2].copy_from_slice(&unit.to_le_bytes());
+        }
+        true
+    }
+
+    fn text(&mut self) -> Option<String> {
+        let units: Vec<u16> = self.bytes()[..4096]
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .take_while(|&u| u != 0)
+            .collect();
+        (!units.is_empty()).then(|| String::from_utf16_lossy(&units))
+    }
 }
 
 /// `NVDRS_SETTING_V1` (packed to 4, which these fields are without it).
@@ -151,6 +204,56 @@ pub struct Done {
     /// The setting's value in the profile before, and now.
     pub before: u32,
     pub now: u32,
+    /// Hotwire: the shader cache's own folder, if the profile has one, and
+    /// whether its size has no limit (or is 4 GiB or more).
+    pub cache_dir: Option<String>,
+    pub cache_unlimited: bool,
+    /// Hotwire: the cache settings were written by this call.
+    pub cache_written: bool,
+}
+
+/// Hotwire: what to have in the profile.
+#[derive(Clone, Copy, Debug)]
+pub struct Wanted {
+    /// The heap in bytes ([`HEAP_1024_MIB`] or [`HEAP_2048_MIB`]); a larger
+    /// value already there is kept.
+    pub heap: u32,
+    /// The shader cache in a folder of its own, with no size limit.
+    pub isolate_cache: bool,
+    /// Read only: write nothing, add the program to no profile.
+    pub read_only: bool,
+}
+
+impl Default for Wanted {
+    fn default() -> Self {
+        Self { heap: HEAP_1024_MIB, isolate_cache: false, read_only: false }
+    }
+}
+
+/// Hotwire: the heap a value gives, in MiB (unset is the driver's 512).
+pub const fn heap_mib(value: u32) -> u32 {
+    if value == 0 { 512 } else { value >> 20 }
+}
+
+/// Hotwire: the folder for the shader cache of its own: `cache\nv-dxcache`
+/// beside the program, on a local fixed drive and at most 230 UTF-16 units.
+pub fn isolated_cache_dir() -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = std::path::absolute(exe.parent()?.join("cache").join("nv-dxcache")).ok()?;
+    let text = dir.to_str()?.trim_start_matches(r"\\?\").to_owned();
+    let mut chars = text.chars();
+    let (drive, colon, slash) = (chars.next()?, chars.next()?, chars.next()?);
+    if !drive.is_ascii_alphabetic() || colon != ':' || slash != '\\' || text.encode_utf16().count() > 230 {
+        return None;
+    }
+    unsafe extern "system" {
+        fn GetDriveTypeW(root: *const u16) -> u32;
+    }
+    let root = [drive as u16, u16::from(b':'), u16::from(b'\\'), 0];
+    // SAFETY: a terminated drive root (`X:\`).
+    let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
+    // DRIVE_FIXED or DRIVE_RAMDISK.
+    matches!(kind, 3 | 6).then_some(text)
 }
 
 /// Why [`write`] did not finish: the step, and NVAPI's status where a call
@@ -249,9 +352,9 @@ fn ok(status: i32, call: &str) -> Result<(), Refused> {
     if status == 0 { Ok(()) } else { Err(Refused { why: format!("{call}: status {status}"), status }) }
 }
 
-/// Has the bit in the setting of this program's profile (the module's
-/// comment), through `api`.
-fn write(api: &Api) -> Result<Done, Refused> {
+/// Has `wanted` in this program's profile (the module's comment), through
+/// `api`.
+fn write(api: &Api, wanted: Wanted) -> Result<Done, Refused> {
     let path = std::env::current_exe().map_err(|e| format!("the program's path: {e}"))?;
     let file = path.file_name().and_then(|n| n.to_str()).ok_or("the program's file name is not text")?;
     let mut full = path.to_str().and_then(text).ok_or("the program's path does not fit an NVAPI string")?;
@@ -274,6 +377,9 @@ fn write(api: &Api) -> Result<Done, Refused> {
     let found =
         unsafe { (api.find_application_by_name)(session.handle, full.as_mut_ptr(), &mut profile, &mut *application) };
     let added = found == EXECUTABLE_NOT_FOUND;
+    if added && wanted.read_only {
+        return Ok(Done { added, before: 0, now: 0, cache_dir: None, cache_unlimited: false, cache_written: false });
+    }
     if added {
         let mut ours = text(PROFILE).expect("a short name");
         // SAFETY: the session, a terminated string and an out pointer.
@@ -309,20 +415,69 @@ fn write(api: &Api) -> Result<Done, Refused> {
         SETTING_NOT_FOUND => 0,
         _ => return Err(Refused { why: format!("NvAPI_DRS_GetSetting: status {status}"), status }),
     };
-    let now = before | BIT;
-    if now != before {
+    // Hotwire: the cache settings as they are.
+    let mut cache_dir = {
         let mut setting = zeroed::<Setting>();
         setting.version = crate::reflex::version::<Setting>();
-        setting.id = SETTING;
-        setting.current.dword = now;
-        // SAFETY: the session, the profile and the setting.
-        ok(unsafe { (api.set_setting)(session.handle, profile, &mut *setting) }, "NvAPI_DRS_SetSetting")?;
+        // SAFETY: the session, the profile and an out structure.
+        let status = unsafe { (api.get_setting)(session.handle, profile, CACHE_PATH, &mut *setting) };
+        if status == 0 && setting.kind == WSTRING { setting.current.text() } else { None }
+    };
+    let cache_max = {
+        let mut setting = zeroed::<Setting>();
+        setting.version = crate::reflex::version::<Setting>();
+        // SAFETY: the session, the profile and an out structure.
+        let status = unsafe { (api.get_setting)(session.handle, profile, CACHE_MAX, &mut *setting) };
+        (status == 0 && setting.kind == DWORD).then_some(setting.current.dword)
+    };
+    let mut cache_unlimited = cache_max.is_some_and(|max| max == CACHE_UNLIMITED || max >= 4096);
+    if wanted.read_only {
+        return Ok(Done { added, before, now: before, cache_dir, cache_unlimited, cache_written: false });
     }
-    if added || now != before {
+
+    let set = |id: u32, kind: u32, fill: &dyn Fn(&mut Value) -> bool| -> Result<(), Refused> {
+        let mut setting = zeroed::<Setting>();
+        setting.version = crate::reflex::version::<Setting>();
+        setting.id = id;
+        setting.kind = kind;
+        if !fill(&mut setting.current) {
+            return Err(format!("setting {id:#010x}: the value does not fit").into());
+        }
+        // SAFETY: the session, the profile and the setting.
+        ok(unsafe { (api.set_setting)(session.handle, profile, &mut *setting) }, "NvAPI_DRS_SetSetting")
+    };
+    // Hotwire: raised to the size wanted, never OR-ed, never lowered.
+    let now = before.max(wanted.heap);
+    if now != before {
+        set(SETTING, DWORD, &|v: &mut Value| {
+            v.dword = now;
+            true
+        })?;
+    }
+    let mut cache_written = false;
+    if wanted.isolate_cache {
+        if let Some(dir) = isolated_cache_dir() {
+            let same = cache_dir.as_deref().is_some_and(|d| d.eq_ignore_ascii_case(&dir));
+            if !same && std::fs::create_dir_all(&dir).is_ok() {
+                set(CACHE_PATH, WSTRING, &|v: &mut Value| v.set_text(&dir))?;
+                cache_dir = Some(dir);
+                cache_written = true;
+            }
+            if !cache_unlimited {
+                set(CACHE_MAX, DWORD, &|v: &mut Value| {
+                    v.dword = CACHE_UNLIMITED;
+                    true
+                })?;
+                cache_unlimited = true;
+                cache_written = true;
+            }
+        }
+    }
+    if added || now != before || cache_written {
         // SAFETY: the session.
         ok(unsafe { (api.save_settings)(session.handle) }, "NvAPI_DRS_SaveSettings")?;
     }
-    Ok(Done { added, before, now })
+    Ok(Done { added, before, now, cache_dir, cache_unlimited, cache_written })
 }
 
 /// What [`ensure`] found or did.
@@ -331,6 +486,8 @@ pub enum Outcome {
     NotHere(String),
     /// The bit was in the profile already: the setting's value.
     Set(u32),
+    /// Hotwire: read only (`--status`): what the profile has.
+    Read(Done),
     /// The bit was written.
     Written(Done),
     /// A step failed: why, and whether it was refused for want of
@@ -341,6 +498,11 @@ pub enum Outcome {
 /// Has the bit in this program's profile (the module's comment), saying
 /// what was found or done.
 pub fn ensure() -> Outcome {
+    ensure_with(Wanted::default())
+}
+
+/// Hotwire: [`ensure`] with what to have in the profile.
+pub fn ensure_with(wanted: Wanted) -> Outcome {
     // GPU unit tests can create a real host. Keep the test executable out
     // of the driver's settings database (hodenbaer #1496, 15fe5a33).
     if cfg!(test) {
@@ -353,8 +515,9 @@ pub fn ensure() -> Outcome {
         Ok(api) => api,
         Err(why) => return Outcome::NotHere(why),
     };
-    match write(&api) {
-        Ok(Done { added: false, before, now }) if before == now => Outcome::Set(now),
+    match write(&api, wanted) {
+        Ok(done) if wanted.read_only => Outcome::Read(done),
+        Ok(done) if !done.added && done.before == done.now && !done.cache_written => Outcome::Set(done.now),
         Ok(done) => Outcome::Written(done),
         Err(Refused { why, status }) => Outcome::Refused { why, needs_administrator: status == INVALID_USER_PRIVILEGE },
     }
@@ -375,7 +538,8 @@ pub(crate) fn apply() {
         Outcome::Set(now) => {
             tracing::info!(%setting, value = format_args!("{now:#010x}"), "NVIDIA driver profile: the shader heap setting is set");
         }
-        Outcome::Written(Done { added, before, now }) => tracing::info!(
+        Outcome::Read(_) => {}
+        Outcome::Written(Done { added, before, now, .. }) => tracing::info!(
             %setting,
             before = format_args!("{before:#010x}"),
             now = format_args!("{now:#010x}"),
@@ -406,8 +570,43 @@ pub(crate) fn apply() {
 /// write needs administrator rights, 3 nothing to do here (no NVIDIA
 /// driver settings).
 pub fn command() -> i32 {
+    command_with(Wanted::default(), false)
+}
+
+/// Hotwire: `hotwire-core.exe nvprofile [--heap-mb 1024|2048] [--isolate-cache] [--status]`.
+/// `--status` prints one line for the launcher and writes nothing:
+/// `hotwire-nvprofile heap_mib=1024 cache=<folder or -> unlimited=0|1 in_profile=0|1`.
+pub fn command_with(wanted: Wanted, status: bool) -> i32 {
+    if status {
+        let read = Wanted { read_only: true, ..wanted };
+        return match ensure_with(read) {
+            Outcome::NotHere(why) => {
+                println!("hotwire-nvprofile not_here ({why})");
+                3
+            }
+            Outcome::Set(now) => {
+                println!("hotwire-nvprofile heap_mib={} cache=- unlimited=0 in_profile=1", heap_mib(now));
+                0
+            }
+            Outcome::Read(done) | Outcome::Written(done) => {
+                println!(
+                    "hotwire-nvprofile heap_mib={} cache={} unlimited={} in_profile={}",
+                    heap_mib(done.now),
+                    done.cache_dir.as_deref().unwrap_or("-"),
+                    u8::from(done.cache_unlimited),
+                    u8::from(!done.added)
+                );
+                0
+            }
+            Outcome::Refused { why, .. } => {
+                println!("hotwire-nvprofile refused ({why})");
+                1
+            }
+        };
+    }
     let path = std::env::current_exe().map_or_else(|_| "this program".to_owned(), |p| p.display().to_string());
-    match ensure() {
+    match ensure_with(wanted) {
+        Outcome::Read(_) => 0,
         Outcome::NotHere(why) => {
             println!("NVIDIA driver profile: nothing to set here ({why})");
             3
@@ -416,12 +615,15 @@ pub fn command() -> i32 {
             println!("NVIDIA driver profile: the shader heap setting is set for {path} ({SETTING:#010x} = {now:#010x})");
             0
         }
-        Outcome::Written(Done { added, before, now }) => {
+        Outcome::Written(Done { added, before, now, cache_dir, cache_written, .. }) => {
             let profile = if added { format!(" in profile \"{PROFILE}\", the program added to it") } else { String::new() };
             println!(
                 "NVIDIA driver profile: the shader heap setting written for {path}{profile} ({SETTING:#010x}: \
                  {before:#010x} -> {now:#010x})"
             );
+            if cache_written {
+                println!("NVIDIA driver profile: shader cache in {} with no size limit", cache_dir.as_deref().unwrap_or("-"));
+            }
             0
         }
         Outcome::Refused { why, needs_administrator } => {

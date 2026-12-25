@@ -21,7 +21,7 @@ import { forgetMods, importFiles, refreshMods, renderModsSection, setDragOver } 
 import { autoCheck, renderUpdates, updateChip, updatesBadge } from './page-updates'
 import { loadSteam, renderSteamSection } from './page-steam'
 import { loadCrashes, renderCrashSection, showCrash } from './page-crashes'
-import type { Bootstrap, DisplayInfo, EngineId, Hardware, LaunchOptions, LogLine, Package, Paths, ProcessStatus, RuntimeProgress, PictureLevel, SaveSlot, SaveSource, SetupCheck, Snapshot, TuneChange, Tuning } from './types'
+import type { Bootstrap, DisplayInfo, EngineId, Hardware, LaunchOptions, LogLine, NvHeap, Package, Paths, ProcessStatus, RuntimeProgress, PictureLevel, SaveSlot, SaveSource, SetupCheck, Snapshot, TuneChange, Tuning } from './types'
 import './ui.css'
 
 const PAGES: { id: PageId; name: string; icon: string; sub: string }[] = [
@@ -209,6 +209,39 @@ function renderPlayTuning(): string {
     <div class="card">${body}<div class="hstack" style="margin-top:10px">${buttons}</div></div>`
 }
 
+/* Hotwire: the NVIDIA shader heap upgrade card (nvheap.rs), high on Play while it has something to do. */
+let nvHeapBusy = false
+async function loadNvHeap(): Promise<void> {
+  if (!S.ready || !S.config.paths.larpExe) return
+  try {
+    S.nvHeap = await invoke<NvHeap>('nv_heap', { config: S.config })
+  } catch {
+    S.nvHeap = null
+  }
+  if (S.page === 'play') render()
+}
+
+function renderNvHeap(): string {
+  const h = S.nvHeap
+  if (!S.ready || !h || !h.nvidia || h.done || S.config.nvHeapDismissed) return ''
+  const raise = h.heapMib < h.targetMib
+  const title = raise ? `NVIDIA Shader Heap Upgrade (${h.heapMib} → ${h.targetMib} MiB)` : 'NVIDIA Shader Cache Upgrade'
+  const what = [
+    raise ? `Raises NVIDIA's shader heap for the game to ${h.targetMib} MiB, which prevents the driver crashes (0x887A0005) in long sessions.` : '',
+    h.cacheOwn && h.cacheUnlimited ? '' : 'Gives Hotwire its own NVIDIA shader cache with no size limit, so other games never push out your warm shaders and they don\'t recompile.',
+    'One Admin prompt. Takes effect the next time the game starts.',
+  ].filter(Boolean).join(' ')
+  const label = raise ? `Apply ${h.targetMib} MiB + own shader cache (Admin)` : 'Give Hotwire its own shader cache (Admin)'
+  return `<div class="card nvheap">
+      <div class="nvheap-head"><b>${esc(title)}</b><span class="badge-rec">Recommended</span></div>
+      <div class="small">${esc(what)}</div>
+      <div class="hstack" style="margin-top:12px">
+        <button class="btn primary nvheap-apply" data-action="nvheap-apply"${nvHeapBusy ? ' disabled' : ''}>${nvHeapBusy ? 'Waiting for the Admin prompt…' : esc(label)}</button>
+        <button class="btn ghost" data-action="nvheap-dismiss">Dismiss</button>
+      </div>
+    </div>`
+}
+
 /** Easy mode: a plain pointer to the Saves page once setup is done. */
 function renderSavesHint(): string {
   if (!S.ready) return ''
@@ -246,6 +279,7 @@ function renderPlay(): string {
       ${S.process?.active && S.process.kind === 'shaders' && S.process.total ? `<div class="small" style="margin-top:10px">Shaders: ${S.process.done ?? 0} of ${S.process.total}</div>` : ''}
     </section>
     ${S.ready ? '' : renderSetupSteps()}
+    ${renderNvHeap()}
     ${simple ? renderSavesHint() : renderEngineCard()}
     <div class="section-h">Quick options</div>
     <div class="grid2">${quick.join('')}</div>
@@ -722,6 +756,7 @@ const MENU_ACCENTS: [string, string, string][] = [
 
 const LAUNCH_FIELDS: [keyof LaunchOptions, 'bool' | 'num' | 'select', string, string, [string, string][]?, boolean?][] = [
   ['autoMinimize', 'bool', 'Minimize Hotwire while playing', 'Hotwire gets out of the way when the game starts.'],
+  ['discordPresence', 'bool', 'Show in Discord', 'While you play, Discord shows the game on your profile with the mission you\'re on and how long you\'ve played. Needs the Discord app running.'],
   ['minimizeToTray', 'bool', 'Minimize to the system tray', 'While you play, Hotwire waits in the system tray by the clock instead of on the taskbar, and comes back when the game closes. Off: the taskbar.'],
   ['allowTearing', 'bool', 'Allow tearing (no V-Sync)', 'Lowest input delay on screens without G-Sync / FreeSync.'],
   ['asyncCompute', 'bool', 'Async compute', 'Lets the GPU run some work in parallel. Turn off if you see flicker.'],
@@ -892,6 +927,29 @@ on.action['credits-continue'] = async () => {
 }
 on.action['credits-again'] = () => showWelcomeCredits()
 on.action.checks = () => runChecks()
+on.action['nvheap-apply'] = async () => {
+  if (nvHeapBusy) return
+  nvHeapBusy = true
+  render()
+  try {
+    const before = S.nvHeap
+    S.nvHeap = await invoke<NvHeap>('nv_heap_apply', { config: S.config })
+    if (S.nvHeap.done) notice(`NVIDIA: ${S.nvHeap.heapMib} MiB shader heap and Hotwire's own shader cache are set. They take effect the next time the game starts.`)
+    else if (before && S.nvHeap.heapMib === before.heapMib && S.nvHeap.cacheOwn === before.cacheOwn) notice('Nothing changed: the Admin prompt was declined, or the driver refused. Try again, or Dismiss.', true)
+    else notice(`NVIDIA: the shader heap is ${S.nvHeap.heapMib} MiB now.`)
+  } catch (error) {
+    notice(error, true)
+  }
+  nvHeapBusy = false
+  render()
+}
+
+on.action['nvheap-dismiss'] = async () => {
+  S.config.nvHeapDismissed = true
+  await saveConfig().catch(() => undefined)
+  render()
+}
+
 on.action['tune-scan'] = async () => {
   tuningBusy = true
   redraw()
@@ -1197,6 +1255,7 @@ async function main(): Promise<void> {
     .finally(() => { void autoCheck() })
   void invoke<PictureLevel[]>('picture_levels').then(l => { S.pictureLevels = l; if (S.page === 'play') render() }).catch(() => undefined)
   if (S.config.paths.dataDir) void loadSettings().then(() => { if (S.page === 'play') render(); if (S.ready && S.config.creditsSeen) void offerTuning() })
+  void loadNvHeap()
   void loadSteam()
   void loadCrashes()
   window.setInterval(liveTick, 1000)

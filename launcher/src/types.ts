@@ -50,6 +50,7 @@ export interface LaunchOptions {
   hidePipelineBanner: boolean
   autoMinimize: boolean
   minimizeToTray: boolean
+  discordPresence: boolean
   gameLanguage: string
   ultrawide: boolean
   allowTearing: boolean
@@ -91,6 +92,7 @@ export interface Config {
   includeTestBuilds?: boolean
   /** Hotwire: the graphics card the settings were last tuned for (Recommended for this PC). */
   tunedFor?: string
+  nvHeapDismissed?: boolean
   /** Hotwire: Easy mode (fewer pages, plain words) rather than Advanced. New installs start in Easy. */
   easyMode?: boolean
 }
@@ -300,6 +302,17 @@ export interface TuneChange {
   from: string
   to: string
   why: string
+}
+
+/** Hotwire: the NVIDIA shader heap upgrade card (nvheap.rs). */
+export interface NvHeap {
+  nvidia: boolean
+  heapMib: number
+  targetMib: number
+  cacheOwn: boolean
+  cacheUnlimited: boolean
+  done: boolean
+  problem: string | null
 }
 
 export interface Tuning {

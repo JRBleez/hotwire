@@ -101,9 +101,16 @@ fn ps_single_quote(text: &str) -> String {
 
 #[cfg(windows)]
 pub(crate) fn run_nvprofile_elevated(exe: &Path, root: &Path) -> bool {
+    run_elevated(exe, root, "nvprofile")
+}
+
+/// Hotwire: runs the engine with `args` as Administrator (one UAC prompt) and waits.
+#[cfg(windows)]
+pub(crate) fn run_elevated(exe: &Path, root: &Path, args: &str) -> bool {
     let script = format!(
-        "$p = Start-Process -FilePath {} -ArgumentList 'nvprofile' -WorkingDirectory {} -Verb RunAs -Wait -PassThru; exit $p.ExitCode",
+        "$p = Start-Process -FilePath {} -ArgumentList {} -WorkingDirectory {} -Verb RunAs -Wait -PassThru; exit $p.ExitCode",
         ps_single_quote(&exe.to_string_lossy()),
+        ps_single_quote(args),
         ps_single_quote(&root.to_string_lossy()),
     );
     command("powershell.exe")
@@ -114,6 +121,11 @@ pub(crate) fn run_nvprofile_elevated(exe: &Path, root: &Path) -> bool {
 
 #[cfg(not(windows))]
 pub(crate) fn run_nvprofile_elevated(_exe: &Path, _root: &Path) -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+pub(crate) fn run_elevated(_exe: &Path, _root: &Path, _args: &str) -> bool {
     false
 }
 
@@ -708,7 +720,11 @@ impl Runner {
                 kind.label(),
                 config.paths.larp_exe.display()
             ));
+            // Hotwire: Discord shows the game while it runs (cleared when this ends).
+            let presence = (kind == Kind::Play && config.launch.discord_presence)
+                .then(|| crate::discord::start(config.paths.data_dir.clone()));
             let result = runner.run(first, &config, &root, &mut output);
+            drop(presence);
             // Hotwire: when the game ends (Quit to launcher in F10, or its window closed),
             // the launcher comes back to the front, minimized or not.
             if kind == Kind::Play {

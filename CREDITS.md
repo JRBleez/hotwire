@@ -33,7 +33,7 @@ It lives in `launcher/src/credits.ts`. Keep the two in step.
 - **Universal MFG-Unlocker** by dashdogy. [github.com/dashdogy/MFG-Unlocker](https://github.com/dashdogy/MFG-Unlocker)
 - **Tequila** by recompdev (GPL): scheduling, pipeline retention and long-frame diagnostics, through VODKA, and the PS5 Pro detail set behind Hotwire's Pro picture level. [github.com/recompdev/tequila](https://github.com/recompdev/tequila)
 - **larp-more-better** by its contributors, on CuddlyBlanket's larp-frontier (GPL-3.0-or-later): the 16-bit depth-bias fix for headlight and lamp shadow ripples (found by Beer) and the PS5 Pro detail set. [github.com/larp-more-better/larp-more-better](https://github.com/larp-more-better/larp-more-better)
-- **Vertex** by Neon and the Vertex Team (GPL-3.0-or-later): the DLSS input cleaner against black squares and blooms (adapted by them from Tequila). [git.gtahub.st/proneon/Vertex](https://git.gtahub.st/proneon/Vertex)
+- **Vertex** by Neon and the Vertex Team (GPL-3.0-or-later): the DLSS input cleaner against black squares and blooms (adapted by them from Tequila), and the NVIDIA shader heap and own shader cache values (adapted by them from larp by CNF and larp-rtx by Darner). [git.gtahub.st/proneon/Vertex](https://git.gtahub.st/proneon/Vertex)
 
 ## Mods Hotwire can install
 

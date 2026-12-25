@@ -326,10 +326,20 @@ fn is_driver_cache(path: &str) -> bool {
 
 fn in_driver_cache(path: &str, resolved: Option<&str>) -> bool {
     let path = path.to_ascii_lowercase();
-    path.contains("\\nvidia\\dxcache\\") || resolved.is_some_and(|dir| path.starts_with(dir))
+    path.contains("\\nvidia\\dxcache\\")
+        // Hotwire: the shader cache in a folder of its own (`nvprofile.rs`, `--isolate-cache`).
+        || (path.contains("\\nv-dxcache\\") && path.ends_with(".nvph"))
+        || resolved.is_some_and(|dir| path.starts_with(dir))
 }
 
 fn cache_dir() -> Option<std::path::PathBuf> {
+    // Hotwire: the shader cache's own folder when the driver profile has moved it there.
+    if let Some(own) = crate::nvprofile::isolated_cache_dir().map(std::path::PathBuf::from)
+        && own.is_dir()
+        && std::fs::read_dir(&own).is_ok_and(|mut e| e.next().is_some())
+    {
+        return Some(own);
+    }
     Some(std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("NVIDIA").join("DXCache"))
 }
 

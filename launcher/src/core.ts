@@ -5,6 +5,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { resolveEffectiveTokens } from './palette'
 import type {
   Bootstrap,
+  NvHeap,
   Config,
   Definition,
   EngineId,
@@ -47,6 +48,7 @@ export const S = {
   checks: [] as SetupCheck[],
   /** Hotwire: Recommended for this PC (Tools). */
   tuning: null as Tuning | null,
+  nvHeap: null as NvHeap | null,
   /** Hotwire: the picture levels (picture.rs). */
   pictureLevels: [] as PictureLevel[],
   checksLoading: false,

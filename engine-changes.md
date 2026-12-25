@@ -4,6 +4,11 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **NVIDIA shader heap and own shader cache** (`larp-gpu/src/nvprofile.rs`, `apps/larp/src/main.rs`, `larp-gpu/src/drivercache.rs`):
+  the heap setting (0x001ABC0F) is a size in bytes and is now only raised (never OR-ed, which turned 2048 into 0xC0000000).
+  `nvprofile --heap-mb 1024|2048` sets it, `--isolate-cache` moves the driver's shader cache for the engine to
+  `cache\nv-dxcache` beside it (0x00199FFF) with no size limit (0x00AC8497), `--status` prints one line for the launcher.
+  The RAM trimmer counts the moved cache's `.nvph` files. Values from Vertex (via CNF's larp and Darner's larp-rtx).
 - **Black squares and blooms under DLSS** (`larp-gpu/src/dlss/sanitize.rs`, called in `dlss.rs` before the Super
   Resolution and Ray Reconstruction evaluations): a NaN or infinity in the colour or motion vectors spreads over a DLSS
   block and stays in its history (near the sun, on car paint, on glass). One compute pass copies both into pooled

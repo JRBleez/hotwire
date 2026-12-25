@@ -59,6 +59,8 @@ pub struct LaunchOptions {
     pub auto_minimize: bool,
     /// Hotwire: while playing, hide to the system tray (true) or minimize to the taskbar.
     pub minimize_to_tray: bool,
+    /// Hotwire: Discord shows you playing (Rich Presence).
+    pub discord_presence: bool,
     pub game_language: String,
     pub ultrawide: bool,
     pub allow_tearing: bool,
@@ -95,6 +97,7 @@ impl Default for LaunchOptions {
             hide_pipeline_banner: false,
             auto_minimize: true,
             minimize_to_tray: true,
+            discord_presence: true,
             game_language: "auto".into(),
             ultrawide: false,
             allow_tearing: true,
@@ -178,6 +181,9 @@ pub struct Config {
     /// Hotwire: Easy mode (fewer pages, plain words) rather than Advanced.
     #[serde(default, rename = "easyMode", skip_serializing_if = "Option::is_none")]
     pub easy_mode: Option<bool>,
+    /// Hotwire: the NVIDIA shader heap upgrade card was dismissed.
+    #[serde(default, rename = "nvHeapDismissed", skip_serializing_if = "Option::is_none")]
+    pub nv_heap_dismissed: Option<bool>,
 }
 
 /// The engines Hotwire can start the game with.
@@ -233,6 +239,7 @@ impl Default for Config {
             auto_check_updates: true,
             include_test_builds: false,
             tuned_for: None,
+            nv_heap_dismissed: None,
             easy_mode: None,
         }
     }

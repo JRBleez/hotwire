@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod tray;
+mod nvheap;
+mod discord;
 mod bindings;
 mod config;
 mod bugreport;
@@ -673,6 +675,24 @@ async fn pc_tuning(config: Config, values: settings::Values) -> Reply<tuning::Tu
         .map_err(|error| error.to_string())
 }
 
+/// Hotwire: the NVIDIA shader heap upgrade card's status.
+#[tauri::command]
+async fn nv_heap(state: State<'_, Launcher>, config: Config) -> Reply<nvheap::NvHeap> {
+    let root = runtime_root(&state, &config);
+    async_runtime::spawn_blocking(move || nvheap::status(&config.paths.larp_exe, &root, pcsetup::facts().vram_gb))
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Hotwire: applies the NVIDIA shader heap upgrade (one Admin prompt) and reads it back.
+#[tauri::command]
+async fn nv_heap_apply(state: State<'_, Launcher>, config: Config) -> Reply<nvheap::NvHeap> {
+    let root = runtime_root(&state, &config);
+    async_runtime::spawn_blocking(move || nvheap::apply(&config.paths.larp_exe, &root, pcsetup::facts().vram_gb))
+        .await
+        .map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 async fn pc_fix(state: State<'_, Launcher>, config: Config, id: String) -> Reply<String> {
     let root = runtime_root(&state, &config);
@@ -858,6 +878,8 @@ fn main() {
             load_settings,
             save_settings,
             pc_tuning,
+            nv_heap,
+            nv_heap_apply,
             picture_levels,
             load_bindings,
             save_bindings,

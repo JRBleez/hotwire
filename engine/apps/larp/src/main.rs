@@ -276,7 +276,18 @@ enum Command {
     /// required, or 3 if no NVIDIA driver settings are available.
     // VILauncher reports the hyphenated spelling (#668).
     #[command(visible_alias = "nv-profile")]
-    Nvprofile,
+    Nvprofile {
+        /// Hotwire: the shader heap to have, in MiB (1024 or 2048); a larger one is kept.
+        #[arg(long, value_parser = ["1024", "2048"])]
+        heap_mb: Option<String>,
+        /// Hotwire: keep this program's NVIDIA shader cache in `cache\nv-dxcache` beside it,
+        /// with no size limit, so other games can't evict it.
+        #[arg(long)]
+        isolate_cache: bool,
+        /// Hotwire: print what the profile has in one line and write nothing.
+        #[arg(long)]
+        status: bool,
+    },
 }
 
 impl Command {
@@ -466,8 +477,13 @@ fn main() -> Result<()> {
             run::run(&exe, unimplemented, strict, execute, console, stream_budget, card_budget, &title_args)
         }
         Command::Config => show_config(),
-        Command::Nvprofile => {
-            let status = larp_hle::nvprofile::command();
+        Command::Nvprofile { heap_mb, isolate_cache, status } => {
+            let heap = match heap_mb.as_deref() {
+                Some("2048") => larp_hle::nvprofile::HEAP_2048_MIB,
+                _ => larp_hle::nvprofile::HEAP_1024_MIB,
+            };
+            let wanted = larp_hle::nvprofile::Wanted { heap, isolate_cache, read_only: false };
+            let status = larp_hle::nvprofile::command_with(wanted, status);
             larp_core::logging::flush();
             std::process::exit(status)
         }
@@ -586,7 +602,7 @@ mod tests {
     fn nvprofile_answers_to_nv_profile_too() {
         for name in ["nvprofile", "nv-profile"] {
             let cli = Cli::try_parse_from(["vodka", name]).unwrap_or_else(|e| panic!("{name}: {e}"));
-            assert!(matches!(cli.command, Command::Nvprofile), "{name}");
+            assert!(matches!(cli.command, Command::Nvprofile { .. }), "{name}");
             let help = Cli::try_parse_from(["vodka", name, "--help"]).err().expect("subcommand help");
             assert_eq!(help.kind(), ErrorKind::DisplayHelp, "{name}");
             assert!(help.to_string().contains("VODKA"), "{help}");
