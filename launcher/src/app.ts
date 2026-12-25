@@ -11,7 +11,7 @@ import iconUrl from './assets/icon.png'
 import { renderCredits } from './credits'
 import { PALETTE_PRESETS, buildThemeForPreset, detectActivePreset } from './palette'
 import {
-  ENGINE_INFO, S, applyTheme, confirmDialog, dispatch, drawNotice, el, engine, errorText, esc, formatBytes, usesHotwireControls,
+  ENGINE_INFO, S, applyTheme, confirmDialog, dispatch, easy, drawNotice, el, engine, errorText, esc, formatBytes, usesHotwireControls,
   formatDuration, icons, ingestLog, notice, on, redraw, refreshReady, row, saveConfig, select, setRenderer, stars, toggle,
   type PageId,
 } from './core'
@@ -48,6 +48,7 @@ function mountShell(): void {
         </div>
         <nav class="nav" id="nav"></nav>
         <div class="side-foot">
+          <div class="mode-switch" id="mode-switch"></div>
           <div class="side-engine" id="side-engine"></div>
           <div class="side-ver" id="side-ver"></div>
         </div>
@@ -73,10 +74,16 @@ function drawChrome(): void {
     const dirtySet = settingsDirty()
     const dirtyCtl = controlsDirty()
     const bad = S.checks.filter(c => c.status === 'bad').length
-    nav.innerHTML = PAGES.map((p, i) => {
+    const sep = easy() ? 'credits' : 'tools'
+    nav.innerHTML = visiblePages().map(p => {
       const badge = p.id === 'settings' && dirtySet ? dirtySet : p.id === 'controls' && dirtyCtl ? dirtyCtl : p.id === 'tools' && bad ? bad : p.id === 'updates' ? updatesBadge() : 0
-      return `${i === 6 ? '<div class="nav-sep"></div>' : ''}<button class="nav-btn" data-action="page" data-page="${p.id}" aria-current="${p.id === S.page ? 'page' : 'false'}">${p.icon}<span>${esc(p.name)}</span>${badge ? `<span class="nav-badge">${badge}</span>` : ''}</button>`
+      return `${p.id === sep ? '<div class="nav-sep"></div>' : ''}<button class="nav-btn" data-action="page" data-page="${p.id}" aria-current="${p.id === S.page ? 'page' : 'false'}">${p.icon}<span>${esc(p.name)}</span>${badge ? `<span class="nav-badge">${badge}</span>` : ''}</button>`
     }).join('') + `<button class="nav-btn" data-action="report-bug" data-tip="Saves a report zip with your logs and PC details, and opens the bug form on GitHub">${icons.bug}<span>Report a bug</span></button>`
+  }
+  const ms = el('mode-switch')
+  if (ms) {
+    const b = (on: boolean, name: string, tip: string) => `<button data-action="mode" data-value="${on ? 'easy' : 'advanced'}" aria-pressed="${easy() === on}" data-tip="${esc(tip)}">${name}</button>`
+    ms.innerHTML = `<div class="seg mode-seg">${b(true, 'Easy', 'The basics: play, recommended settings, controls, saves and updates.')}${b(false, 'Advanced', 'Everything: every game setting, launch options, PC checks, logs and the VODKA engine.')}</div>`
   }
   const info = ENGINE_INFO[engine()]
   const se = el('side-engine')
@@ -85,12 +92,28 @@ function drawChrome(): void {
   if (sv) sv.textContent = `Hotwire ${__HOTWIRE_EDIT__ || (S.boot?.appVersion ?? '')} · ${__HOTWIRE_BUILD__}`
   const page = PAGES.find(p => p.id === S.page)!
   const title = el('page-title')
+  const sub0 = easy() ? EASY_SUBS[S.page] : undefined
   if (title) title.textContent = S.page === 'play' ? (S.process?.active ? 'Playing' : S.ready ? 'Ready to play' : 'Set up') : page.name
   const sub = el('page-sub')
-  if (sub) sub.textContent = S.page === 'play' ? `On ${info.name}` : page.sub
+  if (sub) sub.textContent = S.page === 'play' ? (easy() ? '' : `On ${info.name}`) : sub0 ?? page.sub
+}
+
+/** Pages Easy mode leaves out: every game setting and the Tools page live in Advanced. */
+const ADVANCED_ONLY: PageId[] = ['settings', 'tools']
+
+/** Easy mode's plainer page descriptions. */
+const EASY_SUBS: Partial<Record<PageId, string>> = {
+  saves: 'Bring your story saves over from another launcher.',
+  mods: 'The graphics files your settings need, and mods.',
+  updates: 'Keep Hotwire up to date.',
+}
+
+function visiblePages(): typeof PAGES {
+  return easy() ? PAGES.filter(p => !ADVANCED_ONLY.includes(p.id)) : PAGES
 }
 
 function render(): void {
+  if (easy() && ADVANCED_ONLY.includes(S.page)) S.page = 'play'
   drawChrome()
   drawNotice()
   const page = el('page')
@@ -116,7 +139,7 @@ async function goto(id: PageId): Promise<void> {
   if (id === 'settings') { await loadSettings(); render() }
   if (id === 'controls') { await loadControls(); render() }
   if (id === 'saves') { void findSaves() }
-  if (id === 'mods') { void refreshRuntimes(); void refreshMods() }
+  if (id === 'mods') { void refreshRuntimes(); void refreshMods(); if (easy()) void loadSettings().then(() => { if (S.page === 'mods') render() }) }
   if (id === 'tools' && !S.checks.length) { void runChecks() }
 }
 
@@ -166,25 +189,53 @@ function renderSetupSteps(): string {
     .join('')}</div>${g?.ok && !x?.ok ? '' : ''}`
 }
 
+/** Recommended for this PC on the Play page: scan and apply in one place. */
+function renderPlayTuning(): string {
+  if (!S.ready) return ''
+  const t = S.tuning
+  const scanning = tuningBusy
+  const buttons = `<button class="btn sm${t?.changes.length ? '' : ' primary'}" data-action="tune-scan"${scanning ? ' disabled' : ''} data-tip="Reads your graphics card, video memory, RAM and screen, and checks your settings against them">${icons.refresh} ${scanning ? 'Scanning…' : t ? 'Scan again' : 'Scan my PC'}</button>
+    ${t?.changes.length ? `<button class="btn sm primary" data-action="tune-apply" data-tip="Changes the settings listed here. Nothing else changes.">Apply recommended</button>` : ''}`
+  let body = '<div class="small">Scan your PC and Hotwire picks the graphics settings that fit your card: texture detail, console profile, frame generation and resolution.</div>'
+  if (t) {
+    const list = t.changes.map(c => `<li data-tip="${esc(c.why)}"><b>${esc(c.label)}</b>: ${esc(tuneValue(c, c.from))} → ${esc(tuneValue(c, c.to))}</li>`).join('')
+    body = `<div class="small">${esc(machineLine(t))}</div>
+      ${t.changes.length
+        ? `<div class="small" style="margin-top:8px">Recommended for your PC (hover for why):</div><ul class="tune-list">${list}</ul>`
+        : `<div style="margin-top:8px"><span class="chip ok"><span class="dot ok"></span>Your settings fit this PC</span></div>`}
+      ${t.notes.map(n => `<div class="small warn-text" style="margin-top:6px">${esc(n)}</div>`).join('')}`
+  }
+  return `<div class="section-h">Recommended settings for this PC</div>
+    <div class="card">${body}<div class="hstack" style="margin-top:10px">${buttons}</div></div>`
+}
+
+/** Easy mode: a plain pointer to the Saves page once setup is done. */
+function renderSavesHint(): string {
+  if (!S.ready) return ''
+  return `<div class="card saves-hint"><div style="flex:1;min-width:220px"><b>Played on another launcher?</b><div class="small">Bring your story saves over in a couple of clicks. Your saves here are backed up first.</div></div>
+    <button class="btn sm" data-action="page" data-page="saves">${icons.save} Import my saves</button></div>`
+}
+
 function renderPlay(): string {
   const l = S.config.launch
   const gpu = S.hardware?.gpu
+  const simple = easy()
   const quick = [
-    row('Console', 'Which Xbox the game thinks it runs on. Series X looks better; Series S uses less video memory.', `<div class="seg">${[['series-x', 'Series X'], ['series-s', 'Series S']].map(([v, n]) => `<button data-seg="launch:console" data-value="${v}" aria-pressed="${l.console === v}">${n}</button>`).join('')}</div>`),
+    simple ? '' : row('Console', 'Which Xbox the game thinks it runs on. Series X looks better; Series S uses less video memory.', `<div class="seg">${[['series-x', 'Series X'], ['series-s', 'Series S']].map(([v, n]) => `<button data-seg="launch:console" data-value="${v}" aria-pressed="${l.console === v}">${n}</button>`).join('')}</div>`),
     row('Skip the intro videos', 'Goes straight to the game\'s menu.', toggle('launch:skipIntro', l.skipIntro)),
     row('FPS counter at start', 'Shows the small FPS counter when the game starts (also on the FPS Counter page). F9 changes it in game.', toggle('launch:perfOverlay', l.perfOverlay)),
-    row('Frame-generation unlocker', 'More generated frames on RTX cards (MFG). Needs the Streamline files from Mods & DLLs.', toggle('launch:useMfgUnlocker', l.useMfgUnlocker)),
+    simple ? '' : row('Frame-generation unlocker', 'More generated frames on RTX cards (MFG). Needs the Streamline files from Mods & DLLs.', toggle('launch:useMfgUnlocker', l.useMfgUnlocker)),
     row('V-Sync', 'Stops screen tearing; adds a little input delay.', toggle('launch:vsync', l.vsync)),
     row('DualSense adaptive triggers', 'Trigger resistance on a PlayStation 5 controller.', toggle('launch:dsTriggers', l.dsTriggers)),
   ]
   return `
     <section class="hero">
       <div class="hero-name">HOTWIRE</div>
-      <div class="hero-tag">GTA VI on PC, the easy way. Running on ${esc(ENGINE_INFO[engine()].name)}.</div>
+      <div class="hero-tag">GTA VI on PC, the easy way.${simple ? '' : ` Running on ${esc(ENGINE_INFO[engine()].name)}.`}</div>
       ${stars(5, 6)}
       <div class="hero-chips">
         <span class="chip ${S.ready ? 'ok' : 'warn'}"><span class="dot ${S.ready ? 'ok' : 'warn'}"></span>${S.ready ? 'Ready' : 'Setup needed'}</span>
-        <span class="chip">${esc(ENGINE_INFO[engine()].name)}</span>
+        ${simple ? '' : `<span class="chip">${esc(ENGINE_INFO[engine()].name)}</span>`}
         ${gpu ? `<span class="chip">${esc(gpu)}${S.hardware?.vramBytes ? ` · ${formatBytes(S.hardware.vramBytes)}` : ''}</span>` : ''}
         <span class="chip">${esc(l.console === 'series-s' ? 'Series S' : 'Series X')}</span>
         ${updateChip()}
@@ -194,10 +245,11 @@ function renderPlay(): string {
       ${S.process?.active && S.process.kind === 'shaders' && S.process.total ? `<div class="small" style="margin-top:10px">Shaders: ${S.process.done ?? 0} of ${S.process.total}</div>` : ''}
     </section>
     ${S.ready ? '' : renderSetupSteps()}
-    ${renderEngineCard()}
+    ${simple ? renderSavesHint() : renderEngineCard()}
     <div class="section-h">Quick options</div>
     <div class="grid2">${quick.join('')}</div>
-    <div class="small" style="margin-top:10px">More in <a href="#" data-action="page" data-page="settings" style="color:var(--fg)">Game settings</a> and <a href="#" data-action="page" data-page="tools" style="color:var(--fg)">Tools → Launch options</a>.</div>
+    ${simple ? '' : `<div class="small" style="margin-top:10px">More in <a href="#" data-action="page" data-page="settings" style="color:var(--fg)">Game settings</a> and <a href="#" data-action="page" data-page="tools" style="color:var(--fg)">Tools → Launch options</a>.</div>`}
+    ${renderPlayTuning()}
     ${renderSteamSection()}`
 }
 
@@ -299,17 +351,34 @@ async function findSaves(extra?: string): Promise<void> {
 function renderSaves(): string {
   if (!S.config.paths.dataDir) return `<div class="card empty"><strong>Set up the engine first</strong>Saves live in the engine's data folder.</div>`
   const when = (t: number) => (t ? new Date(t * 1000).toLocaleString() : '')
+  const found = saveSources.length
+  const importer = `
+    <div class="card import-card">
+      <div class="import-head"><b>Import saves from another launcher</b>
+        <div class="small">Played GTA VI on another launcher (LarpCity, VODKA, a friend's setup)? Hotwire looks for those saves on its own. Pick one below and press <b>Import</b>. Your saves here are backed up first, so nothing is lost.</div></div>
+      <ol class="import-steps small">
+        <li>${savesLoading ? 'Looking for saves on this PC…' : found ? `Found ${found} place${found === 1 ? '' : 's'} with saves (newest first).` : 'No saves found in the usual places.'}</li>
+        <li>Press <b>Import</b> next to the one you want.</li>
+        <li>Not listed? Press <b>Find my saves folder</b> and pick the other launcher's folder. Any folder with the saves somewhere inside works.</li>
+      </ol>
+      ${savesLoading ? '' : found
+        ? saveSources.map(s => row(s.label, `${s.slots} story save slot(s) · newest ${when(s.newest)}`, `<button class="btn sm primary" data-action="import-saves" data-dir="${esc(s.dataDir)}" data-tip="${esc(s.dataDir)}">Import</button>`)).join('')
+        : ''}
+      <div class="hstack" style="margin-top:10px"><button class="btn sm${found ? '' : ' primary'}" data-action="saves-browse" data-tip="Pick the other launcher's folder, its data folder or the saves folder itself">${icons.folder} Find my saves folder…</button><button class="btn sm ghost" data-action="saves-refresh">${icons.refresh} Look again</button></div>
+    </div>`
+  if (easy()) {
+    return `${importer}
+    <div class="card" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:12px">
+      <div style="flex:1;min-width:240px"><b>Your saves in Hotwire</b><div class="small">Where your game saves now. Open it to back them up or look inside.</div></div>
+      <button class="btn sm" data-action="open-folder" data-which="saves">${icons.folder} Open saves folder</button>
+    </div>`
+  }
   return `
-    <div class="card" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+    ${importer}
+    <div class="card" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:12px">
       <div style="flex:1;min-width:240px"><b>${esc(ENGINE_INFO[engine()].name)}'s saves</b><div class="small" style="word-break:break-all">${esc(S.config.paths.dataDir)}\\7952987A\\saves</div></div>
       <button class="btn sm" data-action="open-folder" data-which="saves">${icons.folder} Open saves folder</button>
-    </div>
-    <div class="section-h">Bring saves over</div>
-    <div class="small" style="margin:-4px 0 10px">Hotwire looks in the other engine's folder and the usual launcher folders. Importing backs up the saves here first, so nothing is lost.</div>
-    ${savesLoading ? '<div class="card empty">Looking for saves...</div>' : saveSources.length
-      ? saveSources.map(s => row(s.label, `${s.slots} story save slot(s) · newest ${when(s.newest)} · ${s.dataDir}`, `<button class="btn sm primary" data-action="import-saves" data-dir="${esc(s.dataDir)}">Import</button>`)).join('')
-      : '<div class="card empty"><strong>No other saves found</strong>Use the button below to look in another launcher\'s folder.</div>'}
-    <div class="hstack" style="margin-top:12px"><button class="btn sm" data-action="saves-browse">${icons.folder} Look in another folder...</button><button class="btn sm ghost" data-action="saves-refresh">${icons.refresh} Look again</button></div>`
+    </div>`
 }
 
 /* ============================================================================
@@ -326,8 +395,61 @@ async function refreshRuntimes(): Promise<void> {
   if (S.page === 'mods') render()
 }
 
+/** Easy mode: the runtime packages the current settings use, and why. */
+function neededRuntimes(): Map<string, string> {
+  const v = (k: string) => S.values[k] ?? 'default'
+  const nvidia = S.tuning?.machine.nvidia ?? /nvidia|geforce|rtx/i.test(S.hardware?.gpu ?? '')
+  const need = new Map<string, string>([['agility', 'Needed to run the game'], ['sdl', 'Needed for the window and controllers']])
+  const fgOn = !['off', 'default'].includes(v('frame_generation'))
+  const fgWith = v('frame_generator') === 'default' ? (nvidia ? 'dlss' : 'fsr') : v('frame_generator')
+  if (nvidia || v('upscaler') === 'dlss') need.set('dlss', 'DLSS upscaling')
+  if (nvidia) need.set('dlss-rr', 'DLSS ray reconstruction')
+  if (nvidia && (fgOn && fgWith === 'dlss' || !['off', 'default'].includes(v('reflex')))) need.set('streamline', 'DLSS frame generation and Reflex')
+  if (!nvidia || v('upscaler') === 'fsr' || fgOn && fgWith === 'fsr') need.set('fsr', 'FSR upscaling and frame generation')
+  if (v('upscaler') === 'xess' || fgOn && fgWith === 'xess') need.set('xess', 'XeSS upscaling')
+  if (v('frame_warp') === 'on') need.set('dlss-latewarp', 'Reflex 2 Frame Warp')
+  if (S.config.launch.useMfgUnlocker) need.set('mfg', 'Frame-generation unlocker')
+  return need
+}
+
+async function installNeeded(): Promise<void> {
+  const need = neededRuntimes()
+  const missing = S.packages.filter(p => need.has(p.id) && p.status !== 'Verified')
+  runtimesBusy = true
+  redraw()
+  try {
+    for (const p of missing) S.packages = await invoke<Package[]>('install_runtimes', { larpExe: S.config.paths.larpExe, id: p.id })
+    notice(missing.length ? 'Graphics files downloaded and checked.' : 'Everything your settings need is already here.')
+  } catch (error) {
+    notice(error, true)
+  }
+  runtimesBusy = false
+  S.runtimeProgress = undefined
+  redraw()
+}
+
+function renderEasyRuntimes(): string {
+  const need = neededRuntimes()
+  const used = S.packages.filter(p => need.has(p.id))
+  const missing = used.filter(p => p.status !== 'Verified')
+  const prog = S.runtimeProgress
+  const status = !S.packages.length ? '<span class="chip">Checking…</span>'
+    : missing.length ? `<span class="chip warn">${missing.length} to get</span>` : '<span class="chip ok"><span class="dot ok"></span>All ready</span>'
+  const list = used.map(p => `<li data-tip="${esc(p.title)}">${p.status === 'Verified' ? '✓' : '•'} ${esc(need.get(p.id) ?? p.title)}${p.status === 'Verified' ? '' : ' <span class="warn-text">(missing)</span>'}</li>`).join('')
+  return `
+    <div class="section-h">Graphics files</div>
+    <div class="card">
+      <div class="upd-head"><div><b>Upscaler and frame-generation files</b><div class="small">The files your current settings use, from NVIDIA, AMD, Intel and Microsoft. Downloaded from the official sources and checked before they're used.</div></div>${status}</div>
+      ${list ? `<ul class="tune-list plain">${list}</ul>` : ''}
+      ${runtimesBusy && prog ? `<div class="small">${esc(prog.message)}</div>` : ''}
+      <div class="hstack" style="margin-top:10px"><button class="btn sm${missing.length ? ' primary' : ''}" data-action="rt-install-needed"${runtimesBusy ? ' disabled' : ''}>${icons.download} ${missing.length ? 'Get what\'s needed' : 'Check again'}</button></div>
+    </div>
+    ${renderModsSection()}`
+}
+
 function renderMods(): string {
   if (!S.ready) return `<div class="card empty"><strong>Set up the engine first</strong>These files go next to the engine.</div>`
+  if (easy()) return renderEasyRuntimes()
   const prog = S.runtimeProgress
   const pk = S.packages.map(p => {
     const chip = p.status === 'Verified' ? '<span class="chip ok">Ready</span>' : p.status === 'Installed' ? '<span class="chip warn">Installed, not verified</span>' : '<span class="chip warn">Missing</span>'
@@ -384,18 +506,22 @@ function machineLine(t: Tuning): string {
   const parts = [m.gpu || 'Graphics card not read']
   if (m.vramGb > 0) parts.push(`${Math.round(m.vramGb)} GB VRAM`)
   if (m.ramGb > 0) parts.push(`${Math.round(m.ramGb)} GB RAM`)
-  if (m.cpu) parts.push(m.threads ? `${m.cpu} (${m.threads} threads)` : m.cpu)
+  const cpu = m.cpu.replace(/\((R|TM|C)\)/gi, '').replace(/\s+/g, ' ').trim()
+  if (cpu) parts.push(m.threads ? `${cpu} (${m.threads} threads)` : cpu)
   return parts.join(' · ')
 }
 
+let tuningBusy = false
 async function loadTuning(): Promise<Tuning | null> {
   if (!S.config.paths.dataDir) return null
   await loadSettings()
+  tuningBusy = true
   try {
     S.tuning = await invoke<Tuning>('pc_tuning', { config: S.config, values: S.values })
   } catch (error) {
     notice(error, true)
   }
+  tuningBusy = false
   return S.tuning
 }
 
@@ -626,6 +752,20 @@ on.action['credits-continue'] = async () => {
 }
 on.action['credits-again'] = () => showWelcomeCredits()
 on.action.checks = () => runChecks()
+on.action['tune-scan'] = async () => {
+  tuningBusy = true
+  redraw()
+  await loadTuning()
+  redraw()
+}
+on.action.mode = async t => {
+  const next = t.dataset.value === 'easy'
+  if (next === easy()) return
+  S.config.easyMode = next
+  await saveConfig().catch(() => undefined)
+  notice(next ? 'Easy mode: just the basics. Switch to Advanced in the sidebar for every setting and tool.' : 'Advanced mode: every setting, tool and the VODKA engine.')
+  render()
+}
 on.action['tune-apply'] = async () => {
   if (!S.tuning?.changes.length) return
   try { await applyTuning(S.tuning) } catch (error) { notice(error, true) }
@@ -708,6 +848,10 @@ async function installRuntimes(id: string | null): Promise<void> {
 }
 on.action['rt-install'] = t => installRuntimes(t.dataset.id ?? null)
 on.action['rt-install-all'] = () => installRuntimes(null)
+on.action['rt-install-needed'] = async () => {
+  if (!S.packages.some(p => neededRuntimes().has(p.id) && p.status !== 'Verified')) { await refreshRuntimes(); notice('Everything your settings need is here.'); return }
+  await installNeeded()
+}
 
 async function startProcess(kind: 'play' | 'shaders'): Promise<void> {
   if (!S.ready) { notice('Finish the setup steps first.', true); return }
@@ -850,6 +994,11 @@ async function main(): Promise<void> {
   S.boot = boot
   S.config = boot.config
   S.definitions = boot.definitions
+  if (S.config.easyMode === undefined) {
+    // New installs start in Easy mode; an existing setup keeps the full launcher.
+    S.config.easyMode = !S.config.creditsSeen
+    void saveConfig().catch(() => undefined)
+  }
   applyTheme(S.config.theme)
   applyLights()
   wireEvents()

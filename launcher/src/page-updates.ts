@@ -3,7 +3,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
-import { S, ENGINE_INFO, confirmDialog, engine, esc, icons, notice, on, redraw, row, saveConfig, toggle } from './core'
+import { S, ENGINE_INFO, confirmDialog, easy, engine, esc, icons, notice, on, redraw, row, saveConfig, toggle } from './core'
 import type { EngineId, Paths } from './types'
 
 interface Installed {
@@ -393,6 +393,16 @@ export function renderUpdates(): string {
   if (!checkedOnce && !ONLINE.some(e => state[e].checking)) void refreshUpdates(true)
   if (!hw.info && !hw.error && !hw.checking) void checkHotwire()
   const running = S.process?.active ? '<div class="small warn-text" style="margin-bottom:10px">Close the game to install updates.</div>' : ''
+  if (easy()) {
+    return `
+    <p class="lead">Hotwire and its engine update together. Your settings, saves, controls and mods stay as they are.</p>
+    ${running}
+    ${hotwireReleaseCard()}
+    <div class="hstack" style="margin:4px 0 4px">
+      <button class="btn sm" data-action="eng-check" data-tip="Ask GitHub for the newest Hotwire again"${hw.checking ? ' disabled' : ''}>${icons.refresh} Check again</button>
+    </div>
+    ${row('Check for updates when Hotwire starts', 'Tells you when a new Hotwire is out. Nothing installs without you.', toggle('upd:autoCheckUpdates', S.config.autoCheckUpdates !== false))}`
+  }
   return `
     <p class="lead">Hotwire updates itself and its engine from its GitHub releases. VODKA, the backup, downloads and updates from its official GitHub page: every download is checked against the checksum the release publishes before anything is installed, and an update keeps the version you had so you can roll back.</p>
     ${running}

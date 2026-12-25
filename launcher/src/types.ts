@@ -90,6 +90,8 @@ export interface Config {
   includeTestBuilds?: boolean
   /** Hotwire: the graphics card the settings were last tuned for (Recommended for this PC). */
   tunedFor?: string
+  /** Hotwire: Easy mode (fewer pages, plain words) rather than Advanced. New installs start in Easy. */
+  easyMode?: boolean
 }
 
 export type EngineId = 'hotwire' | 'vodka'

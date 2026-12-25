@@ -577,3 +577,13 @@ body.pad :focus { outline: 3px solid var(--accent) !important; outline-offset: 2
 .tag.rec { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); border: 0; cursor: pointer; margin-right: 4px; }
 .tag.rec:hover { background: color-mix(in srgb, var(--accent) 26%, transparent); }
 .tag.rec.ok { background: color-mix(in srgb, #4ade80 14%, transparent); color: #86efac; cursor: default; }
+
+/* Hotwire: Easy / Advanced switch, recommended list, saves import */
+.mode-switch .mode-seg { display: flex; width: 100%; }
+.mode-switch .mode-seg button { flex: 1; }
+.tune-list { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: var(--fg-muted); line-height: 1.6; }
+.tune-list b { color: var(--fg); font-weight: 600; }
+.saves-hint { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 14px; }
+.import-card .import-head { margin-bottom: 8px; }
+.import-steps { margin: 6px 0 10px; padding-left: 20px; line-height: 1.7; }
+.tune-list.plain { list-style: none; padding-left: 2px; }

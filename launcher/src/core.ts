@@ -101,6 +101,11 @@ export function rerender(): void {
 
 /* ---------- notice ---------- */
 let noticeTimer = 0
+/** Hotwire: Easy mode shows fewer pages and plainer choices (switch in the sidebar). */
+export function easy(): boolean {
+  return !!S.config.easyMode
+}
+
 export function notice(text?: unknown, error = false): void {
   window.clearTimeout(noticeTimer)
   S.notice = text == null || text === '' ? undefined : { text: errorText(text), error }

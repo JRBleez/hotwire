@@ -888,6 +888,36 @@ fn story_slots(saves: &Path) -> (usize, u64) {
 /// LarpCity's data folders: `%LOCALAPPDATA%\larp\data`, the folders its
 /// launchers keep beside `larp.exe` under `%LOCALAPPDATA%` (two levels), and
 /// `extra` (a folder the user picked). VODKA's own `current` is left out.
+/// Hotwire: the data folders a picked folder can mean. People pick the other launcher's
+/// folder, its data folder, the title folder or the saves folder itself, so take any of them:
+/// the folder and its `data`, the data folder above a picked title or saves folder, and any
+/// title folder with saves up to four levels below.
+fn chosen_data_dirs(picked: &Path) -> Vec<PathBuf> {
+    let mut dirs = vec![picked.to_owned(), picked.join("data")];
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    if name(picked) == TITLE.to_ascii_lowercase() {
+        dirs.extend(picked.parent().map(Path::to_owned));
+    }
+    if name(picked) == "saves" {
+        dirs.extend(picked.parent().and_then(Path::parent).map(Path::to_owned));
+    }
+    let mut stack = vec![(picked.to_owned(), 0)];
+    while let Some((dir, depth)) = stack.pop() {
+        for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            if name(&path) == TITLE.to_ascii_lowercase() && path.join("saves").is_dir() {
+                dirs.extend(path.parent().map(Path::to_owned));
+            } else if depth < 4 && dirs.len() < 64 {
+                stack.push((path, depth + 1));
+            }
+        }
+    }
+    dirs
+}
+
 pub fn find_saves(current: &Path, extra: Option<&Path>) -> Vec<SaveSource> {
     let mut candidates: Vec<(PathBuf, String)> = Vec::new();
     if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
@@ -906,9 +936,9 @@ pub fn find_saves(current: &Path, extra: Option<&Path>) -> Vec<SaveSource> {
         }
     }
     if let Some(extra) = extra {
-        let label = "Chosen folder".to_owned();
-        candidates.push((extra.to_owned(), label.clone()));
-        candidates.push((extra.join("data"), label));
+        for dir in chosen_data_dirs(extra) {
+            candidates.push((dir, "Chosen folder".to_owned()));
+        }
     }
     let current = fs::canonicalize(current).unwrap_or_else(|_| current.to_owned());
     let mut found: Vec<SaveSource> = Vec::new();
@@ -970,6 +1000,18 @@ pub fn import_saves(source: &Path, data_dir: &Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picked_saves_or_launcher_folder_finds_its_data_folder() {
+        let root = std::env::temp_dir().join(format!("hotwire-chosen-{}", std::process::id()));
+        let data = root.join("OtherLauncher").join("engine").join("data");
+        let saves = data.join(TITLE).join("saves");
+        fs::create_dir_all(&saves).unwrap();
+        for picked in [root.join("OtherLauncher"), data.clone(), data.join(TITLE), saves.clone()] {
+            assert!(chosen_data_dirs(&picked).contains(&data), "{}", picked.display());
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn pagefile_values_are_read() {

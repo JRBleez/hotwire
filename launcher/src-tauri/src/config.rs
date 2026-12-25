@@ -172,6 +172,9 @@ pub struct Config {
     /// so settings copied from another PC are noticed.
     #[serde(default, rename = "tunedFor", skip_serializing_if = "Option::is_none")]
     pub tuned_for: Option<String>,
+    /// Hotwire: Easy mode (fewer pages, plain words) rather than Advanced.
+    #[serde(default, rename = "easyMode", skip_serializing_if = "Option::is_none")]
+    pub easy_mode: Option<bool>,
 }
 
 /// The engines Hotwire can start the game with.
@@ -227,6 +230,7 @@ impl Default for Config {
             auto_check_updates: true,
             include_test_builds: false,
             tuned_for: None,
+            easy_mode: None,
         }
     }
 }
