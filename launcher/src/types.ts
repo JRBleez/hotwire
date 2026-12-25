@@ -263,6 +263,26 @@ export interface Machine {
   rtx: number | null
 }
 
+/** Hotwire: one story save slot (saves.rs). */
+export interface SaveSlot {
+  name: string
+  number: number
+  mission: string
+  saved: number
+  completion: number | null
+  autosave: boolean
+  bytes: number
+}
+
+/** Hotwire: a copy of the whole saves folder (saves.rs). */
+export interface Snapshot {
+  id: string
+  label: string
+  taken: number
+  dir: string
+  slots: SaveSlot[]
+}
+
 /** Hotwire: a picture level (picture.rs): Console, Sharp or Pro. */
 export interface PictureLevel {
   id: string

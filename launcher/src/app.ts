@@ -11,7 +11,7 @@ import iconUrl from './assets/icon.png'
 import { renderCredits } from './credits'
 import { PALETTE_PRESETS, buildThemeForPreset, detectActivePreset } from './palette'
 import {
-  ENGINE_INFO, S, applyTheme, confirmDialog, dispatch, easy, resolutionName, drawNotice, el, engine, errorText, esc, formatBytes, usesHotwireControls,
+  ENGINE_INFO, S, applyTheme, askText, confirmDialog, dispatch, easy, resolutionName, drawNotice, el, engine, errorText, esc, formatBytes, usesHotwireControls,
   formatDuration, icons, ingestLog, notice, on, redraw, refreshReady, row, saveConfig, select, setRenderer, stars, toggle,
   type PageId,
 } from './core'
@@ -21,7 +21,7 @@ import { forgetMods, importFiles, refreshMods, renderModsSection, setDragOver } 
 import { autoCheck, renderUpdates, updateChip, updatesBadge } from './page-updates'
 import { loadSteam, renderSteamSection } from './page-steam'
 import { loadCrashes, renderCrashSection, showCrash } from './page-crashes'
-import type { Bootstrap, DisplayInfo, EngineId, Hardware, LaunchOptions, LogLine, Package, Paths, ProcessStatus, RuntimeProgress, PictureLevel, SaveSource, SetupCheck, TuneChange, Tuning } from './types'
+import type { Bootstrap, DisplayInfo, EngineId, Hardware, LaunchOptions, LogLine, Package, Paths, ProcessStatus, RuntimeProgress, PictureLevel, SaveSlot, SaveSource, SetupCheck, Snapshot, TuneChange, Tuning } from './types'
 import './ui.css'
 
 const PAGES: { id: PageId; name: string; icon: string; sub: string }[] = [
@@ -138,7 +138,7 @@ async function goto(id: PageId): Promise<void> {
   el('page')?.scrollTo({ top: 0 })
   if (id === 'settings') { await loadSettings(); render() }
   if (id === 'controls') { await loadControls(); render() }
-  if (id === 'saves') { void findSaves() }
+  if (id === 'saves') { void findSaves(); void loadSlots() }
   if (id === 'mods') { void refreshRuntimes(); void refreshMods(); if (easy()) void loadSettings().then(() => { if (S.page === 'mods') render() }) }
   if (id === 'tools' && !S.checks.length) { void runChecks() }
 }
@@ -329,6 +329,40 @@ async function setPath(key: keyof Paths, value: string): Promise<boolean> {
  * ============================================================================ */
 let saveSources: SaveSource[] = []
 let savesLoading = false
+/** Hotwire: the story slots here, in each other launcher's folder (by data folder) and the snapshots. */
+let mySlots: SaveSlot[] = []
+const sourceSlots = new Map<string, SaveSlot[]>()
+const openSources = new Set<string>()
+let snapshots: Snapshot[] = []
+const openSnapshots = new Set<string>()
+
+async function loadSlots(): Promise<void> {
+  const dir = S.config.paths.dataDir
+  if (!dir) return
+  try {
+    ;[mySlots, snapshots] = await Promise.all([
+      invoke<SaveSlot[]>('save_slots', { dataDir: dir }),
+      invoke<Snapshot[]>('snapshot_list', { dataDir: dir }),
+    ])
+  } catch { /* shown as empty */ }
+  if (S.page === 'saves') render()
+}
+
+function when(t: number): string {
+  return t ? new Date(t * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : ''
+}
+
+/** One save slot: its mission, when, and how far along. */
+function slotRow(s: SaveSlot): string {
+  const pct = s.completion ?? null
+  const bar = pct === null ? '' : `<div class="slot-bar" data-tip="Game completion: ${pct.toFixed(2)}%"><span style="width:${Math.max(2, Math.min(100, pct))}%"></span></div><span class="slot-pct">${pct.toFixed(1)}%</span>`
+  const tag = s.autosave ? '<span class="tag">Autosave</span>' : `<span class="tag" data-tip="${esc(s.name)}">Slot ${s.number}</span>`
+  return `<div class="slot"><div class="slot-main"><div class="slot-title">${esc(s.mission || 'Unnamed save')}${tag}</div><div class="small">${esc(when(s.saved))}</div></div><div class="slot-side">${bar}</div></div>`
+}
+
+function slotList(slots: SaveSlot[], empty = 'No story saves here yet.'): string {
+  return slots.length ? `<div class="slots">${slots.map(slotRow).join('')}</div>` : `<div class="small" style="margin:6px 0">${empty}</div>`
+}
 async function findSaves(extra?: string): Promise<void> {
   if (!S.config.paths.dataDir) return
   savesLoading = true
@@ -346,12 +380,14 @@ async function findSaves(extra?: string): Promise<void> {
   }
   saveSources = [...found.values()].sort((a, b) => b.newest - a.newest)
   savesLoading = false
+  await Promise.all(saveSources.map(async src => {
+    try { sourceSlots.set(src.dataDir, await invoke<SaveSlot[]>('save_slots', { dataDir: src.dataDir })) } catch { /* none */ }
+  }))
   if (S.page === 'saves') render()
 }
 
 function renderSaves(): string {
   if (!S.config.paths.dataDir) return `<div class="card empty"><strong>Set up the engine first</strong>Saves live in the engine's data folder.</div>`
-  const when = (t: number) => (t ? new Date(t * 1000).toLocaleString() : '')
   const found = saveSources.length
   const importer = `
     <div class="card import-card">
@@ -363,23 +399,83 @@ function renderSaves(): string {
         <li>Not listed? Press <b>Find my saves folder</b> and pick the other launcher's folder. Any folder with the saves somewhere inside works.</li>
       </ol>
       ${savesLoading ? '' : found
-        ? saveSources.map(s => row(s.label, `${s.slots} story save slot(s) · newest ${when(s.newest)}`, `<button class="btn sm primary" data-action="import-saves" data-dir="${esc(s.dataDir)}" data-tip="${esc(s.dataDir)}">Import</button>`)).join('')
+        ? saveSources.map(src => {
+            const slots = sourceSlots.get(src.dataDir) ?? []
+            const newest = slots[0]
+            const desc = newest ? `${src.slots} save${src.slots === 1 ? '' : 's'} · newest: ${newest.mission}${newest.completion !== null ? ` (${newest.completion.toFixed(1)}%)` : ''}, ${when(newest.saved)}` : `${src.slots} story save slot(s) · newest ${when(src.newest)}`
+            const opened = openSources.has(src.dataDir)
+            return `${row(src.label, desc, `${slots.length ? `<button class="btn sm ghost" data-action="saves-toggle" data-dir="${esc(src.dataDir)}">${opened ? 'Hide saves' : 'Show saves'}</button>` : ''}<button class="btn sm primary" data-action="import-saves" data-dir="${esc(src.dataDir)}" data-tip="${esc(src.dataDir)}">Import</button>`)}${opened ? slotList(slots) : ''}`
+          }).join('')
         : ''}
       <div class="hstack" style="margin-top:10px"><button class="btn sm${found ? '' : ' primary'}" data-action="saves-browse" data-tip="Pick the other launcher's folder, its data folder or the saves folder itself">${icons.folder} Find my saves folder…</button><button class="btn sm ghost" data-action="saves-refresh">${icons.refresh} Look again</button></div>
     </div>`
-  if (easy()) {
-    return `${importer}
-    <div class="card" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:12px">
-      <div style="flex:1;min-width:240px"><b>Your saves in Hotwire</b><div class="small">Where your game saves now. Open it to back them up or look inside.</div></div>
-      <button class="btn sm" data-action="open-folder" data-which="saves">${icons.folder} Open saves folder</button>
+  const mine = `
+    <div class="section-h">Your saves</div>
+    <div class="card">
+      <div class="upd-head"><div><b>Story saves in Hotwire</b><div class="small">Newest first. Completion is the game's own percentage.</div></div>
+        <button class="btn sm ghost" data-action="open-folder" data-which="saves" data-tip="${esc(`${S.config.paths.dataDir}\\7952987A\\saves`)}">${icons.folder} Open folder</button></div>
+      ${slotList(mySlots, 'No story saves yet. Play, or import saves above.')}
     </div>`
+  const snaps = `
+    <div class="section-h">Snapshots</div>
+    <div class="card">
+      <div class="upd-head"><div><b>Save snapshots</b><div class="small">A copy of all your saves right now, to come back to later: before a big mission, before trying a mod, before editing. Restoring one keeps your current saves as a snapshot too.</div></div>
+        <button class="btn sm primary" data-action="snap-take"${mySlots.length ? '' : ' disabled'}>${icons.save} Take snapshot</button></div>
+      ${snapshots.length ? snapshots.map(sn => {
+        const newest = sn.slots[0]
+        const desc = `${when(sn.taken)} · ${sn.slots.length} save${sn.slots.length === 1 ? '' : 's'}${newest ? ` · newest: ${newest.mission}${newest.completion !== null ? ` (${newest.completion.toFixed(1)}%)` : ''}` : ''}`
+        const opened = openSnapshots.has(sn.id)
+        return `${row(sn.label, desc, `<button class="btn sm ghost" data-action="snap-toggle" data-id="${esc(sn.id)}">${opened ? 'Hide' : 'Show'}</button><button class="btn sm" data-action="snap-restore" data-id="${esc(sn.id)}">Restore</button><button class="icon-btn" data-action="snap-delete" data-id="${esc(sn.id)}" data-tip="Delete this snapshot">${icons.x}</button>`)}${opened ? slotList(sn.slots) : ''}`
+      }).join('') : '<div class="small" style="margin-top:6px">No snapshots yet.</div>'}
+    </div>`
+  return `${importer}${mine}${snaps}`
+}
+
+on.action['saves-toggle'] = t => {
+  const dir = t.dataset.dir ?? ''
+  if (openSources.has(dir)) openSources.delete(dir)
+  else openSources.add(dir)
+  render()
+}
+on.action['snap-toggle'] = t => {
+  const id = t.dataset.id ?? ''
+  if (openSnapshots.has(id)) openSnapshots.delete(id)
+  else openSnapshots.add(id)
+  render()
+}
+on.action['snap-take'] = async () => {
+  const label = await askText('Take a snapshot', 'Name it so you know it later, like "Before the bank job".', mySlots[0] ? `Before ${mySlots[0].mission}` : 'Snapshot', 'Take snapshot')
+  if (label === null) return
+  try {
+    const snap = await invoke<Snapshot>('snapshot_take', { dataDir: S.config.paths.dataDir, label })
+    notice(`Snapshot "${snap.label}" taken: ${snap.slots.length} save${snap.slots.length === 1 ? '' : 's'}.`)
+  } catch (error) {
+    notice(error, true)
   }
-  return `
-    ${importer}
-    <div class="card" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:12px">
-      <div style="flex:1;min-width:240px"><b>${esc(ENGINE_INFO[engine()].name)}'s saves</b><div class="small" style="word-break:break-all">${esc(S.config.paths.dataDir)}\\7952987A\\saves</div></div>
-      <button class="btn sm" data-action="open-folder" data-which="saves">${icons.folder} Open saves folder</button>
-    </div>`
+  await loadSlots()
+}
+on.action['snap-restore'] = async t => {
+  const sn = snapshots.find(x => x.id === t.dataset.id)
+  if (!sn) return
+  if (S.process?.active) { notice('Close the game before restoring a snapshot.', true); return }
+  if (!(await confirmDialog('Restore snapshot', `Put the saves from "${sn.label}" (${when(sn.taken)}) back? Your saves now are kept as a snapshot first, so nothing is lost.`, 'Restore'))) return
+  try {
+    notice(await invoke<string>('snapshot_restore', { dataDir: S.config.paths.dataDir, id: sn.id }))
+  } catch (error) {
+    notice(error, true)
+  }
+  await loadSlots()
+}
+on.action['snap-delete'] = async t => {
+  const sn = snapshots.find(x => x.id === t.dataset.id)
+  if (!sn) return
+  if (!(await confirmDialog('Delete snapshot', `Delete the snapshot "${sn.label}" (${when(sn.taken)})? This can't be undone.`, 'Delete'))) return
+  try {
+    await invoke('snapshot_delete', { dataDir: S.config.paths.dataDir, id: sn.id })
+  } catch (error) {
+    notice(error, true)
+  }
+  await loadSlots()
 }
 
 /* ============================================================================
@@ -869,6 +965,7 @@ on.action['import-saves'] = async t => {
     notice(error, true)
   }
   void findSaves()
+  void loadSlots()
 }
 on.action['saves-browse'] = async () => {
   const picked = await open({ directory: true, multiple: false, title: 'Select another launcher\'s folder (or its data folder)' })

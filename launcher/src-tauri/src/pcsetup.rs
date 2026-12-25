@@ -960,7 +960,7 @@ pub fn find_saves(current: &Path, extra: Option<&Path>) -> Vec<SaveSource> {
     found
 }
 
-fn copy_tree(from: &Path, to: &Path) -> Result<u64> {
+pub(crate) fn copy_tree(from: &Path, to: &Path) -> Result<u64> {
     fs::create_dir_all(to)?;
     let mut copied = 0;
     for entry in fs::read_dir(from)? {

@@ -13,6 +13,7 @@ mod hardware;
 mod mods;
 mod pcsetup;
 mod tuning;
+mod saves;
 mod picture;
 mod process;
 mod runtimes;
@@ -691,6 +692,35 @@ fn import_saves(state: State<'_, Launcher>, source: PathBuf, data_dir: PathBuf) 
     reply(pcsetup::import_saves(&source, &data_dir))
 }
 
+/// Hotwire: the story slots in a data folder (yours, another launcher's or a snapshot's).
+#[tauri::command]
+fn save_slots(data_dir: PathBuf) -> Vec<saves::Slot> {
+    saves::slots(&data_dir)
+}
+
+#[tauri::command]
+fn snapshot_list(data_dir: PathBuf) -> Vec<saves::Snapshot> {
+    saves::list(&data_dir)
+}
+
+#[tauri::command]
+fn snapshot_take(state: State<'_, Launcher>, data_dir: PathBuf, label: String) -> Reply<saves::Snapshot> {
+    let _settings = state.settings_io.lock().unwrap();
+    reply(saves::take(&data_dir, &label))
+}
+
+#[tauri::command]
+fn snapshot_restore(state: State<'_, Launcher>, data_dir: PathBuf, id: String) -> Reply<String> {
+    let _settings = state.settings_io.lock().unwrap();
+    reply(saves::restore(&data_dir, &id))
+}
+
+#[tauri::command]
+fn snapshot_delete(state: State<'_, Launcher>, data_dir: PathBuf, id: String) -> Reply<()> {
+    let _settings = state.settings_io.lock().unwrap();
+    reply(saves::delete(&data_dir, &id))
+}
+
 /// Hotwire: opens a release page: VODKA's or Hotwire's own, nothing else.
 #[tauri::command]
 fn open_release_page(url: String) -> Reply<()> {
@@ -848,6 +878,11 @@ fn main() {
             pc_fix,
             find_saves,
             import_saves,
+            save_slots,
+            snapshot_list,
+            snapshot_take,
+            snapshot_restore,
+            snapshot_delete,
             mods_status,
             kerosene_latest,
             kerosene_install,

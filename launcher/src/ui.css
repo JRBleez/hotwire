@@ -587,3 +587,13 @@ body.pad :focus { outline: 3px solid var(--accent) !important; outline-offset: 2
 .import-card .import-head { margin-bottom: 8px; }
 .import-steps { margin: 6px 0 10px; padding-left: 20px; line-height: 1.7; }
 .tune-list.plain { list-style: none; padding-left: 2px; }
+
+/* Hotwire: save slots */
+.slots { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.slot { display: flex; align-items: center; gap: 14px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--fg) 4%, transparent); }
+.slot-main { flex: 1; min-width: 0; }
+.slot-title { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.slot-side { display: flex; align-items: center; gap: 8px; min-width: 150px; justify-content: flex-end; }
+.slot-bar { width: 100px; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--fg) 12%, transparent); overflow: hidden; }
+.slot-bar span { display: block; height: 100%; background: var(--accent); }
+.slot-pct { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--fg-muted); width: 44px; text-align: right; }
