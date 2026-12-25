@@ -585,65 +585,10 @@ async fn import_runtime(
 
 /* ------------------------------------------------------- Hotwire: engine updates */
 
-/// One install or update at a time, and never while the game runs.
-fn engine_operation<T>(state: &Launcher, action: impl FnOnce() -> Result<T>) -> Result<T> {
-    let _operation = state
-        .operations
-        .try_lock()
-        .map_err(|_| anyhow::anyhow!("Another install or update is already running"))?;
-    ensure!(!state.runner.busy(), "Close the game first, then update");
-    action()
-}
 
 #[tauri::command]
 fn engine_installed(engine: String, exe: PathBuf, gpu: String) -> Reply<engines::Installed> {
     reply(engines::Engine::parse(&engine).map(|e| engines::installed(e, &exe, &gpu)))
-}
-
-#[tauri::command]
-async fn engine_latest(engine: String, gpu: String, include_test: bool) -> Reply<engines::Release> {
-    async_runtime::spawn_blocking(move || reply(engines::Engine::parse(&engine).and_then(|e| engines::latest(e, &gpu, include_test))))
-        .await
-        .map_err(|error| error.to_string())?
-}
-
-#[tauri::command]
-async fn engine_update(
-    app: AppHandle,
-    state: State<'_, Launcher>,
-    engine: String,
-    exe: PathBuf,
-    gpu: String,
-    include_test: bool,
-) -> Reply<engines::Installed> {
-    let state = state.inner().clone();
-    async_runtime::spawn_blocking(move || {
-        reply(engine_operation(&state, || engines::update(&app, engines::Engine::parse(&engine)?, &exe, &gpu, include_test)))
-    })
-    .await
-    .map_err(|error| error.to_string())?
-}
-
-#[tauri::command]
-async fn engine_download(
-    app: AppHandle,
-    state: State<'_, Launcher>,
-    engine: String,
-    parent: PathBuf,
-    gpu: String,
-    include_test: bool,
-) -> Reply<PathBuf> {
-    let state = state.inner().clone();
-    async_runtime::spawn_blocking(move || {
-        reply(engine_operation(&state, || engines::download_fresh(&app, engines::Engine::parse(&engine)?, &parent, &gpu, include_test)))
-    })
-    .await
-    .map_err(|error| error.to_string())?
-}
-
-#[tauri::command]
-fn engine_rollback(state: State<'_, Launcher>, engine: String, exe: PathBuf, gpu: String) -> Reply<engines::Installed> {
-    reply(engine_operation(&state, || engines::roll_back(engines::Engine::parse(&engine)?, &exe, &gpu)))
 }
 
 /// Community links the launcher may open. Only these fixed URLs are accepted.
@@ -911,10 +856,6 @@ fn main() {
             install_runtimes,
             import_runtime,
             engine_installed,
-            engine_latest,
-            engine_update,
-            engine_download,
-            engine_rollback,
             open_release_page,
             open_logs,
             open_link,

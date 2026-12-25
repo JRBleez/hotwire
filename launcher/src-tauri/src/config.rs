@@ -187,7 +187,8 @@ pub struct Config {
 }
 
 /// The engines Hotwire can start the game with.
-pub const ENGINES: &[&str] = &["hotwire", "vodka"];
+/// Hotwire: its own engine only (LarpCity left in 0.5, VODKA on 25 Dec 2026; both credited).
+pub const ENGINES: &[&str] = &["hotwire"];
 
 
 fn default_engine() -> String {
@@ -317,8 +318,9 @@ impl Config {
                 let beside = env::current_exe()
                     .ok()
                     .and_then(|exe| exe.parent().map(Path::to_owned));
-                // Hotwire 0.5: LarpCity is no longer an engine. Its users move to Hotwire's own
-                // engine (same game folder; saves and settings are imported from the Saves page).
+                // Hotwire 0.5: LarpCity is no longer an engine, and since 25 Dec 2026 neither is
+                // VODKA. Their users move to Hotwire's own engine (same game folder; saves are
+                // imported from the Saves page).
                 let mut dirty = false;
                 if !ENGINES.contains(&config.engine.as_str()) {
                     let game_dir = config.paths.game_dir.clone();
@@ -335,9 +337,6 @@ impl Config {
                     dirty = true;
                 }
                 config.engine_paths.retain(|engine, _| ENGINES.contains(&engine.as_str()));
-                if config.engine == "vodka" {
-                    dirty |= migrate_core_exe(&mut config.paths, beside.as_deref());
-                }
                 let clamped = config.launch.subrender_workers.clamp(5, 8);
                 if clamped != config.launch.subrender_workers {
                     config.launch.subrender_workers = clamped;
@@ -573,11 +572,15 @@ pub fn validate_path(key: &str, path: &Path) -> Result<()> {
                     && path
                         .extension()
                         .is_some_and(|ext| ext.eq_ignore_ascii_case("exe")),
-                "Select the engine program: hotwire-core.exe (in Hotwire's engine folder) or vodka.exe"
+                "Select the engine program: hotwire-core.exe (in Hotwire's engine folder)"
             );
             ensure!(
                 !is_launcher_exe(path),
-                "That is a launcher, not the engine. Select hotwire-core.exe or vodka.exe."
+                "That is a launcher, not the engine. Select hotwire-core.exe in Hotwire's engine folder."
+            );
+            ensure!(
+                !path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("vodka.exe")),
+                "Hotwire runs on its own engine only. Select hotwire-core.exe in Hotwire's engine folder."
             );
         }
         "dataDir" => {
@@ -704,7 +707,22 @@ mod tests {
         assert_eq!(loaded.paths.game_dir, PathBuf::from("C:/Games/VI"));
         assert_eq!(loaded.paths.data_dir, dir.path().join("data"));
         assert!(!loaded.engine_paths.contains_key("larpcity"));
-        assert!(loaded.engine_paths.contains_key("vodka"));
+        assert!(!loaded.engine_paths.contains_key("vodka"));
+    }
+
+    #[test]
+    fn a_setup_on_vodka_moves_to_hotwires_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("launcher-config.json"),
+            r#"{"engine": "vodka", "paths": {"gameDir": "C:/Games/VI", "larpExe": "C:/Vodka/vodka.exe"}}"#,
+        )
+        .unwrap();
+        let loaded = Config::load(dir.path()).unwrap();
+        assert_eq!(loaded.engine, "hotwire");
+        assert_eq!(loaded.paths.game_dir, PathBuf::from("C:/Games/VI"));
+        assert!(loaded.engine_paths.is_empty());
+        assert!(validate_path("larpExe", Path::new("C:/Vodka/vodka.exe")).is_err());
     }
 
     #[test]

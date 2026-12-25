@@ -42,11 +42,8 @@ interface EngineState {
 
 // Hotwire: one engine (its own, updated with Hotwire). VODKA is credited, no longer offered.
 const ENGINES: EngineId[] = ['hotwire']
-/** Engines with releases online. Hotwire's engine ships inside Hotwire's own package. */
-const ONLINE: EngineId[] = []
 const state: Record<EngineId, EngineState> = {
   hotwire: { checking: false, busy: '', showNotes: false },
-  vodka: { checking: false, busy: '', showNotes: false },
 }
 let checkedOnce = false
 
@@ -151,42 +148,20 @@ on.action['hw-update'] = async () => {
 /* ------------------------------------------------------------------ data */
 
 const gpu = (): string => S.hardware?.gpu ?? ''
-const includeTest = (): boolean => !!S.config.includeTestBuilds
 
-/** The program path Hotwire has for an engine (the active one's, or the one kept for the other). */
-function exeFor(id: EngineId): string {
-  return id === engine() ? S.config.paths.larpExe : (S.config.enginePaths?.[id]?.larpExe ?? '')
+/** The program path Hotwire has for its engine. */
+function exeFor(_id: EngineId): string {
+  return S.config.paths.larpExe
 }
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function versionKey(v: string | null | undefined): number[] | null {
-  const m = /(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc|pre|test)\.?(\d+)?)?/i.exec(v ?? '')
-  if (!m) return null
-  const word = (m[4] ?? '').toLowerCase()
-  const rank = !m[4] ? 9 : word === 'alpha' ? 1 : word === 'beta' ? 2 : word === 'rc' ? 3 : 0
-  return [+m[1], +m[2], +m[3], rank, m[5] ? +m[5] : 0]
-}
-
-function newer(a: string | null | undefined, b: string | null | undefined): boolean {
-  const ka = versionKey(a)
-  const kb = versionKey(b)
-  if (!ka || !kb) return false
-  for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i] > kb[i]
-  return false
-}
-
 type Status = 'missing' | 'update' | 'current' | 'unknown' | 'bundled'
 
 function statusOf(id: EngineId): Status {
-  const st = state[id]
-  const inst = st.installed
-  if (!inst?.found) return 'missing'
-  if (!ONLINE.includes(id)) return 'bundled'
-  if (st.latest && (!inst.version || newer(st.latest.version, inst.version))) return inst.version ? 'update' : 'unknown'
-  return st.latest ? 'current' : 'unknown'
+  return state[id].installed?.found ? 'bundled' : 'missing'
 }
 
 async function readInstalled(id: EngineId): Promise<void> {
@@ -201,28 +176,10 @@ async function readInstalled(id: EngineId): Promise<void> {
   }
 }
 
-async function findLatest(id: EngineId): Promise<void> {
-  const st = state[id]
-  st.checking = true
-  st.error = undefined
-  if (S.page === 'updates') redraw()
-  try {
-    st.latest = await invoke<Release>('engine_latest', { engine: id, gpu: gpu(), includeTest: includeTest() })
-  } catch (error) {
-    st.latest = undefined
-    st.error = errorText(error)
-  }
-  st.checking = false
-}
-
-/** Reads what's installed for both engines and asks GitHub for the newest releases. */
+/** Reads what's installed (Hotwire's engine). */
 export async function refreshUpdates(checkOnline = true): Promise<void> {
   await Promise.all(ENGINES.map(readInstalled))
-  if (S.page === 'updates') redraw()
-  if (checkOnline) {
-    checkedOnce = true
-    await Promise.all(ONLINE.map(findLatest))
-  }
+  if (checkOnline) checkedOnce = true
   afterChange()
 }
 
@@ -235,9 +192,6 @@ export async function autoCheck(): Promise<void> {
   await checkHotwire()
   if (hw.info?.available) notice(`Hotwire ${hw.info.latest} is out. Open Updates to install it.`)
   await refreshUpdates(true)
-  const id = engine()
-  const s = statusOf(id)
-  if (s === 'update') notice(`${ENGINE_INFO[id].name} ${state[id].latest?.version} is out. Open Updates to install it.`)
 }
 
 function afterChange(): void {
@@ -246,16 +200,12 @@ function afterChange(): void {
 
 /** Shown on the Updates nav button: the active engine needs attention. */
 export function updatesBadge(): number {
-  const s = statusOf(engine())
-  return (s === 'update' ? 1 : 0) + (hw.info?.available ? 1 : 0)
+  return hw.info?.available ? 1 : 0
 }
 
 /** A chip for the Play page. */
 export function updateChip(): string {
   if (hw.info?.available) return `<button class="chip warn chip-btn" data-action="page" data-page="updates" data-tip="Open Updates">Hotwire ${esc(hw.info.latest)} available</button>`
-  const id = engine()
-  const s = statusOf(id)
-  if (s === 'update') return `<button class="chip warn chip-btn" data-action="page" data-page="updates" data-tip="Open Updates">${esc(ENGINE_INFO[id].name)} ${esc(state[id].latest!.version)} available</button>`
   return ''
 }
 
@@ -323,75 +273,12 @@ function hotwireCard(): string {
     </div>`
 }
 
-function engineCard(id: EngineId): string {
-  if (id === 'hotwire') return hotwireCard()
-  const info = ENGINE_INFO[id]
-  const st = state[id]
-  const inst = st.installed
-  const rel = st.latest
-  const status = statusOf(id)
-  const active = id === engine()
-  const gameRunning = !!S.process?.active
-  const anyBusy = ENGINES.some(e => state[e].busy)
-  const dis = gameRunning || anyBusy ? ' disabled' : ''
-
-  const have = inst?.found ? (inst.version ? `v${inst.version}` : 'Installed (version unknown)') : 'Not downloaded'
-  const where = inst?.dir ? `<div class="small mono">${esc(inst.dir)}</div>` : ''
-
-  let latestText = '—'
-  if (st.checking) latestText = 'Checking...'
-  else if (rel) latestText = `v${rel.version}${rel.testBuild ? ' · test build' : ''}`
-  const latestSub = rel ? `${esc(rel.title)}${rel.published ? ` · ${esc(formatDate(rel.published))}` : ''}` : st.error && !st.checking ? `<span class="warn-text">${esc(st.error)}</span>` : ''
-
-  const chip = {
-    missing: '<span class="chip">Not downloaded</span>',
-    bundled: '<span class="chip ok">Comes with Hotwire</span>',
-    update: '<span class="chip warn">Update available</span>',
-    current: '<span class="chip ok">Up to date</span>',
-    unknown: st.checking ? '<span class="chip">Checking...</span>' : '<span class="chip">Not checked</span>',
-  }[status]
-
-  const buttons: string[] = []
-  if (status === 'missing') {
-    buttons.push(`<button class="btn sm primary" data-action="eng-download" data-engine="${id}" data-tip="Pick a folder; Hotwire makes a Vodka folder inside it"${dis || (!rel ? ' disabled' : '')}>${icons.download} Download${rel ? ` v${esc(rel.version)}` : ''}</button>`)
-    buttons.push(`<button class="btn sm ghost" data-action="eng-locate" data-engine="${id}" data-tip="Already have it? Point Hotwire at ${esc(info.exe)}"${dis}>${icons.folder} I already have it</button>`)
-  } else {
-    if (status === 'update' || status === 'unknown' && rel) {
-      const asset = rel?.full
-      buttons.push(`<button class="btn sm primary" data-action="eng-update" data-engine="${id}" data-tip="Downloads ${asset ? esc(asset.name) + ' (' + size(asset.bytes) + ')' : 'the new version'}, checks it, keeps the current version for roll back"${dis}>${icons.download} Update to v${esc(rel!.version)}</button>`)
-    }
-    if (inst?.canRollBack) {
-      buttons.push(`<button class="btn sm ghost" data-action="eng-rollback" data-engine="${id}" data-tip="Go back to ${esc(inst.previous ?? 'the earlier version')}. You can switch forward again the same way."${dis}>${icons.refresh} Roll back</button>`)
-    }
-  }
-  if (rel?.page) buttons.push(`<button class="btn sm ghost" data-action="eng-page" data-url="${esc(rel.page)}" data-tip="Open the release on GitHub">Release page</button>`)
-  if (rel?.notes) buttons.push(`<button class="btn sm ghost" data-action="eng-notes" data-engine="${id}" aria-expanded="${st.showNotes}">${st.showNotes ? 'Hide' : "What's new"}</button>`)
-
-  const rollNote = inst?.canRollBack && inst.previous ? `<div class="small">Kept for roll back: ${esc(inst.previous)}</div>` : ''
-  const notes = st.showNotes && rel?.notes ? `<pre class="upd-notes">${esc(plainNotes(rel.notes))}</pre>` : ''
-
-  return `
-    <div class="card upd-card${active ? ' active' : ''}">
-      <div class="upd-head">
-        <div>
-          <div class="upd-title">${esc(info.name)} <span class="chip">Backup</span> ${active ? '<span class="chip ok">In use</span>' : ''}</div>
-          <div class="small">By skuza · github.com/skuza-oss/vodka</div>
-        </div>
-        ${chip}
-      </div>
-      <div class="upd-grid">
-        <div><span>Installed</span><b>${esc(have)}</b>${where}</div>
-        <div><span>Newest</span><b>${esc(latestText)}</b><div class="small">${latestSub}</div></div>
-      </div>
-      ${rollNote}
-      ${progressLine(id)}
-      <div class="hstack upd-actions">${buttons.join('')}</div>
-      ${notes}
-    </div>`
+function engineCard(_id: EngineId): string {
+  return hotwireCard()
 }
 
 export function renderUpdates(): string {
-  if (!checkedOnce && !ONLINE.some(e => state[e].checking)) void refreshUpdates(true)
+  if (!checkedOnce) void refreshUpdates(true)
   if (!hw.info && !hw.error && !hw.checking) void checkHotwire()
   const running = S.process?.active ? '<div class="small warn-text" style="margin-bottom:10px">Close the game to install updates.</div>' : ''
   if (easy()) {
@@ -522,50 +409,9 @@ on.action['eng-bundled'] = async () => {
   afterChange()
 }
 
-on.action['eng-notes'] = t => {
-  const id = t.dataset.engine as EngineId
-  state[id].showNotes = !state[id].showNotes
-  redraw()
-}
-
 on.action['eng-page'] = t => {
   const url = t.dataset.url ?? ''
   if (url.startsWith('https://github.com/') || url.startsWith('https://git.gtahub.st/')) void invoke('open_release_page', { url }).catch(error => notice(error, true))
-}
-
-on.action['eng-update'] = t => {
-  const id = t.dataset.engine as EngineId
-  const rel = state[id].latest
-  void run(id, `Updating ${ENGINE_INFO[id].name}...`, async () => {
-    const after = await invoke<Installed>('engine_update', { engine: id, exe: exeFor(id), gpu: gpu(), includeTest: includeTest() })
-    state[id].installed = after
-    notice(`${ENGINE_INFO[id].name} is now ${after.version ? 'v' + after.version : (rel ? 'v' + rel.version : 'updated')}. The first start may rebuild shaders; check Mods & DLLs if the game asks for files.`)
-  })
-}
-
-on.action['eng-rollback'] = async t => {
-  const id = t.dataset.engine as EngineId
-  const inst = state[id].installed
-  if (!(await confirmDialog(`Roll back ${ENGINE_INFO[id].name}?`, `Go back to ${inst?.previous ?? 'the earlier version'}? The current version is kept, so you can switch forward again the same way. Saves and settings aren't touched.`, 'Roll back'))) return
-  void run(id, 'Rolling back...', async () => {
-    const after = await invoke<Installed>('engine_rollback', { engine: id, exe: exeFor(id), gpu: gpu() })
-    state[id].installed = after
-    notice(`${ENGINE_INFO[id].name} is back to ${after.version ? 'v' + after.version : 'the earlier version'}.`)
-  })
-}
-
-on.action['eng-download'] = async t => {
-  const id = t.dataset.engine as EngineId
-  const picked = await open({ directory: true, multiple: false, title: `Where should ${ENGINE_INFO[id].name} go? Hotwire makes a Vodka folder inside the one you pick.` })
-  if (typeof picked !== 'string') return
-  const rel = state[id].latest
-  if (rel && !(await confirmDialog(`Download ${ENGINE_INFO[id].name}?`, `v${rel.version}, about ${size(rel.full.bytes)}, goes into a new folder in:\n${picked}`, 'Download'))) return
-  void run(id, `Downloading ${ENGINE_INFO[id].name}...`, async () => {
-    const exe = await invoke<string>('engine_download', { engine: id, parent: picked, gpu: gpu(), includeTest: includeTest() })
-    await useExe(id, exe)
-    const tail = id === engine() ? 'Get the upscaler files on Mods & DLLs, then press Play.' : `Switch to it on the Play page when you want to use it.`
-    notice(`${ENGINE_INFO[id].name} is installed in ${exe.replace(/\\[^\\]+$/, '')}. ${tail}`)
-  })
 }
 
 on.action['eng-locate'] = async t => {
@@ -579,12 +425,6 @@ on.action['eng-locate'] = async t => {
 
 on.toggle['upd'] = async (_t, value, key) => {
   if (key === 'autoCheckUpdates') S.config.autoCheckUpdates = value === '1'
-  if (key === 'includeTestBuilds') {
-    S.config.includeTestBuilds = value === '1'
-    await saveConfig()
-    await refreshUpdates(true)
-    return
-  }
   await saveConfig()
   redraw()
 }

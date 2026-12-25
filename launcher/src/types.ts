@@ -97,7 +97,7 @@ export interface Config {
   easyMode?: boolean
 }
 
-export type EngineId = 'hotwire' | 'vodka'
+export type EngineId = 'hotwire'
 
 export interface Definition {
   key: string

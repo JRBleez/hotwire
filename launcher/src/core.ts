@@ -63,16 +63,11 @@ export const ENGINE_INFO: Record<EngineId, { name: string; exe: string; short: s
     short: 'Hotwire\'s own engine. Based on VODKA, with quality-of-life features from LarpCity and features you won\'t find anywhere else. Included with Hotwire.',
     tip: 'hotwire-core: based on VODKA by skuza, with quality-of-life features from LarpCity and Hotwire\'s own, such as separate keys for each situation and a native PC mouse. It ships beside Hotwire.exe and updates with Hotwire.',
   },
-  vodka: {
-    name: 'VODKA',
-    exe: 'vodka.exe',
-    short: 'Plain VODKA, kept as a backup. Switch to it if something isn\'t working right on Hotwire\'s engine.',
-    tip: 'VODKA by skuza. Its keys live in bindings.ini.',
-  },
 }
 
+/** Hotwire runs on its own engine only. */
 export function engine(): EngineId {
-  return S.config?.engine === 'vodka' ? 'vodka' : 'hotwire'
+  return 'hotwire'
 }
 
 /** The active engine reads Hotwire's hotwire-controls.ini (separate keys per situation)

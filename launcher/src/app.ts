@@ -162,7 +162,7 @@ function renderSetupSteps(): string {
   const x = st('larpExe')
   const steps: [keyof Paths, string, string, string][] = [
     ['gameDir', 'Choose your game folder', 'The folder with game_scarlett_master.exe in it', 'Choose folder'],
-    ['larpExe', `Find ${ENGINE_INFO[engine()].exe}`, engine() === 'hotwire' ? 'In the engine folder next to Hotwire.exe (engine\\hotwire-core.exe). Its data and cache are filled in for you.' : 'The vodka.exe in your VODKA folder. Its data and cache are filled in for you.', 'Browse'],
+    ['larpExe', `Find ${ENGINE_INFO[engine()].exe}`, 'In the engine folder next to Hotwire.exe (engine\\hotwire-core.exe). Its data and cache are filled in for you.', 'Browse'],
     ['dataDir', 'Data folder (saves and settings)', 'Usually filled in for you from the engine\'s folder', 'Choose folder'],
     ['cacheDir', 'Shader cache folder', 'Usually filled in for you from the engine\'s folder', 'Choose folder'],
   ]
@@ -280,35 +280,6 @@ function renderPlay(): string {
     ${renderSteamSection()}`
 }
 
-async function switchEngine(next: EngineId): Promise<void> {
-  const current = engine()
-  if (next === current) return
-  if (S.process?.active) { notice('Close the game before switching engines.', true); return }
-  if (settingsDirty() || controlsDirty()) {
-    if (!(await confirmDialog('Unsaved changes', 'Game settings or controls have changes that are not saved. Switch engines and lose them?', 'Switch anyway'))) return
-  }
-  S.config.enginePaths = { ...(S.config.enginePaths ?? {}), [current]: structuredClone(S.config.paths) }
-  const saved = S.config.enginePaths[next]
-  S.config.engine = next
-  S.config.paths = saved ? structuredClone(saved) : { gameDir: S.config.paths.gameDir, larpExe: '', dataDir: '', cacheDir: '', bindings: '', shaderReplace: '' }
-  if (!saved && next === 'hotwire') {
-    // Hotwire's engine comes with Hotwire: fill in its program, data and cache.
-    try {
-      const d = await invoke<Paths>('engine_defaults', { engine: next, exe: '' })
-      S.config.paths = { ...S.config.paths, larpExe: d.larpExe, dataDir: d.dataDir, cacheDir: d.cacheDir }
-    } catch { /* the setup steps ask */ }
-  }
-  await saveConfig()
-  resetSettingsState()
-  forgetControls()
-  forgetMods()
-  S.packages = []
-  S.checks = []
-  await refreshReady()
-  notice(saved || S.ready ? `Switched to ${ENGINE_INFO[next].name}.` : `Switched to ${ENGINE_INFO[next].name}. Point Hotwire at ${ENGINE_INFO[next].exe} and it fills in the rest.`)
-  render()
-}
-
 async function pickPath(key: keyof Paths): Promise<void> {
   const isExe = key === 'larpExe'
   const isIni = key === 'bindings'
@@ -394,13 +365,10 @@ async function findSaves(extra?: string): Promise<void> {
   savesLoading = true
   if (S.page === 'saves') render()
   const found = new Map<string, SaveSource>()
-  const otherId: EngineId = engine() === 'hotwire' ? 'vodka' : 'hotwire'
-  const other = S.config.enginePaths?.[otherId]?.dataDir
-  for (const ex of [undefined, other, extra].filter((v, i) => i === 0 || v)) {
+  for (const ex of [undefined, extra].filter((v, i) => i === 0 || v)) {
     try {
       for (const s of await invoke<SaveSource[]>('find_saves', { dataDir: S.config.paths.dataDir, extra: ex ?? null })) {
-        const label = ex && ex === other ? `${ENGINE_INFO[otherId].name} (Hotwire)` : s.label
-        found.set(s.dataDir.toLowerCase(), { ...s, label })
+        found.set(s.dataDir.toLowerCase(), s)
       }
     } catch { /* ignore */ }
   }
@@ -902,7 +870,6 @@ on.action['win-close'] = async () => {
   if ((settingsDirty() || controlsDirty()) && !(await confirmDialog('Unsaved changes', 'Some game settings or controls are changed but not saved. Close anyway and lose them?', 'Close anyway'))) return
   await getCurrentWindow().close()
 }
-on.action.engine = t => switchEngine((t.dataset.engine as EngineId) ?? 'vodka')
 on.action.pick = t => pickPath(t.dataset.key as keyof Paths)
 on.action['clear-path'] = async t => { S.config.paths[t.dataset.key as keyof Paths] = ''; forgetControls(); await saveConfig(); await refreshReady(); render() }
 on.action.play = () => startProcess('play')
@@ -1238,9 +1205,6 @@ async function main(): Promise<void> {
     }
   }).catch(() => undefined)
   await refreshReady()
-  // Hotwire: one engine now. A setup left on VODKA moves to Hotwire's engine (its own paths
-  // are kept, so saves can still be imported from the VODKA folder on the Saves page).
-  if (S.config.engine === 'vodka') await switchEngine('hotwire')
   render()
   if (!S.config.creditsSeen) showWelcomeCredits()
   window.addEventListener('hotwire:paths-changed', () => { void refreshReady().then(() => render()) })
