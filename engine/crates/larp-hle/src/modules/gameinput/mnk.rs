@@ -3407,9 +3407,11 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     // Hotwire: the keys for this situation (the same set throughout with a VODKA bindings.ini);
     // the weapon wheel on foot has its own on top of the On foot keys.
     // Shops and the wardrobe have theirs too.
-    let sb = if in_world && radial_wheel && matches!(seat, Seat::None | Seat::Passenger) {
+    // Hotwire: the wheel's own keys in every seat (in a vehicle over the Driving or Flying ones).
+    let wheel_keys = in_world && radial_wheel && seat != Seat::DronePilot;
+    let sb = if wheel_keys {
         hotwire::note_shops(false);
-        b.wheel()
+        b.wheel(seat)
     } else if !in_world && super::menumouse::in_shop() {
         hotwire::note_wheel(false);
         b.shops()
@@ -3421,8 +3423,8 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     // Hotwire: a key held when the key set changes (a shop or menu closing, the weapon wheel
     // opening, getting in a car) and meaning something else in the new set is ignored there
     // until let go: Esc held to leave a shop (Back) doesn't then pause (Esc in the world).
-    let set_tag: u16 = if in_world && radial_wheel && matches!(seat, Seat::None | Seat::Passenger) {
-        1
+    let set_tag: u16 = if wheel_keys {
+        if matches!(seat, Seat::None | Seat::Passenger) { 1 } else { 8 + seat as u16 }
     } else if !in_world && super::menumouse::in_shop() {
         2
     } else if !in_world {
@@ -3480,7 +3482,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     };
     caps.show();
     // Hotwire: a menu's, a shop's or the weapon wheel's prompts name its own keys.
-    larp_game::prompts::show_caps_in(if in_world && radial_wheel && matches!(seat, Seat::None | Seat::Passenger) {
+    larp_game::prompts::show_caps_in(if wheel_keys {
         larp_game::prompts::CapsIn::Wheel
     } else if in_world {
         larp_game::prompts::CapsIn::World
@@ -3511,10 +3513,9 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     walk_stick(&mut pad, b, foot_gameplay, context, rs_mouse_held, walk_held);
     let sample = m.finish_sample(pad, on_foot && !unlocked);
     // Hotwire: what the weapon wheel is sent, and which key set it got (diagnostics). The
-    // wheel's own keys are used on foot and as a passenger; in a driver's seat the Driving
-    // keys stay.
+    // wheel's own keys are used in every seat (over the Driving or Flying keys in a vehicle).
     if in_world && radial_wheel {
-        let own = matches!(seat, Seat::None | Seat::Passenger);
+        let own = wheel_keys && b.hotwire.is_some();
         hotwire::note_wheel_seat(Some((actual_seat, seat, own)));
         if own {
             hotwire::note_wheel_buttons(sample.pad.buttons);

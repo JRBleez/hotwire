@@ -23,6 +23,10 @@ pub(super) struct Situations {
     map: Bindings,
     /// The weapon wheel open on foot.
     wheel: Bindings,
+    /// The weapon wheel open in a driver's seat (its keys over the Driving ones).
+    wheel_driving: Bindings,
+    /// The weapon wheel open in a pilot's seat (its keys over the Flying ones).
+    wheel_flying: Bindings,
     /// Shops and the wardrobe.
     shops: Bindings,
 }
@@ -63,6 +67,12 @@ pub(super) fn parse(file: &str, live: bool) -> Result<Bindings, String> {
         menus: read(Section::Menus)?,
         map: decode_bindings(&controls.map_text()).map(|(b, ..)| b).map_err(|e| format!("Map: {e}"))?,
         wheel: read(Section::Wheel)?,
+        wheel_driving: decode_bindings(&controls.wheel_over_text(Section::Driving))
+            .map(|(b, ..)| b)
+            .map_err(|e| format!("Weapon wheel in a vehicle: {e}"))?,
+        wheel_flying: decode_bindings(&controls.wheel_over_text(Section::Flying))
+            .map(|(b, ..)| b)
+            .map_err(|e| format!("Weapon wheel in an aircraft: {e}"))?,
         shops: read(Section::Shops)?,
     }));
     Ok(foot)
@@ -99,10 +109,17 @@ impl Bindings {
         self.hotwire.as_ref().map_or(self, |h| &h.shops)
     }
 
-    /// The key set while the weapon wheel is open on foot (a VODKA `bindings.ini`: its one set).
-    pub(super) fn wheel(&self) -> &Bindings {
+    /// The key set while the weapon wheel is open in this seat (a VODKA `bindings.ini`: its one
+    /// set). On foot and as a passenger the wheel's keys over the On foot ones; in a driver's or
+    /// pilot's seat over the Driving or Flying ones.
+    pub(super) fn wheel(&self, seat: Seat) -> &Bindings {
         note_wheel(true);
-        self.wheel_set()
+        let Some(h) = &self.hotwire else { return self };
+        match seat {
+            Seat::Driver | Seat::BoatDriver => &h.wheel_driving,
+            Seat::AircraftPilot => &h.wheel_flying,
+            Seat::None | Seat::Passenger | Seat::DronePilot => &h.wheel,
+        }
     }
 
     /// The same, without noting that it's in use (for the prompts' key caps).
@@ -145,7 +162,7 @@ pub(super) fn note_wheel_seat(open: Option<(Seat, Seat, bool)>) {
                 ?actual,
                 ?keys,
                 wheel_keys = own,
-                "hotwire: weapon wheel open (wheel_keys=false: the Driving or Flying keys are in use)"
+                "hotwire: weapon wheel open (wheel_keys=false: VODKA's own keys, no Hotwire key file)"
             );
         }
     }
@@ -230,7 +247,7 @@ pub(crate) fn situation_native_actions(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{lean_key, vk_name, A, RIGHT, LEFT_SHOULDER, LEFT_STICK, RIGHT_SHOULDER, X, Y};
+    use super::super::{lean_key, vk_name, A, RIGHT, LEFT_SHOULDER, LEFT_STICK, RIGHT_SHOULDER, UP, X, Y};
     use super::*;
 
     #[test]
@@ -313,7 +330,7 @@ mod tests {
     #[test]
     fn the_weapon_wheel_has_its_own_keys_on_top_of_the_on_foot_ones() {
         let foot = parse(&table::default_text(), false).unwrap();
-        let wheel = foot.wheel();
+        let wheel = foot.wheel(Seat::None);
         let pressing = |b: &Bindings, bit: u32| -> Vec<u8> {
             b.buttons.iter().filter(|&&(_, x)| x == bit).map(|&(vk, _)| vk).collect()
         };
@@ -342,8 +359,31 @@ mod tests {
         }
         assert!(!old.contains("[Weapon wheel]") && !old.contains("use_item"));
         let foot = parse(&old, false).unwrap();
-        assert_eq!(pressing(foot.wheel(), A), [b'E', 0x0D]);
-        assert!(pressing(foot.wheel(), RIGHT_SHOULDER).contains(&0x10), "the wheel's defaults: Shift switches");
+        assert_eq!(pressing(foot.wheel(Seat::None), A), [b'E', 0x0D]);
+        assert!(pressing(foot.wheel(Seat::None), RIGHT_SHOULDER).contains(&0x10), "the wheel's defaults: Shift switches");
+    }
+
+    #[test]
+    fn the_weapon_wheel_in_a_car_takes_its_own_keys_over_the_driving_ones() {
+        let foot = parse(&table::default_text(), false).unwrap();
+        let pressing = |b: &Bindings, bit: u32| -> Vec<u8> {
+            b.buttons.iter().filter(|&&(_, x)| x == bit).map(|&(vk, _)| vk).collect()
+        };
+        for seat in [Seat::Driver, Seat::BoatDriver] {
+            let wheel = foot.wheel(seat);
+            // Shift switches weapons / items (RB) and no longer leans.
+            assert!(pressing(wheel, RIGHT_SHOULDER).contains(&0x10), "Shift switches weapons / items");
+            assert!(!wheel.lean.iter().flatten().any(|&k| k == 0x10), "Shift doesn't lean with the wheel open");
+            // Left click steps to the item on the left (LT), right click to the right (RT).
+            assert!(wheel.axes[0].contains(&0x01) && !wheel.axes[0].contains(&0x02));
+            assert!(wheel.axes[1].contains(&0x02) && !wheel.axes[1].contains(&0x01));
+            // E selects, the mouse wheel changes the wear style, W / S still drive.
+            assert!(pressing(wheel, A).contains(&b'E'));
+            assert!(pressing(wheel, UP).contains(&super::super::WHEEL_UP));
+            assert!(wheel.axes[5].contains(&b'W') && wheel.axes[4].contains(&b'S'));
+        }
+        // Out of the wheel the Driving keys are as they were: Shift leans.
+        assert!(foot.situation(Seat::Driver, false).lean.iter().flatten().any(|&k| k == 0x10));
     }
 
     #[test]

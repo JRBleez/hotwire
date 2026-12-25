@@ -86,7 +86,7 @@ impl Section {
             Section::Flying => "In the pilot's seat of planes and helicopters.",
             Section::Menus => "The pause menu, Settings and the map. Your On foot keys work here too (so the game's prompts stay right); a key set here takes over.",
             Section::Everywhere => "These work in every situation. A situation that uses the same key for something else wins.",
-            Section::Wheel => "While the weapon wheel is open on foot, on every panel (weapons, outfits, masks...). Your On foot keys work here too; a key set here takes over.",
+            Section::Wheel => "While the weapon wheel is open, on every panel (weapons, outfits, masks...). On foot your On foot keys work here too, in a vehicle your Driving or Flying keys; a key set here takes over.",
             Section::Shops => "Gun stores, clothing stores and your wardrobe. Your On foot keys work here too; a key set here takes over.",
         }
     }
@@ -685,6 +685,57 @@ impl Controls {
                 // (boat jump, Auto Drive) when it presses X too.
                 if situation == Section::Driving && name == "X" {
                     for k in self.keys(Section::Driving, "handbrake").to_vec() {
+                        add(k, &mut keys);
+                    }
+                }
+            }
+            if VODKA_SINGLE.contains(&name) {
+                keys.truncate(1);
+            }
+            let value = if keys.is_empty() { "none".to_owned() } else { keys.join(", ") };
+            out.push_str(&format!("{name} = {value}\n"));
+        }
+        out
+    }
+
+    /// The weapon wheel open in a vehicle (`base`: Driving or Flying) as a complete VODKA
+    /// bindings text: the wheel's own keys first, then the vehicle's (with its Everywhere
+    /// keys) where the wheel doesn't use the key. So Shift switches weapons / items there too
+    /// instead of leaning, the clicks step through items, and W / S / A / D still drive.
+    pub fn wheel_over_text(&self, base: Section) -> String {
+        let wheel_used = self.used_in(Section::Wheel);
+        let base_used = self.used_in(base);
+        let mut out = String::from("# Made by Hotwire from hotwire-controls.ini (weapon wheel in a vehicle)\n");
+        for (name, default) in SETTINGS {
+            let value = self.settings.get(name).map_or(*default, String::as_str);
+            out.push_str(&format!("{name} = {value}\n"));
+        }
+        for &name in VODKA_NAMES {
+            let mut keys: Vec<String> = Vec::new();
+            let add = |k: String, keys: &mut Vec<String>| {
+                if !keys.iter().any(|o| same_key(o, &k)) {
+                    keys.push(k);
+                }
+            };
+            if NATIVE.contains(&name) {
+                for a in ACTIONS.iter().filter(|a| a.out == Out::Pad(name)) {
+                    for k in &self.binds[&(a.section, a.id)] {
+                        add(k.clone(), &mut keys);
+                    }
+                }
+            } else {
+                for k in self.pressing(Section::Wheel, name) {
+                    add(k, &mut keys);
+                }
+                let everywhere = self.pressing(Section::Everywhere, name)
+                    .into_iter()
+                    .filter(|k| !base_used.iter().any(|u| same_key(u, k)));
+                let mut vehicle: Vec<String> = self.pressing(base, name).into_iter().chain(everywhere).collect();
+                if base == Section::Driving && name == "X" {
+                    vehicle.extend(self.keys(Section::Driving, "handbrake").to_vec());
+                }
+                for k in vehicle {
+                    if !wheel_used.iter().any(|u| same_key(u, &k)) {
                         add(k, &mut keys);
                     }
                 }
