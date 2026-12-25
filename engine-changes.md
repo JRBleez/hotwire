@@ -4,6 +4,11 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **Moving the mouse in a shop steps the selection** (`gameinput/menumouse.rs`, `hold_in_shop` / `shop_motion`): the
+  Pay 'n' Spray, mod shops, wardrobe and gun stores report no item positions, so there is nothing to hover yet. Until
+  the real pointer, mouse motion is read each poll (the hidden pointer goes back to the middle) and each twelfth of
+  the window's height is one D-pad step: up / down through rows (with the wheel's queue), left / right across colour
+  grids (paced the same way). Only the stronger axis counts. `HOTWIRE_SHOP_STEP_PX` sets the step size.
 - **NVIDIA shader heap and own shader cache** (`larp-gpu/src/nvprofile.rs`, `apps/larp/src/main.rs`, `larp-gpu/src/drivercache.rs`):
   the heap setting (0x001ABC0F) is a size in bytes and is now only raised (never OR-ed, which turned 2048 into 0xC0000000).
   `nvprofile --heap-mb 1024|2048` sets it, `--isolate-cache` moves the driver's shader cache for the engine to

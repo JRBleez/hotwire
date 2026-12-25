@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::RECT;
 use windows_sys::Win32::UI::WindowsAndMessaging as wm;
 
-use super::{A, B, DOWN, KeyState, LEFT_SHOULDER, PadState, RIGHT, RIGHT_SHOULDER, RIGHT_STICK, UP};
+use super::{A, B, DOWN, KeyState, LEFT, LEFT_SHOULDER, PadState, RIGHT, RIGHT_SHOULDER, RIGHT_STICK, UP};
 
 /// What the mouse is for now.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -153,13 +153,72 @@ pub(crate) fn hold_in_shop(hwnd: *mut std::ffi::c_void, on: bool) {
             return;
         }
         let mut at = POINT { x: 0, y: 0 };
-        if wm::GetCursorPos(&mut at) != 0 && (at.x < tl.x || at.x >= br.x || at.y < tl.y || at.y >= br.y) {
+        let have = wm::GetCursorPos(&mut at) != 0;
+        if have && (at.x < tl.x || at.x >= br.x || at.y < tl.y || at.y >= br.y) {
             lock(&SHOP_VISIT).outside += 1;
         }
         let clip = RECT { left: tl.x + 1, top: tl.y + 1, right: br.x - 1, bottom: br.y - 1 };
         wm::ClipCursor(&clip);
-        HELD.store(true, Ordering::Relaxed);
+        // Hotwire: moving the mouse steps the shop's selection (no pointer to hover with
+        // yet): up / down through rows, left / right across colour grids. The hidden pointer
+        // goes back to the middle each poll, so it never sticks at an edge.
+        let centre = POINT { x: (tl.x + br.x) / 2, y: (tl.y + br.y) / 2 };
+        let first = !HELD.swap(true, Ordering::Relaxed);
+        if have && !first {
+            shop_motion(at.x - centre.x, at.y - centre.y, br.y - tl.y);
+        } else {
+            shop_motion_reset();
+        }
+        if have && (at.x != centre.x || at.y != centre.y) {
+            wm::SetCursorPos(centre.x, centre.y);
+        }
     }
+}
+
+/// Hotwire: mouse motion in a shop not yet a whole step (pixels; the axis it is on).
+static SHOP_REST: Mutex<(i32, i32)> = Mutex::new((0, 0));
+
+fn shop_motion_reset() {
+    *lock(&SHOP_REST) = (0, 0);
+}
+
+/// Hotwire: pixels of mouse motion per selection step in a shop: a twelfth of the window's
+/// height (120 at 1440p), or `HOTWIRE_SHOP_STEP_PX`.
+fn shop_step_px(height: i32) -> i32 {
+    static PX: std::sync::OnceLock<Option<i32>> = std::sync::OnceLock::new();
+    PX.get_or_init(|| std::env::var("HOTWIRE_SHOP_STEP_PX").ok().and_then(|v| v.trim().parse().ok()).filter(|&p| p >= 8))
+        .unwrap_or((height / 12).max(24))
+}
+
+/// Hotwire: this poll's mouse motion in a shop (screen pixels: right and down positive),
+/// as selection steps. Only the stronger axis counts, so a sideways move doesn't also
+/// scroll and the other axis's remainder is dropped.
+fn shop_motion(dx: i32, dy: i32, height: i32) {
+    if dx == 0 && dy == 0 {
+        return;
+    }
+    let step = shop_step_px(height);
+    let (x, y) = {
+        let mut rest = lock(&SHOP_REST);
+        if dx.abs() > dy.abs() {
+            rest.0 += dx;
+            rest.1 = 0;
+        } else {
+            rest.1 += dy;
+            rest.0 = 0;
+        }
+        let steps = (rest.0 / step, rest.1 / step);
+        rest.0 %= step;
+        rest.1 %= step;
+        steps
+    };
+    if (x, y) == (0, 0) {
+        return;
+    }
+    let mut ui = lock(&UI);
+    // Up on the screen is up the list (the wheel's up).
+    ui.wheel_steps = (ui.wheel_steps - y).clamp(-16, 16);
+    ui.side_steps = (ui.side_steps + x).clamp(-16, 16);
 }
 
 /// Hotwire diagnostics: a shop visit starts or ends (`shop`, each poll); its end logs what came in.
@@ -389,6 +448,11 @@ struct Ui {
     wheel_fast: bool,
     /// Hotwire: the wheel's tilt left (-) / right (+) not yet a whole notch.
     tilt_rest: i32,
+    /// Hotwire: in a shop, steps left (-) / right (+) from moving the mouse sideways
+    /// (D-pad left / right, paced like the wheel), and the press now.
+    side_steps: i32,
+    side_now: Option<(bool, Instant)>,
+    side_free_at: Option<Instant>,
     /// A left click on a menu waiting to be A: the cursor's number the
     /// screen hook has to take first, when it was clicked, and when the hook
     /// took it.
@@ -416,6 +480,9 @@ static UI: Mutex<Ui> = Mutex::new(Ui {
     wheel_free_at: None,
     wheel_fast: false,
     tilt_rest: 0,
+    side_steps: 0,
+    side_now: None,
+    side_free_at: None,
     click: None,
     shop_held: None,
 });
@@ -814,6 +881,25 @@ pub(super) fn pad(mode: UiMode, buttons_held: u32) -> PadState {
         ui.wheel_fast = ui.wheel_steps.abs() >= 2;
         ui.wheel_steps -= if up { 1 } else { -1 };
         ui.wheel_now = Some((up, now));
+    }
+    // Hotwire: steps left / right from moving the mouse in a shop, paced like the wheel.
+    let (side_pulse, side_gap) = if ui.side_steps.abs() >= 2 { (WHEEL_PULSE_FAST, WHEEL_GAP_FAST) } else { (WHEEL_PULSE, WHEEL_GAP) };
+    if let Some((_, since)) = ui.side_now
+        && now.duration_since(since) >= side_pulse
+    {
+        ui.side_now = None;
+        ui.side_free_at = Some(now + side_gap);
+    }
+    if !shop {
+        ui.side_steps = 0;
+    }
+    if ui.side_now.is_none() && ui.side_steps != 0 && ui.side_free_at.is_none_or(|t| now >= t) {
+        let right = ui.side_steps > 0;
+        ui.side_steps -= if right { 1 } else { -1 };
+        ui.side_now = Some((right, now));
+    }
+    if let Some((right, _)) = ui.side_now {
+        buttons |= if right { RIGHT } else { LEFT };
     }
     let mut pad = PadState { buttons, ..Default::default() };
     // Hotwire: the right drag on the map as the right stick, from this poll's motion
