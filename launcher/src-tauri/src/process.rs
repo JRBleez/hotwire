@@ -124,6 +124,11 @@ fn warn_foreign_shaders(config: &Config, root: &Path, output: &mut Output) {
     let Some(dir) = crate::pcsetup::resolve_shader_replace_dir(config, root) else {
         return;
     };
+    // Hotwire: with no list of the engine's own shaders every file would look foreign
+    // (the "183 foreign files" warning), so only warn when the list is there.
+    if !crate::pcsetup::knows_shipped_shaders() {
+        return;
+    }
     let audit = crate::pcsetup::audit_shader_replace(&dir);
     if audit.foreign_files.is_empty() {
         return;

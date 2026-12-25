@@ -2,7 +2,13 @@ use std::{env, fs, path::PathBuf};
 
 fn emit_shipped_shaders() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
-    let shaders_dir = manifest_dir.join("../../shaders/replace");
+    // Hotwire: the engine's shader sources live in engine/ (the VODKA subtree); a plain VODKA
+    // checkout keeps them at the top. Without them every engine shader would look foreign.
+    let shaders_dir = ["../../engine/shaders/replace", "../../shaders/replace"]
+        .into_iter()
+        .map(|p| manifest_dir.join(p))
+        .find(|p| p.is_dir())
+        .unwrap_or_else(|| manifest_dir.join("../../engine/shaders/replace"));
     println!("cargo:rerun-if-changed={}", shaders_dir.display());
 
     let mut names: Vec<String> = Vec::new();
@@ -17,7 +23,8 @@ fn emit_shipped_shaders() {
             };
             let shipped = match ext.to_ascii_lowercase().as_str() {
                 "hlsl" => path.with_extension("dxil"),
-                "views" | "interface" => path,
+                // The engine build ships these next to the compiled shaders (apps/larp/build.rs).
+                "views" | "interface" | "cbvs" | "srvs" | "tsrvs" | "tuavs" => path,
                 _ => continue,
             };
             if let Some(name) = shipped.file_name().and_then(|n| n.to_str()) {

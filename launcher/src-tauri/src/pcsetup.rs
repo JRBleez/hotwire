@@ -577,6 +577,11 @@ pub fn resolve_shader_replace_dir(config: &Config, root: &Path) -> Option<PathBu
         .find(|p| p.is_dir())
 }
 
+/// Hotwire: whether this build knows the engine's own shader file names (from engine/shaders/replace).
+pub(crate) fn knows_shipped_shaders() -> bool {
+    !SHIPPED_SHADERS.is_empty()
+}
+
 /// Audits `dir` for foreign shader-pack files (e.g. Victory/ReVictory or LarpCity packs
 /// mixed into VODKA's `shader-replace/`).
 pub fn audit_shader_replace(dir: &Path) -> ShaderPackAudit {
@@ -1087,7 +1092,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs VODKA's shaders/replace sources, which Hotwire does not vendor"]
     fn shader_replace_audit_flags_and_removes_foreign_packs() {
         assert!(!SHIPPED_SHADERS.is_empty(), "build.rs should populate SHIPPED_SHADERS");
         let temp = tempfile::tempdir().unwrap();
