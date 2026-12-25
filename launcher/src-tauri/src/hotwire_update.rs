@@ -263,13 +263,51 @@ pub fn apply(archive: File, dir: &Path) -> Result<Vec<u8>> {
 }
 
 /// Downloads, checks and installs the newest release, then starts the new Hotwire.
+/// Hotwire: the finished releases older than this copy, newest first (to go back to one).
+pub fn versions() -> Result<Vec<HotwireUpdate>> {
+    let response = client(Duration::from_secs(20))?
+        .get(format!("https://api.github.com/repos/{REPO}/releases?per_page=40"))
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .send()
+        .context("Asking GitHub for Hotwire's releases")?;
+    ensure!(response.status().is_success(), "GitHub answered HTTP {} for Hotwire's releases", response.status());
+    let releases: Vec<Release> =
+        serde_json::from_str(&response.text()?).context("Reading Hotwire's release information")?;
+    Ok(older_than(releases, INSTALLED_VERSION))
+}
+
+/// The finished releases (zip and checksums, not a draft or pre-release) older than `current`.
+fn older_than(releases: Vec<Release>, current: &str) -> Vec<HotwireUpdate> {
+    releases
+        .into_iter()
+        .filter(|r| !r.draft && !r.prerelease)
+        .map(parse)
+        .filter(|u| u.asset_url.is_some() && u.sums_url.is_some() && updater::is_newer(&u.latest, current))
+        .collect()
+}
+
+/// Hotwire: installs the older release `version` over this copy and starts it again.
+pub fn install_version(app: &AppHandle, version: &str) -> Result<()> {
+    let wanted = version.trim().trim_start_matches(['v', 'V']);
+    let info = versions()?
+        .into_iter()
+        .find(|u| u.latest == wanted)
+        .with_context(|| format!("Hotwire {wanted} isn't an older release that can be installed"))?;
+    install_release(app, &info)
+}
+
 pub fn install(app: &AppHandle) -> Result<()> {
     let info = check()?;
     if !info.available {
         bail!("Hotwire {} is the newest version", info.current);
     }
+    install_release(app, &info)
+}
+
+fn install_release(app: &AppHandle, info: &HotwireUpdate) -> Result<()> {
     let dir = install_dir()?;
-    let temp = download(app, &info, &dir)?;
+    let temp = download(app, info, &dir)?;
     progress(app, "installing", format!("Installing Hotwire {}…", info.latest), 0, None);
     let launcher = apply(temp.reopen()?, &dir)?;
     drop(temp);
@@ -287,6 +325,40 @@ pub fn install(app: &AppHandle) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn release(tag: &str, draft: bool, prerelease: bool, full: bool) -> Release {
+        let mut assets = vec![Asset { name: ASSET.into(), browser_download_url: "u".into(), size: 1 }];
+        if full {
+            assets.push(Asset { name: SUMS.into(), browser_download_url: "s".into(), size: 1 });
+        }
+        Release {
+            tag_name: tag.into(),
+            name: String::new(),
+            body: String::new(),
+            html_url: String::new(),
+            published_at: String::new(),
+            draft,
+            prerelease,
+            assets,
+        }
+    }
+
+    #[test]
+    fn only_finished_older_releases_can_be_gone_back_to() {
+        let list = older_than(
+            vec![
+                release("v0.8.4", false, false, true),
+                release("v0.8.3.41", false, false, true),
+                release("v0.8.3", false, true, true),
+                release("v0.8.2", true, false, true),
+                release("v0.8.1", false, false, false),
+                release("v0.8.0", false, false, true),
+            ],
+            "0.8.3.55",
+        );
+        let tags: Vec<&str> = list.iter().map(|u| u.latest.as_str()).collect();
+        assert_eq!(tags, ["0.8.3.41", "0.8.0"]);
+    }
 
     #[test]
     fn only_hotwires_own_files_come_out_of_the_zip() {

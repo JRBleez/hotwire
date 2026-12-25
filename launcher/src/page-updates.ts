@@ -40,9 +40,10 @@ interface EngineState {
   showNotes: boolean
 }
 
-const ENGINES: EngineId[] = ['hotwire', 'vodka']
+// Hotwire: one engine (its own, updated with Hotwire). VODKA is credited, no longer offered.
+const ENGINES: EngineId[] = ['hotwire']
 /** Engines with releases online. Hotwire's engine ships inside Hotwire's own package. */
-const ONLINE: EngineId[] = ['vodka']
+const ONLINE: EngineId[] = []
 const state: Record<EngineId, EngineState> = {
   hotwire: { checking: false, busy: '', showNotes: false },
   vodka: { checking: false, busy: '', showNotes: false },
@@ -404,17 +405,63 @@ export function renderUpdates(): string {
     ${row('Check for updates when Hotwire starts', 'Tells you when a new Hotwire is out. Nothing installs without you.', toggle('upd:autoCheckUpdates', S.config.autoCheckUpdates !== false))}`
   }
   return `
-    <p class="lead">Hotwire updates itself and its engine from its GitHub releases. VODKA, the backup, downloads and updates from its official GitHub page: every download is checked against the checksum the release publishes before anything is installed, and an update keeps the version you had so you can roll back.</p>
+    <p class="lead">Hotwire updates itself and its engine from its GitHub releases. Every download is checked against the checksums the release publishes before anything is installed.</p>
     ${running}
     ${hotwireReleaseCard()}
     ${ENGINES.map(engineCard).join('')}
     <div class="hstack" style="margin:4px 0 4px">
-      <button class="btn sm" data-action="eng-check" data-tip="Ask GitHub for the newest Hotwire and VODKA releases again"${ONLINE.some(e => state[e].checking) || hw.checking ? ' disabled' : ''}>${icons.refresh} Check again</button>
+      <button class="btn sm" data-action="eng-check" data-tip="Ask GitHub for the newest Hotwire again"${hw.checking ? ' disabled' : ''}>${icons.refresh} Check again</button>
     </div>
     <div class="section-h">Update settings</div>
-    ${row('Check for updates when Hotwire starts', 'Looks for a new Hotwire and VODKA in the background and tells you when one is out. Nothing installs without you.', toggle('upd:autoCheckUpdates', S.config.autoCheckUpdates !== false))}
-    ${row('Include test builds', 'Also offer VODKA pre-release and test versions. Newer, but they can have bugs.', toggle('upd:includeTestBuilds', !!S.config.includeTestBuilds))}
-    <div class="small" style="margin-top:8px">VODKA updates replace only its own program files; mods, runtimes, saves and settings stay. After an update, the first start may rebuild shaders.</div>`
+    ${row('Check for updates when Hotwire starts', 'Looks for a new Hotwire in the background and tells you when one is out. Nothing installs without you.', toggle('upd:autoCheckUpdates', S.config.autoCheckUpdates !== false))}
+    ${olderVersionsCard()}`
+}
+
+/* Hotwire: going back to an older Hotwire release (Advanced only). */
+const older = { list: null as HotwireUpdate[] | null, loading: false, error: '', busy: '' }
+
+function olderVersionsCard(): string {
+  const gameRunning = !!S.process?.active
+  let body: string
+  if (older.loading) body = '<div class="small">Asking GitHub for Hotwire\'s releases…</div>'
+  else if (older.error) body = `<div class="small warn-text">${esc(older.error)}</div>`
+  else if (!older.list) body = `<button class="btn sm" data-action="older-load">${icons.refresh} Show older versions</button>`
+  else if (!older.list.length) body = '<div class="small">No older release to go back to.</div>'
+  else body = older.list.map(v => `<div class="row"><div><b>Hotwire ${esc(v.latest)}</b><div class="small">${esc(v.published ? v.published.slice(0, 10) : '')}${v.page ? ` · <a href="#" data-action="eng-page" data-url="${esc(v.page)}" style="color:var(--fg)">notes</a>` : ''}</div></div>
+      <button class="btn sm" data-action="older-install" data-version="${esc(v.latest)}"${gameRunning || older.busy ? ' disabled' : ''}>${older.busy === v.latest ? 'Installing…' : 'Install this version'}</button></div>`).join('')
+  return `<div class="section-h">Go back to an older version</div>
+    <div class="card">
+      <div class="small" style="margin-bottom:10px">If a new Hotwire gives you trouble, install an earlier release over this one (Hotwire and its engine together). Your settings, saves, controls and mods stay. The Update button brings you back to the newest.</div>
+      ${body}
+    </div>`
+}
+
+on.action['older-load'] = async () => {
+  older.loading = true
+  older.error = ''
+  redraw()
+  try {
+    older.list = await invoke<HotwireUpdate[]>('hotwire_versions')
+  } catch (error) {
+    older.error = errorText(error)
+  }
+  older.loading = false
+  redraw()
+}
+
+on.action['older-install'] = async t => {
+  const version = t.dataset.version ?? ''
+  if (!version || older.busy) return
+  if (!(await confirmDialog('Go back to an older Hotwire', `Install Hotwire ${version} over this copy? Hotwire restarts afterwards. Settings, saves, controls and mods stay.`, 'Install'))) return
+  older.busy = version
+  redraw()
+  try {
+    await invoke<void>('hotwire_install_version', { version })
+  } catch (error) {
+    notice(error, true)
+  }
+  older.busy = ''
+  redraw()
 }
 
 /* ---------------------------------------------------------------- actions */

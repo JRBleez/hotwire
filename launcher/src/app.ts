@@ -30,7 +30,7 @@ const PAGES: { id: PageId; name: string; icon: string; sub: string }[] = [
   { id: 'controls', name: 'Controls', icon: icons.keyboard, sub: 'Keyboard and mouse keys for the engine you play on.' },
   { id: 'saves', name: 'Saves', icon: icons.save, sub: 'Bring your story saves over from other launchers.' },
   { id: 'mods', name: 'Mods & DLLs', icon: icons.puzzle, sub: 'Upscaler and frame-generation files, and mods.' },
-  { id: 'updates', name: 'Updates', icon: icons.refresh, sub: 'Hotwire\'s engine, and the VODKA backup.' },
+  { id: 'updates', name: 'Updates', icon: icons.refresh, sub: 'Hotwire and its engine, and older versions.' },
   { id: 'tools', name: 'Tools', icon: icons.wrench, sub: 'PC checks, folders, launch options, look and logs.' },
   { id: 'credits', name: 'Credits', icon: icons.heart, sub: 'Hotwire runs on other people\'s work. Here they are.' },
 ]
@@ -83,7 +83,7 @@ function drawChrome(): void {
   const ms = el('mode-switch')
   if (ms) {
     const b = (on: boolean, name: string, tip: string) => `<button data-action="mode" data-value="${on ? 'easy' : 'advanced'}" aria-pressed="${easy() === on}" data-tip="${esc(tip)}">${name}</button>`
-    ms.innerHTML = `<div class="seg mode-seg">${b(true, 'Easy', 'The basics: play, recommended settings, controls, saves and updates.')}${b(false, 'Advanced', 'Everything: every game setting, launch options, PC checks, logs and the VODKA engine.')}</div>`
+    ms.innerHTML = `<div class="seg mode-seg">${b(true, 'Easy', 'The basics: play, recommended settings, controls, saves and updates.')}${b(false, 'Advanced', 'Everything: every game setting, launch options, PC checks, logs and older versions.')}</div>`
   }
   const info = ENGINE_INFO[engine()]
   const se = el('side-engine')
@@ -154,14 +154,6 @@ function playButton(): string {
   }
   return `<button class="play-btn" data-action="play"${S.ready ? '' : ' disabled'} data-tip="${S.ready ? 'Start GTA VI on ' + esc(ENGINE_INFO[engine()].name) : 'Finish the setup steps first'}">${icons.play}<span>PLAY</span></button>
     <button class="btn" data-action="shaders"${S.ready ? '' : ' disabled'} data-tip="Builds the shader cache ahead of time, so the first start stutters less. Optional.">Prepare shaders</button>`
-}
-
-function renderEngineCard(): string {
-  const cur = engine()
-  const opt = (id: EngineId) => `<button class="engine-opt" data-action="engine" data-engine="${id}" aria-pressed="${id === cur}" data-tip="${esc(ENGINE_INFO[id].tip)}">
-      <strong><span class="radio"></span>${esc(ENGINE_INFO[id].name)}</strong><small>${esc(ENGINE_INFO[id].short)}</small></button>`
-  return `<div class="section-h">Engine</div><div class="engine-pick">${opt('hotwire')}${opt('vodka')}</div>
-    <div class="small" style="margin-top:6px">Play on Hotwire's engine. VODKA is the backup if a Hotwire build ever gives you trouble. Switch any time; your game folder carries over.</div>`
 }
 
 function renderSetupSteps(): string {
@@ -280,11 +272,11 @@ function renderPlay(): string {
     </section>
     ${S.ready ? '' : renderSetupSteps()}
     ${renderNvHeap()}
-    ${simple ? renderSavesHint() : renderEngineCard()}
+    ${renderPlayTuning()}
+    ${renderSavesHint()}
     <div class="section-h">Quick options</div>
     <div class="grid2">${quick.join('')}</div>
     ${simple ? '' : `<div class="small" style="margin-top:10px">More in <a href="#" data-action="page" data-page="settings" style="color:var(--fg)">Game settings</a> and <a href="#" data-action="page" data-page="tools" style="color:var(--fg)">Tools → Launch options</a>.</div>`}
-    ${renderPlayTuning()}
     ${renderSteamSection()}`
 }
 
@@ -961,7 +953,7 @@ on.action.mode = async t => {
   if (next === easy()) return
   S.config.easyMode = next
   await saveConfig().catch(() => undefined)
-  notice(next ? 'Easy mode: just the basics. Switch to Advanced in the sidebar for every setting and tool.' : 'Advanced mode: every setting, tool and the VODKA engine.')
+  notice(next ? 'Easy mode: just the basics. Switch to Advanced in the sidebar for every setting and tool.' : 'Advanced mode: every setting and tool.')
   render()
 }
 on.action['tune-apply'] = async () => {
@@ -1246,6 +1238,9 @@ async function main(): Promise<void> {
     }
   }).catch(() => undefined)
   await refreshReady()
+  // Hotwire: one engine now. A setup left on VODKA moves to Hotwire's engine (its own paths
+  // are kept, so saves can still be imported from the VODKA folder on the Saves page).
+  if (S.config.engine === 'vodka') await switchEngine('hotwire')
   render()
   if (!S.config.creditsSeen) showWelcomeCredits()
   window.addEventListener('hotwire:paths-changed', () => { void refreshReady().then(() => render()) })
