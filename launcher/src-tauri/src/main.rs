@@ -13,6 +13,7 @@ mod hardware;
 mod mods;
 mod pcsetup;
 mod tuning;
+mod picture;
 mod process;
 mod runtimes;
 mod settings;
@@ -656,6 +657,12 @@ async fn pc_checks(state: State<'_, Launcher>, config: Config, console: String, 
         .map_err(|error| error.to_string())
 }
 
+/// Hotwire: the picture levels (Console, Sharp, Pro) and the settings each sets.
+#[tauri::command]
+fn picture_levels() -> Vec<picture::Level> {
+    picture::levels()
+}
+
 /// Hotwire: the recommended settings for this PC (Tools → Recommended for this PC).
 #[tauri::command]
 async fn pc_tuning(config: Config, values: settings::Values) -> Reply<tuning::Tuning> {
@@ -820,6 +827,7 @@ fn main() {
             load_settings,
             save_settings,
             pc_tuning,
+            picture_levels,
             load_bindings,
             save_bindings,
             reset_bindings,

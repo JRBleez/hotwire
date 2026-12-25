@@ -4,6 +4,11 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **Headlight and lamp shadow ripples** (`larp-gpu/src/pipeline/hotwire_d16.rs`, `pipeline/host.rs`): the title's 16-bit
+  depth with stencil (format 118) is hosted as 24-bit depth, so its constant depth bias was 256 times too small and
+  surfaces shadowed themselves. Pipelines on that format now get the bias in 24-bit steps (slope bias and clamp
+  unchanged); their cache name gains ` hotwire-d16-bias`, so only those pipelines rebuild. Adapted from
+  larp-more-better v0.8.1 (Beer). `HOTWIRE_D16_BIAS=0` or `LARP_D16_BIAS=0` turns it off.
 - **Shops: tabs on the arrow keys, W / A / S / D move** (`hotwire_controls.rs`: Shops & wardrobe `tab_left` /
   `tab_right` default Left / Right, `left` / `right` default A / D, so colour grids move on W / A / S / D). While shop
   tab keys are set, the On foot LB / RB keys (Tab, the cover key) no longer switch shop tabs (`vodka_text`). The menu

@@ -42,7 +42,8 @@ impl Machine {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Change {
-    /// `setting` (settings.ini) or `launch` (the launcher's launch options).
+    /// `setting` (settings.ini), `launch` (the launcher's launch options) or `picture` (a
+    /// picture level, `picture.rs`: `to` is its id).
     pub place: &'static str,
     pub key: &'static str,
     pub label: &'static str,
@@ -113,6 +114,7 @@ pub fn plan(m: &Machine, values: &Values, launch: &LaunchOptions, screen: Option
         changes.push(Change { place: "setting", key, label, from, to: to.to_owned(), why });
     };
 
+    let mut picture = None;
     if vram > 0.0 {
         // Texture detail: the biggest share of video memory.
         let texture = cur("texture_detail");
@@ -152,6 +154,30 @@ pub fn plan(m: &Machine, values: &Values, launch: &LaunchOptions, screen: Option
             }
         }
 
+        // Picture level: Sharp spends video memory (not GPU time) on texture detail, so 12 GB
+        // cards and up get it; smaller cards are better at the console's own.
+        let level = crate::picture::current(values);
+        let label = |id: Option<&str>| id.map_or("Custom", crate::picture::label).to_owned();
+        if vram >= 11.0 && level == Some("console") {
+            picture = Some(Change {
+                place: "picture",
+                key: "picture",
+                label: "Picture",
+                from: label(level),
+                to: "sharp".into(),
+                why: format!("Sharper textures on people, cars, props and signs at the same frame rate, using some of this {gb} GB card's spare video memory."),
+            });
+        } else if vram < 11.0 && matches!(level, Some("sharp" | "pro")) {
+            picture = Some(Change {
+                place: "picture",
+                key: "picture",
+                label: "Picture",
+                from: label(level),
+                to: "console".into(),
+                why: format!("Sharp and Pro need more video memory than a {gb} GB card has spare."),
+            });
+        }
+
         // The extras that cost the most memory and GPU time, for 16 GB cards.
         if vram < 15.0 {
             for (key, label, what) in [
@@ -167,6 +193,7 @@ pub fn plan(m: &Machine, values: &Values, launch: &LaunchOptions, screen: Option
         }
     }
 
+    changes.extend(picture);
     let console = if vram >= 11.0 { "series-x" } else { "series-s" };
     let console_after = if vram > 0.0 { console } else { launch.console.as_str() };
     let mut launch_change = |key: &'static str, label: &'static str, from: String, to: String, why: String| {
@@ -288,8 +315,12 @@ mod tests {
         let m = card("NVIDIA GeForce RTX 4070 Ti SUPER", 15.6);
         let v = values(&[("texture_detail", "full"), ("frame_generation", "2x"), ("frame_generator", "dlss")]);
         let t = plan(&m, &v, &launch("series-x"), Some((2560, 1440)), SIZES);
-        assert!(t.changes.is_empty(), "{:?}", t.changes);
+        let keys: Vec<_> = t.changes.iter().map(|c| (c.key, c.to.as_str())).collect();
+        assert_eq!(keys, [("picture", "sharp")], "only the free texture upgrade");
         assert!(t.notes.is_empty());
+        let mut sharp = v.clone();
+        sharp.extend(crate::picture::changes("sharp").unwrap());
+        assert!(plan(&m, &sharp, &launch("series-x"), Some((2560, 1440)), SIZES).changes.is_empty());
     }
 
     #[test]

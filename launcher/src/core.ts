@@ -14,7 +14,7 @@ import type {
   Paths,
   ProcessStatus,
   RuntimeProgress,
-  DisplayInfo, SetupCheck, Tuning,
+  DisplayInfo, PictureLevel, SetupCheck, Tuning,
   Theme,
   Values,
 } from './types'
@@ -47,6 +47,8 @@ export const S = {
   checks: [] as SetupCheck[],
   /** Hotwire: Recommended for this PC (Tools). */
   tuning: null as Tuning | null,
+  /** Hotwire: the picture levels (picture.rs). */
+  pictureLevels: [] as PictureLevel[],
   checksLoading: false,
   displays: [] as DisplayInfo[],
   notice: undefined as { text: string; error: boolean } | undefined,

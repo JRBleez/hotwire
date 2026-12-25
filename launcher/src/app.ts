@@ -21,7 +21,7 @@ import { forgetMods, importFiles, refreshMods, renderModsSection, setDragOver } 
 import { autoCheck, renderUpdates, updateChip, updatesBadge } from './page-updates'
 import { loadSteam, renderSteamSection } from './page-steam'
 import { loadCrashes, renderCrashSection, showCrash } from './page-crashes'
-import type { Bootstrap, DisplayInfo, EngineId, Hardware, LaunchOptions, LogLine, Package, Paths, ProcessStatus, RuntimeProgress, SaveSource, SetupCheck, TuneChange, Tuning } from './types'
+import type { Bootstrap, DisplayInfo, EngineId, Hardware, LaunchOptions, LogLine, Package, Paths, ProcessStatus, RuntimeProgress, PictureLevel, SaveSource, SetupCheck, TuneChange, Tuning } from './types'
 import './ui.css'
 
 const PAGES: { id: PageId; name: string; icon: string; sub: string }[] = [
@@ -221,6 +221,7 @@ function renderPlay(): string {
   const gpu = S.hardware?.gpu
   const simple = easy()
   const quick = [
+    pictureRow(),
     simple ? '' : row('Console', 'Which Xbox the game thinks it runs on. Series X looks better; Series S uses less video memory.', `<div class="seg">${[['series-x', 'Series X'], ['series-s', 'Series S']].map(([v, n]) => `<button data-seg="launch:console" data-value="${v}" aria-pressed="${l.console === v}">${n}</button>`).join('')}</div>`),
     row('Skip the intro videos', 'Goes straight to the game\'s menu.', toggle('launch:skipIntro', l.skipIntro)),
     row('FPS counter at start', 'Shows the small FPS counter when the game starts (also on the FPS Counter page). F9 changes it in game.', toggle('launch:perfOverlay', l.perfOverlay)),
@@ -494,6 +495,7 @@ async function runChecks(): Promise<void> {
 
 /** How a stored value reads: an empty launch value is Auto, `default` the game's own. */
 function tuneValue(c: TuneChange, v: string): string {
+  if (c.place === 'picture') return S.pictureLevels.find(l => l.id === v)?.label ?? v
   if (v === '') return 'Auto'
   if (v === 'default') return c.key === 'texture_detail' ? 'Full' : 'Default'
   if (c.key === 'console') return v === 'series-x' ? 'Series X' : v === 'series-s' ? 'Series S' : v
@@ -531,6 +533,7 @@ async function applyTuning(t: Tuning): Promise<void> {
   const launch = S.config.launch as unknown as Record<string, unknown>
   for (const c of t.changes) {
     if (c.place === 'setting') settings[c.key] = c.to
+    else if (c.place === 'picture') Object.assign(settings, pictureChanges(c.to))
     else launch[c.key] = c.to === '' ? null : c.to
   }
   if (Object.keys(settings).length) {
@@ -573,6 +576,46 @@ async function offerTuning(): Promise<void> {
   }
   S.config.tunedFor = gpu
   await saveConfig().catch(() => undefined)
+}
+
+/* Hotwire: picture levels (picture.rs). */
+
+/** settings.ini changes that put a picture level in place: its values, the game's own for the rest. */
+function pictureChanges(id: string): Record<string, string> {
+  const level = S.pictureLevels.find(l => l.id === id)
+  const keys = new Set(S.pictureLevels.flatMap(l => l.settings.map(([k]) => k)))
+  const out: Record<string, string> = {}
+  for (const k of keys) out[k] = level?.settings.find(([key]) => key === k)?.[1] ?? 'default'
+  return out
+}
+
+/** The level the game settings are at, or '' for a mix set by hand. */
+function currentPicture(): string {
+  const keys = new Set(S.pictureLevels.flatMap(l => l.settings.map(([k]) => k)))
+  const level = S.pictureLevels.find(l => [...keys].every(k => (S.values[k] ?? 'default') === (l.settings.find(([key]) => key === k)?.[1] ?? 'default')))
+  return level?.id ?? ''
+}
+
+function pictureRow(): string {
+  if (!S.pictureLevels.length || !S.config.paths.dataDir) return ''
+  const now = currentPicture()
+  const buttons = S.pictureLevels.map((l: PictureLevel) => `<button data-seg="picture" data-value="${esc(l.id)}" aria-pressed="${now === l.id}" data-tip="${esc(l.about)}">${esc(l.label)}</button>`).join('')
+  const desc = now ? (S.pictureLevels.find(l => l.id === now)?.about ?? '') : 'Set by hand in Game settings. Pick a level to use its settings.'
+  return row('Picture', desc, `<div class="seg">${buttons}</div>`)
+}
+
+on.seg.picture = async (_t, value) => {
+  if (!S.config.paths.dataDir) return
+  try {
+    S.values = await invoke<typeof S.values>('save_settings', { dataDir: S.config.paths.dataDir, changes: pictureChanges(value) })
+    resetSettingsState()
+    const label = S.pictureLevels.find(l => l.id === value)?.label ?? value
+    notice(`Picture: ${label}.${S.process?.active ? ' It changes in the running game.' : ''}`)
+    if (S.tuning) void loadTuning().then(() => redraw())
+  } catch (error) {
+    notice(error, true)
+  }
+  redraw()
 }
 
 /** The engine's F10 menu colours (config.rs MENU_ACCENTS). */
@@ -1054,7 +1097,8 @@ async function main(): Promise<void> {
     .then(h => { S.hardware = h; if (S.page === 'play') render() })
     .catch(() => undefined)
     .finally(() => { void autoCheck() })
-  if (S.config.paths.dataDir) void loadSettings().then(() => { if (S.ready && S.config.creditsSeen) void offerTuning() })
+  void invoke<PictureLevel[]>('picture_levels').then(l => { S.pictureLevels = l; if (S.page === 'play') render() }).catch(() => undefined)
+  if (S.config.paths.dataDir) void loadSettings().then(() => { if (S.page === 'play') render(); if (S.ready && S.config.creditsSeen) void offerTuning() })
   void loadSteam()
   void loadCrashes()
   window.setInterval(liveTick, 1000)

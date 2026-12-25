@@ -263,9 +263,17 @@ export interface Machine {
   rtx: number | null
 }
 
-/** Hotwire: one recommended change: a settings.ini option or a launch option. */
+/** Hotwire: a picture level (picture.rs): Console, Sharp or Pro. */
+export interface PictureLevel {
+  id: string
+  label: string
+  about: string
+  settings: [string, string][]
+}
+
+/** Hotwire: one recommended change: a settings.ini option, a launch option or a picture level. */
 export interface TuneChange {
-  place: 'setting' | 'launch'
+  place: 'setting' | 'launch' | 'picture'
   key: string
   label: string
   from: string
