@@ -58,6 +58,9 @@ const fn group(title: &'static str, items: &'static [Item]) -> Group {
     Group { title, items, note: None, major: false }
 }
 
+/// Hotwire: leaving the game from F10.
+const HOTWIRE_GAME: Group = group("Game", &[Item::Control(Id::QuitToLauncher)]);
+
 /// What the DualSense tab says at its top while no PlayStation controller is
 /// connected.
 pub(super) const FOR_PLAYSTATION: &str = "For PlayStation controllers.";
@@ -113,7 +116,8 @@ pub(super) fn capital(text: &str) -> String {
 
 pub(super) fn groups(tab: Tab) -> &'static [Group] {
     match tab {
-        Tab::Graphics => &[IMAGE, SMOOTHNESS, DETAIL, EFFECTS, EXPERIMENTAL],
+        // Hotwire: Quit to launcher first, where F10 opens.
+        Tab::Graphics => &[HOTWIRE_GAME, IMAGE, SMOOTHNESS, DETAIL, EFFECTS, EXPERIMENTAL],
         // Hotwire: the small F9 counter's own group.
         Tab::Display => &[SCREEN, BRIGHTNESS, CAMERA, HOTWIRE_COUNTER, OVERLAYS],
         Tab::Controls => CONTROLS,
@@ -851,7 +855,7 @@ mod tests {
             Id::AimSensitivity, Id::StickSensitivity, Id::InvertY, Id::SprintMode, Id::KeyboardDriving,
             Id::VehicleAutoCenter, Id::GasRamp, Id::NativeActions, Id::AircraftBumperYaw, Id::AircraftTenkeyless,
             Id::WheelWeaponSwitch, Id::AutoPadLayout,
-            Id::PromptStyle, Id::ResetDefaults,
+            Id::PromptStyle, Id::ResetDefaults, Id::QuitToLauncher,
         ].map(Item::Control));
         all.extend((0..mnk::CONTROLS.len()).map(|i| Item::Control(Id::Bind(i))));
         all

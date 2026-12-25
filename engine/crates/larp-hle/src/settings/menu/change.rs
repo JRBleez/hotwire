@@ -178,6 +178,19 @@ pub(super) fn edit(s: &mut State, item: Item, action: Action, now: Instant) -> b
             s.menu.armed = !s.menu.armed;
             return true;
         }
+        // Hotwire: the first press arms, the second ends the game as its close button does.
+        Item::Control(Id::QuitToLauncher) => {
+            if action != Action::Press {
+                return false;
+            }
+            if s.menu.armed {
+                s.menu.report(Ok(()), "Closing the game...");
+                tracing::info!("hotwire: quit to launcher from the F10 menu");
+                crate::modules::lifecycle::end_title("quit to launcher (F10)", Box::new(|| {}));
+            }
+            s.menu.armed = !s.menu.armed;
+            return true;
+        }
         Item::Control(Id::Bind(i)) if action == Action::Press => {
             s.menu.rebind = Some(Rebind { control_idx: i, wait_release: true, ..Default::default() });
             s.menu.repeat = None;

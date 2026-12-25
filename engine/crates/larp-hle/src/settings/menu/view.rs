@@ -67,6 +67,8 @@ pub(super) fn build(s: &mut State) -> SettingsView {
     }
 
     let selected = s.menu.selected().and_then(|item| items.iter().position(|&i| i == Some(item)))
+        // Hotwire: F10 opens on the first setting, not on Quit to launcher above it.
+        .or_else(|| items.iter().position(|i| matches!(i, Some(item) if *item != Item::Control(Id::QuitToLauncher))))
         .or_else(|| items.iter().position(Option::is_some)).unwrap_or_default();
     let item = items.get(selected).copied().flatten();
     s.menu.positions[page].item = item;
@@ -200,6 +202,8 @@ fn setting(s: &State, item: Item) -> Setting {
             let listening = s.menu.rebind.as_ref().is_some_and(|rb| id == Id::Bind(rb.control_idx));
             let control = if id == Id::ResetDefaults && s.menu.armed {
                 Control::Button("Press again to reset".into())
+            } else if id == Id::QuitToLauncher && s.menu.armed {
+                Control::Button("Press again to quit".into())
             } else {
                 controls::control(id, pending, listening)
             };
@@ -272,7 +276,7 @@ fn info(s: &State, item: Item) -> Info {
             if let Some((var, _)) = controls::fixed(id) {
                 return fixed_info(label, about, var);
             }
-            if id == Id::ResetDefaults {
+            if id == Id::ResetDefaults || id == Id::QuitToLauncher {
                 return Info { title: label.into(), about: about.into(), ..Info::default() };
             }
             let applies = if controls::next_start(id) { "Next start" } else { "Now" };

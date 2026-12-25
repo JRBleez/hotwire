@@ -704,9 +704,12 @@ impl Runner {
                 config.paths.larp_exe.display()
             ));
             let result = runner.run(first, &config, &root, &mut output);
-            if kind == Kind::Play && config.launch.auto_minimize {
+            // Hotwire: when the game ends (Quit to launcher in F10, or its window closed),
+            // the launcher comes back to the front, minimized or not.
+            if kind == Kind::Play {
                 if let Some(window) = output.app.get_webview_window("main") {
                     let _ = window.unminimize();
+                    let _ = window.show();
                     let _ = window.set_focus();
                 }
             }

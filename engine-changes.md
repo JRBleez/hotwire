@@ -4,6 +4,10 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **Quit to launcher in F10** (`larp-hle/src/settings/menu/`: `controls.rs` `Id::QuitToLauncher`, `change.rs`, `view.rs`,
+  `catalog.rs` group "Game" at the top of Graphics): press twice to end the game the way its window's close button does
+  (`lifecycle::end_title`: saves drained, pipeline cache kept). F10 still opens on the first setting below it. The
+  launcher comes back to the front whenever the game ends.
 - **Headlight and lamp shadow ripples** (`larp-gpu/src/pipeline/hotwire_d16.rs`, `pipeline/host.rs`): the title's 16-bit
   depth with stencil (format 118) is hosted as 24-bit depth, so its constant depth bias was 256 times too small and
   surfaces shadowed themselves. Pipelines on that format now get the bias in 24-bit steps (slope bias and clamp
