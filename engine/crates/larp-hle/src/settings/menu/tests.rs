@@ -1038,6 +1038,9 @@ fn tabs_wrap_and_remember_the_selection_and_scroll() {
     let mut positions = Vec::new();
     for tab in Tab::ALL {
         assert_eq!(Tab::ALL[s.menu.page], tab);
+        // Hotwire: Graphics opens below Quit to launcher, so step up to the top row first.
+        let top = s.menu.items.iter().find_map(|i| *i);
+        while s.menu.selected() != top { press(&mut s, UP); }
         press(&mut s, UP);
         let view = s.menu.shown.as_ref().unwrap();
         assert_eq!(view.selected, s.menu.items.len() - 1);

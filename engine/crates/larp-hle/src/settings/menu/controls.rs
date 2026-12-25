@@ -183,7 +183,7 @@ fn entry(id: Id) -> (&'static str, &'static str, Field) {
         ),
         Id::Picture => (
             "Picture",
-            "Console is the game's own Series X detail. Sharp: sharper textures on people, cars, props and signs at the same frame rate, using more video memory (12 GB cards and up). Pro: Sharp plus PS5 Pro reflections, shadows, lighting, fog and water, for some frame rate. Changes at once.",
+            "Console: the game's own Series X detail. Sharp: sharper textures, same frame rate, more video memory (12 GB and up). Pro: Sharp plus PS5 Pro reflections, shadows and lighting, for some frame rate.",
             Quit,
         ),
         Id::QuitToLauncher => (
