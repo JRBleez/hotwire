@@ -1,6 +1,6 @@
 # hotwire-core (Hotwire's engine)
 
-`engine/` is Hotwire's own build of **VODKA** by skuza ([git.gtahub.st/skuza/vodka](https://git.gtahub.st/skuza/vodka),
+`engine/` is Hotwire's own build of **VODKA** by skuza ([git.gtahub.st mirror](https://git.gtahub.st/github/git.vodka.build--skuza--vodka),
 GPL-3.0-or-later), with chosen features from **LarpCity** ([github.com/larpcity/larp](https://github.com/larpcity/larp),
 GPL-3.0-or-later) ported in. Both come from the same larp / VIctory code. All credit for the engine goes to
 them and their contributors (see [CREDITS.md](CREDITS.md)).
@@ -26,7 +26,7 @@ them and their contributors (see [CREDITS.md](CREDITS.md)).
 ## Updating to a new VODKA release
 
 ```bash
-git fetch https://git.gtahub.st/skuza/vodka refs/tags/v0.9.2
+git fetch https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git main
 git subtree merge --prefix=engine FETCH_HEAD --squash -m "engine: merge VODKA v0.9.2"
 ```
 

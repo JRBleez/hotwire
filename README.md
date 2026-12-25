@@ -22,6 +22,11 @@
 
 ## Why Hotwire
 
+- **Easy mode for everyone else.** A switch at the bottom of the sidebar: Easy shows just Play, Controls, Saves, the
+  graphics files you need, and updates, in plain words. Advanced keeps every setting and tool.
+- **Settings that fit your PC.** Hotwire reads your graphics card, video memory, RAM and screen and recommends the
+  settings that fit (texture detail, console profile, frame generation, resolution). One click applies them, and
+  settings copied from a friend's PC are noticed.
 - **Separate keys for every situation.** On foot, driving, flying, menus & map and everywhere each get their own
   binds, so W can walk and Up can be the gas. Any key or mouse button, a live map of your binds on a keyboard and
   mouse, and updates never overwrite your key file.
@@ -30,8 +35,9 @@
   keys are saved before any layout replaces them.
 - **A mouse that feels native.** No cursor in gameplay. In the pause menu and Settings, point at an option and click
   it. On the map, drag to move, scroll to zoom and right-drag to turn; click a category in the icon strip, click
-  through its list and click a mission or place to set its destination. The pointer takes your menu colour and hides
-  while you use a controller.
+  through its list and click a mission or place to set its destination. In shops, scroll, tilt the wheel for tabs and
+  click to buy. Esc backs out of menus and shops. The pointer takes your menu colour and hides while you use a
+  controller.
 - **Live button prompts** that follow whichever you're using, controller or keyboard.
 - **Changes apply while you play.** Most game settings take effect in the running game the moment you save.
 - **Add to Steam in one click**, with Hotwire's own artwork. Steam can open the launcher or go straight into the
@@ -47,10 +53,10 @@
 
 ## Always current, then more
 
-Hotwire's engine, **hotwire-core**, is built on [VODKA](https://git.gtahub.st/skuza/vodka). Every VODKA release is
+Hotwire's engine, **hotwire-core**, is built on [VODKA](https://git.gtahub.st/github/git.vodka.build--skuza--vodka). Every VODKA release is
 merged into Hotwire, so you get all of its fixes and speed-ups. On top of that come Hotwire's own improvements:
 better keyboard and mouse play, menus and controls that feel native on PC, and the launcher features above. Bigger
-engine work (performance, loading and stability) is next. Today's engine: hotwire-core 0.7.3 on VODKA 0.7.6.
+engine work (performance, loading and stability) is next. Today's engine: hotwire-core on VODKA 0.9.2.
 
 Prefer plain VODKA? Hotwire can download it as a backup engine, keep it updated and switch to it in one click.
 
@@ -90,7 +96,8 @@ Prefer plain VODKA? Hotwire can download it as a backup engine, keep it updated 
 2. Extract it anywhere outside the game folder and run `Hotwire.exe`. If Windows SmartScreen warns about an unsigned
    app, choose **More info → Run anyway**.
 3. On **Play**, point Hotwire at your own dump of the game (the folder with `game_scarlett_master.exe`).
-4. On **Tools**, fix anything **PC check** flags (each item has its own button).
+4. On **Play**, press **Scan my PC** under Recommended settings, then **Apply recommended**. Played on another
+   launcher? **Saves → Import** brings your story saves over.
 5. Press **Play**. The first start prepares shaders and takes several minutes; later starts are quick.
 
 **Needs:** Windows 10 or 11 (64-bit), a CPU with AVX2, and a Direct3D 12 GPU with Shader Model 6.6 and a current
@@ -98,8 +105,9 @@ driver (ray tracing needs DXR). NVIDIA cards get the most testing. 16 GB of RAM 
 are recommended.
 
 **Known issues:** the first start is slow while shaders build; Settings sliders and left/right arrows don't take the
-mouse yet (use the keys or the scroll wheel); shops are keys and controller only for now; some pop-up tips keep
-keyboard icons while you use a controller; ultrawide screens can show small HUD offsets.
+mouse yet (use the keys or the scroll wheel); in shops the mouse scrolls, switches tabs and clicks but can't point at
+an item yet; shop prompts can show Tab / Ctrl for the tabs; some pop-up tips keep keyboard icons while you use a
+controller; ultrawide screens can show small HUD offsets.
 
 ## FAQ
 
@@ -141,7 +149,7 @@ Every push builds both on GitHub Actions; the download is the `Hotwire` folder (
 
 ## Credits and license
 
-Hotwire stands on the work of others: [VODKA](https://git.gtahub.st/skuza/vodka) by skuza, the
+Hotwire stands on the work of others: [VODKA](https://git.gtahub.st/github/git.vodka.build--skuza--vodka) by skuza, the
 [VIctory](https://github.com/Marvisak/VIctory) layer it grew from, LarpCity and its contributors, and
 more. The full list is in [CREDITS.md](CREDITS.md) and on Hotwire's first-start credits screen.
 
