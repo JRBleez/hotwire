@@ -388,10 +388,12 @@ mod tests {
             // Left click steps to the item on the left (LT), right click to the right (RT).
             assert!(wheel.axes[0].contains(&0x01) && !wheel.axes[0].contains(&0x02));
             assert!(wheel.axes[1].contains(&0x02) && !wheel.axes[1].contains(&0x01));
-            // E selects, the mouse wheel changes the wear style, W / S still drive.
+            // E selects, the mouse wheel changes the wear style, A / D still steer; W / S
+            // (the triggers in a car) press nothing, so a held W doesn't block the right click.
             assert!(pressing(wheel, A).contains(&b'E'));
             assert!(pressing(wheel, UP).contains(&super::super::WHEEL_UP));
-            assert!(wheel.axes[5].contains(&b'W') && wheel.axes[4].contains(&b'S'));
+            assert!(!wheel.axes[5].contains(&b'W') && !wheel.axes[4].contains(&b'S'));
+            assert!(wheel.axes[2].contains(&b'A') || wheel.axes[3].contains(&b'A') || wheel.axes.iter().flatten().any(|&k| k == b'A'));
         }
         // Out of the wheel the Driving keys are as they were: Shift leans.
         assert!(foot.situation(Seat::Driver, false).lean.iter().flatten().any(|&k| k == 0x10));

@@ -730,7 +730,15 @@ impl Controls {
                 let everywhere = self.pressing(Section::Everywhere, name)
                     .into_iter()
                     .filter(|k| !base_used.iter().any(|u| same_key(u, k)));
-                let mut vehicle: Vec<String> = self.pressing(base, name).into_iter().chain(everywhere).collect();
+                // Hotwire: gas and brake (W / S) are the triggers in a vehicle, and the open wheel
+                // steps items with the triggers: a held W blocked the right click and stepped
+                // items itself. With the wheel open they press nothing (the game doesn't drive
+                // on them there either).
+                let mut vehicle: Vec<String> = if matches!(name, "MoveUp" | "MoveDown") {
+                    Vec::new()
+                } else {
+                    self.pressing(base, name).into_iter().chain(everywhere).collect()
+                };
                 if base == Section::Driving && name == "X" {
                     vehicle.extend(self.keys(Section::Driving, "handbrake").to_vec());
                 }
