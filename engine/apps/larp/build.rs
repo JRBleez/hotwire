@@ -38,6 +38,7 @@ fn main() {
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKPath,DATA");
     }
     replacements();
+    hotwire_icon();
     build_id();
 }
 
@@ -248,4 +249,58 @@ fn replacements() {
     compile_pending(jobs, &mut failed);
     assert!(failed.is_empty(), "replacement shaders:\n{}", failed.join("\n"));
     stage_replacements(&out, &built);
+}
+
+/// Hotwire: embeds Hotwire's icon (the launcher's `icon.ico`) in hotwire-core.exe as icon
+/// resource 1, for Explorer, the taskbar and the game window (`larp-hle` `lifecycle.rs`).
+/// Needs the Windows SDK's rc.exe (MSVC builds on Windows); without it the exe has no icon.
+fn hotwire_icon() {
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
+        return;
+    }
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let icon = manifest.join("../../../launcher/src-tauri/icons/icon.ico");
+    println!("cargo:rerun-if-changed={}", icon.display());
+    let Ok(icon) = icon.canonicalize() else {
+        println!("cargo:warning=Hotwire icon not found; hotwire-core.exe gets no icon");
+        return;
+    };
+    let rc = rc_exe();
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let script = out.join("hotwire-icon.rc");
+    let res = out.join("hotwire-icon.res");
+    let path = icon.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "\\\\");
+    if std::fs::write(&script, format!("1 ICON \"{path}\"\n")).is_err() {
+        return;
+    }
+    let made = Command::new(&rc).arg("/nologo").arg("/fo").arg(&res).arg(&script).status();
+    match made {
+        Ok(status) if status.success() => println!("cargo:rustc-link-arg-bins={}", res.display()),
+        other => println!("cargo:warning=rc.exe ({}) did not make the icon resource: {other:?}", rc.display()),
+    }
+}
+
+/// The Windows SDK's resource compiler: `RC` if named, else the newest Windows Kit's, else
+/// `rc` on the path.
+fn rc_exe() -> PathBuf {
+    println!("cargo:rerun-if-env-changed=RC");
+    if let Some(named) = std::env::var_os("RC").filter(|d| !d.is_empty()) {
+        return named.into();
+    }
+    #[cfg(windows)]
+    {
+        let kits = Path::new(r"C:\Program Files (x86)\Windows Kits\10\bin");
+        let mut found: Vec<PathBuf> = std::fs::read_dir(kits)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|version| version.path().join("x64").join("rc.exe"))
+            .filter(|exe| exe.is_file())
+            .collect();
+        found.sort();
+        if let Some(newest) = found.pop() {
+            return newest;
+        }
+    }
+    "rc".into()
 }

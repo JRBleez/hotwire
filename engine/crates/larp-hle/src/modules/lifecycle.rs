@@ -156,6 +156,30 @@ fn hook(hwnd: HWND) {
         wm::SetPropW(hwnd, TITLE_PROC, title as *mut c_void);
         wm::SetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC, window_proc as *const () as isize);
     }
+    hotwire_name_and_icon(hwnd);
+}
+
+/// Hotwire: the game's window is "Hotwire Engine" with Hotwire's icon (resource 1 of
+/// hotwire-core.exe, embedded by `apps/larp/build.rs`) on the taskbar and in Alt+Tab, in
+/// place of the title's own name and the generic window icon. Top-level windows only.
+fn hotwire_name_and_icon(hwnd: HWND) {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    // SAFETY: a window this thread just created; the module and icon calls only read.
+    unsafe {
+        if wm::GetWindowLongW(hwnd, wm::GWL_STYLE) as u32 & wm::WS_CHILD != 0 {
+            return;
+        }
+        wm::SetWindowTextW(hwnd, w!("Hotwire Engine"));
+        let module = GetModuleHandleW(std::ptr::null());
+        for (kind, metric) in [(wm::ICON_BIG, wm::SM_CXICON), (wm::ICON_SMALL, wm::SM_CXSMICON)] {
+            let size = wm::GetSystemMetrics(metric);
+            // MAKEINTRESOURCE(1): the icon embedded at build time.
+            let icon = wm::LoadImageW(module, 1usize as PCWSTR, wm::IMAGE_ICON, size, size, wm::LR_DEFAULTCOLOR);
+            if !icon.is_null() {
+                wm::SendMessageW(hwnd, wm::WM_SETICON, kind as WPARAM, icon as LPARAM);
+            }
+        }
+    }
 }
 
 /// A later subclass gets first refusal on cursor and mouse messages.
