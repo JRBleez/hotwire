@@ -11,7 +11,7 @@ import iconUrl from './assets/icon.png'
 import { renderCredits } from './credits'
 import { PALETTE_PRESETS, buildThemeForPreset, detectActivePreset } from './palette'
 import {
-  ENGINE_INFO, S, applyTheme, confirmDialog, dispatch, easy, drawNotice, el, engine, errorText, esc, formatBytes, usesHotwireControls,
+  ENGINE_INFO, S, applyTheme, confirmDialog, dispatch, easy, resolutionName, drawNotice, el, engine, errorText, esc, formatBytes, usesHotwireControls,
   formatDuration, icons, ingestLog, notice, on, redraw, refreshReady, row, saveConfig, select, setRenderer, stars, toggle,
   type PageId,
 } from './core'
@@ -499,7 +499,7 @@ function tuneValue(c: TuneChange, v: string): string {
   if (v === '') return 'Auto'
   if (v === 'default') return c.key === 'texture_detail' ? 'Full' : 'Default'
   if (c.key === 'console') return v === 'series-x' ? 'Series X' : v === 'series-s' ? 'Series S' : v
-  if (c.key === 'resolution') return v.replace('x', '×')
+  if (c.key === 'resolution') return resolutionName(v)
   return v.charAt(0).toUpperCase() + v.slice(1)
 }
 

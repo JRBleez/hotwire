@@ -103,6 +103,33 @@ export function rerender(): void {
 
 /* ---------- notice ---------- */
 let noticeTimer = 0
+/** Hotwire: a resolution with its everyday name, "2560×1440 (1440p, QHD/2K)", so nobody
+ * has to remember which numbers are which. Sizes without a common name keep just the numbers. */
+export function resolutionName(value: string): string {
+  const m = /^(\d+)\s*[x×]\s*(\d+)$/.exec(value.trim())
+  if (!m) return value
+  const [w, h] = [Number(m[1]), Number(m[2])]
+  const names: Record<string, string> = {
+    '1280x720': '720p, HD',
+    '1366x768': '768p, laptop',
+    '1600x900': '900p',
+    '1920x1080': '1080p, Full HD',
+    '1920x1200': '1200p, 16:10',
+    '2560x1080': '1080p ultrawide',
+    '2560x1440': '1440p, QHD/2K',
+    '2560x1600': '1600p, 16:10',
+    '3440x1440': '1440p ultrawide',
+    '3840x1600': '1600p ultrawide',
+    '3840x2160': '2160p, 4K',
+    '5120x1440': '1440p super ultrawide',
+    '5120x2160': '2160p ultrawide, 5K2K',
+    '5120x2880': '2880p, 5K',
+    '7680x4320': '4320p, 8K',
+  }
+  const name = names[`${w}x${h}`]
+  return `${w}×${h}${name ? ` (${name})` : ''}`
+}
+
 /** Hotwire: Easy mode shows fewer pages and plainer choices (switch in the sidebar). */
 export function easy(): boolean {
   return !!S.config.easyMode

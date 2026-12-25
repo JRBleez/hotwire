@@ -4,7 +4,7 @@
  * a reset per row, and nothing written until Save.
  * ============================================================================ */
 import { invoke } from '@tauri-apps/api/core'
-import { S, esc, icons, notice, on, redraw, el, errorText, engine, toggle, saveConfig } from './core'
+import { S, esc, icons, notice, on, redraw, el, errorText, engine, toggle, saveConfig, resolutionName } from './core'
 import type { Definition, DisplayInfo, Values } from './types'
 
 const CATS: [string, string][] = [
@@ -117,7 +117,7 @@ function settingRow(def: Definition): string {
         .map(c => `<button type="button" data-seg="set:${esc(def.key)}" data-value="${esc(c)}" aria-pressed="${c === value}">${esc(label(c))}</button>`)
         .join('')}</div>`
     : `<div class="select" data-tip="${esc(tip)}"><select data-select="set:${esc(def.key)}">${choices
-        .map(c => `<option value="${esc(c)}"${c === value ? ' selected' : ''}>${esc(c === 'default' ? `Default${def.defaultDetail ? ` (${def.defaultDetail})` : ''}` : c)}</option>`)
+        .map(c => `<option value="${esc(c)}"${c === value ? ' selected' : ''}>${esc(c === 'default' ? `Default${def.defaultDetail ? ` (${def.key === 'resolution' ? resolutionName(def.defaultDetail) : def.defaultDetail})` : ''}` : def.key === 'resolution' ? resolutionName(c) : c)}</option>`)
         .join('')}</select></div>`
   const restart = def.launchOnly || /next start/i.test(def.description)
   // Hotwire: the resolution that matches the screen the game plays on.
@@ -127,7 +127,7 @@ function settingRow(def: Definition): string {
     ? ''
     : value === rec
       ? `<span class="tag rec ok" data-tip="${esc(`Matches ${screen.name}`)}">Matches your screen</span>`
-      : `<button type="button" class="tag rec" data-seg="set:resolution" data-value="${esc(rec)}" data-tip="${esc(`${screen.name}: ${screen.width}×${screen.height}. Larger sizes cost video memory for no sharper picture.`)}">Recommended: ${esc(rec.replace('x', '×'))}</button>`
+      : `<button type="button" class="tag rec" data-seg="set:resolution" data-value="${esc(rec)}" data-tip="${esc(`${screen.name}: ${screen.width}×${screen.height}. Larger sizes cost video memory for no sharper picture.`)}">Recommended: ${esc(resolutionName(rec))}</button>`
   const tags = `${recTag}${dirty ? '<span class="tag unsaved">Not saved</span>' : ''}${restart ? '<span class="tag restart" data-tip="Takes effect the next time the game starts">Needs a restart</span>' : ''}${
     def.advanced ? '<span class="tag untested" data-tip="An advanced or untested setting: what it does on PC is not fully known">Advanced</span>' : ''
   }`
