@@ -162,7 +162,7 @@ pub(super) fn note_wheel_seat(open: Option<(Seat, Seat, bool)>) {
                 ?actual,
                 ?keys,
                 wheel_keys = own,
-                "hotwire: weapon wheel open (wheel_keys=false: VODKA's own keys, no Hotwire key file)"
+                "hotwire: weapon wheel open (wheel_keys=true: the wheel's own keys; false: VODKA's, no Hotwire key file)"
             );
         }
     }
@@ -177,11 +177,22 @@ pub(super) fn wheel_buttons() -> u32 {
     WHEEL_BUTTONS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-pub(super) fn note_wheel_buttons(buttons: u32) {
+pub(super) fn note_wheel_buttons(buttons: u32, lt: f32, rt: f32, mouse: u32) {
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
     static LINES: AtomicU32 = AtomicU32::new(0);
-    if WHEEL_BUTTONS.swap(buttons, Relaxed) != buttons && LINES.fetch_add(1, Relaxed) < 200 {
-        tracing::info!(buttons = %format!("{buttons:#06x}"), "hotwire: weapon wheel sends");
+    static LAST: AtomicU32 = AtomicU32::new(0);
+    WHEEL_BUTTONS.store(buttons, Relaxed);
+    // Hotwire: the triggers (item left / right) and the mouse buttons held too, so a click
+    // that reaches nothing shows up (the right click in a car, Dec 25).
+    let state = (buttons & 0xffff) | u32::from(lt > 0.5) << 16 | u32::from(rt > 0.5) << 17 | (mouse & 0x7e) << 18;
+    if LAST.swap(state, Relaxed) != state && LINES.fetch_add(1, Relaxed) < 600 {
+        tracing::info!(
+            buttons = %format!("{buttons:#06x}"),
+            lt = format!("{lt:.2}"),
+            rt = format!("{rt:.2}"),
+            mouse = %format!("{mouse:#04x}"),
+            "hotwire: weapon wheel sends"
+        );
     }
 }
 

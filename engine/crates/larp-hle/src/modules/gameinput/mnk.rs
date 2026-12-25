@@ -3518,7 +3518,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
         let own = wheel_keys && b.hotwire.is_some();
         hotwire::note_wheel_seat(Some((actual_seat, seat, own)));
         if own {
-            hotwire::note_wheel_buttons(sample.pad.buttons);
+            hotwire::note_wheel_buttons(sample.pad.buttons, sample.pad.left_trigger, sample.pad.right_trigger, held_buttons);
         }
     } else {
         hotwire::note_wheel_seat(None);
