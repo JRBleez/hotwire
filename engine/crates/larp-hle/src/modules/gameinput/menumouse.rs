@@ -738,6 +738,7 @@ pub(super) fn pad(mode: UiMode, buttons_held: u32) -> PadState {
     let mut ui = lock(&UI);
     ui.sync(mode);
     if mode == UiMode::None {
+        note_shop_visit(false);
         return PadState::default();
     }
     // Hotwire: a shop takes only the clicks, wheel and tilt (`window_message`): no held
