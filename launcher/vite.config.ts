@@ -22,9 +22,11 @@ function buildId(): string {
  * The app's own version number only changes when a release is made.
  */
 function editLabel(): string {
-  const m = /^v(\d+\.\d+\.\d+)-(\d+)-g[0-9a-f]+$/.exec(git('describe --tags --match "v*" --long'))
+  // A four-part tag (v0.8.3.41) counts on from its own number.
+  const m = /^v(\d+\.\d+\.\d+)(?:\.(\d+))?-(\d+)-g[0-9a-f]+$/.exec(git('describe --tags --match "v*" --long'))
   if (!m) return ''
-  return m[2] === '0' ? m[1] : `${m[1]}.${m[2]}`
+  const edit = Number(m[2] ?? 0) + Number(m[3])
+  return edit === 0 ? m[1] : `${m[1]}.${edit}`
 }
 
 export default defineConfig({

@@ -25,7 +25,7 @@ use tauri::{AppHandle, Emitter};
 use tempfile::NamedTempFile;
 use zip::ZipArchive;
 
-use crate::updater::{self, CURRENT_VERSION};
+use crate::updater::{self, CURRENT_VERSION, INSTALLED_VERSION};
 
 pub const REPO: &str = "JRBleez/hotwire";
 pub const ASSET: &str = "Hotwire-windows-x64.zip";
@@ -105,8 +105,8 @@ fn parse(release: Release) -> HotwireUpdate {
     let sums = release.assets.iter().find(|a| a.name.eq_ignore_ascii_case(SUMS));
     let usable = !release.draft && !release.prerelease && asset.is_some() && sums.is_some();
     HotwireUpdate {
-        current: CURRENT_VERSION.to_owned(),
-        available: usable && updater::is_newer(CURRENT_VERSION, &latest),
+        current: INSTALLED_VERSION.to_owned(),
+        available: usable && updater::is_newer(INSTALLED_VERSION, &latest),
         name: if release.name.trim().is_empty() { release.tag_name.clone() } else { release.name },
         page: release.html_url,
         notes: release.body,

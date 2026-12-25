@@ -53,6 +53,9 @@ pub const ASSET_NAME: &str = "vodka-win64.zip";
 pub const CHECKSUMS_NAME: &str = "SHA256SUMS.txt";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Hotwire: this build's version with its test-build number (0.8.3.41), for update checks.
+pub const INSTALLED_VERSION: &str = env!("HOTWIRE_EDIT_VERSION");
+
 const MAX_RELEASE_ZIP: u64 = 256 * 1024 * 1024;
 const MAX_RELEASE_MEMBER: u64 = 128 * 1024 * 1024;
 
@@ -107,13 +110,15 @@ struct SemVer {
     major: u64,
     minor: u64,
     patch: u64,
+    /// Hotwire: a test-build number after the patch (0.8.3.41); 0 when there is none.
+    build: u64,
     pre: String,
 }
 
 impl Ord for SemVer {
     fn cmp(&self, other: &Self) -> Ordering {
-        (self.major, self.minor, self.patch)
-            .cmp(&(other.major, other.minor, other.patch))
+        (self.major, self.minor, self.patch, self.build)
+            .cmp(&(other.major, other.minor, other.patch, other.build))
             .then_with(|| match (self.pre.is_empty(), other.pre.is_empty()) {
                 (true, true) => Ordering::Equal,
                 (true, false) => Ordering::Greater,
@@ -143,6 +148,7 @@ fn parse_semver(raw: &str) -> Option<SemVer> {
     let major = parts.next()?.parse().ok()?;
     let minor = parts.next().unwrap_or("0").parse().ok()?;
     let patch = parts.next().unwrap_or("0").parse().ok()?;
+    let build = parts.next().unwrap_or("0").parse().ok()?;
     if parts.next().is_some() {
         return None;
     }
@@ -150,6 +156,7 @@ fn parse_semver(raw: &str) -> Option<SemVer> {
         major,
         minor,
         patch,
+        build,
         pre,
     })
 }
@@ -701,6 +708,16 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path) -> Res
 mod tests {
     use super::*;
     use zip::write::SimpleFileOptions;
+
+    #[test]
+    fn test_build_numbers_count_after_the_patch() {
+        assert!(is_newer("0.8.3", "v0.8.3.41"));
+        assert!(is_newer("0.8.3.41", "0.8.3.42"));
+        assert!(is_newer("0.8.3.41", "0.8.4"));
+        assert!(!is_newer("0.8.3.41", "v0.8.3.41"));
+        assert!(!is_newer("0.8.4", "0.8.3.41"));
+        assert!(!is_newer("0.8.3", "0.8.3.1.2"));
+    }
 
     #[test]
     fn semver_ordering_handles_v_prefix_and_prereleases() {

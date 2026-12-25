@@ -37,7 +37,41 @@ fn emit_shipped_shaders() {
     fs::write(out_dir.join("shipped_shaders.rs"), code).unwrap();
 }
 
+/// Hotwire: this build's version with its test-build number (0.8.3.41), from the release tags:
+/// `git describe` gives the last `v` tag and the commits since it. A four-part tag (v0.8.3.41)
+/// counts on from its own number. Falls back to the package version without git.
+fn emit_edit_version() {
+    let pkg = env::var("CARGO_PKG_VERSION").unwrap();
+    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let git_dir = manifest_dir.join("../../.git");
+    println!("cargo:rerun-if-changed={}", git_dir.join("HEAD").display());
+    println!("cargo:rerun-if-changed={}", git_dir.join("refs/tags").display());
+    let described = std::process::Command::new("git")
+        .args(["describe", "--tags", "--match", "v*", "--long"])
+        .current_dir(&manifest_dir)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+        .unwrap_or_default();
+    println!("cargo:rustc-env=HOTWIRE_EDIT_VERSION={}", edit_version(&described).unwrap_or(pkg));
+}
+
+fn edit_version(described: &str) -> Option<String> {
+    let rest = described.strip_prefix('v')?;
+    let (tag, tail) = rest.split_once('-')?;
+    let since: u64 = tail.split('-').next()?.parse().ok()?;
+    let parts: Vec<&str> = tag.split('.').collect();
+    if parts.len() < 3 || parts.len() > 4 || parts.iter().any(|p| p.parse::<u64>().is_err()) {
+        return None;
+    }
+    let edit = parts.get(3).map_or(0, |p| p.parse::<u64>().unwrap_or(0)) + since;
+    let base = parts[..3].join(".");
+    Some(if edit == 0 { base } else { format!("{base}.{edit}") })
+}
+
 fn main() {
+    emit_edit_version();
     println!("cargo:rerun-if-changed=icons/icon.ico");
     // Release identity checked by scripts/build-release.ps1 (see apps/larp/build.rs).
     println!("cargo:rerun-if-env-changed=VODKA_BUILD_ID");
