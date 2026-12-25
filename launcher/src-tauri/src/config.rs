@@ -57,6 +57,8 @@ pub struct LaunchOptions {
     pub perf_overlay: bool,
     pub hide_pipeline_banner: bool,
     pub auto_minimize: bool,
+    /// Hotwire: while playing, hide to the system tray (true) or minimize to the taskbar.
+    pub minimize_to_tray: bool,
     pub game_language: String,
     pub ultrawide: bool,
     pub allow_tearing: bool,
@@ -92,6 +94,7 @@ impl Default for LaunchOptions {
             perf_overlay: false,
             hide_pipeline_banner: false,
             auto_minimize: true,
+            minimize_to_tray: true,
             game_language: "auto".into(),
             ultrawide: false,
             allow_tearing: true,

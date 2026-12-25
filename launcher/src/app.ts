@@ -722,6 +722,7 @@ const MENU_ACCENTS: [string, string, string][] = [
 
 const LAUNCH_FIELDS: [keyof LaunchOptions, 'bool' | 'num' | 'select', string, string, [string, string][]?, boolean?][] = [
   ['autoMinimize', 'bool', 'Minimize Hotwire while playing', 'Hotwire gets out of the way when the game starts.'],
+  ['minimizeToTray', 'bool', 'Minimize to the system tray', 'While you play, Hotwire waits in the system tray by the clock instead of on the taskbar, and comes back when the game closes. Off: the taskbar.'],
   ['allowTearing', 'bool', 'Allow tearing (no V-Sync)', 'Lowest input delay on screens without G-Sync / FreeSync.'],
   ['asyncCompute', 'bool', 'Async compute', 'Lets the GPU run some work in parallel. Turn off if you see flicker.'],
   ['weatherFix', 'bool', 'Weather fix', 'Fixes the game\'s weather getting stuck.'],

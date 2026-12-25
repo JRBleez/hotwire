@@ -49,6 +49,7 @@ export interface LaunchOptions {
   perfOverlay: boolean
   hidePipelineBanner: boolean
   autoMinimize: boolean
+  minimizeToTray: boolean
   gameLanguage: string
   ultrawide: boolean
   allowTearing: boolean

@@ -712,11 +712,7 @@ impl Runner {
             // Hotwire: when the game ends (Quit to launcher in F10, or its window closed),
             // the launcher comes back to the front, minimized or not.
             if kind == Kind::Play {
-                if let Some(window) = output.app.get_webview_window("main") {
-                    let _ = window.unminimize();
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
+                crate::tray::bring_back(&output.app);
             }
             let active = runner.active.lock().unwrap();
             output.status.active = false;
@@ -799,7 +795,12 @@ impl Runner {
                 first.arg("nvprofile");
             }
         };
-        let report = self.execute(first, output, kind == Kind::Play && config.launch.auto_minimize)?;
+        let hide = match (kind == Kind::Play && config.launch.auto_minimize, config.launch.minimize_to_tray) {
+            (false, _) => Hide::No,
+            (true, true) => Hide::Tray,
+            (true, false) => Hide::Taskbar,
+        };
+        let report = self.execute(first, output, hide)?;
         if kind == Kind::Profile
             && report.exit.code() == Some(2)
             && !self.active.lock().unwrap().cancelled
@@ -808,7 +809,7 @@ impl Runner {
             if run_nvprofile_elevated(&config.paths.larp_exe, root) {
                 let mut recheck = prepare_command(config, root, kind)?;
                 recheck.arg("nvprofile");
-                return self.execute(recheck, output, false);
+                return self.execute(recheck, output, Hide::No);
             }
         }
         if kind == Kind::Shaders
@@ -825,14 +826,14 @@ impl Runner {
                 .arg("translate")
                 .arg(&config.paths.game_dir)
                 .arg("--pipelines");
-            let mut report = self.execute(fallback, output, false)?;
+            let mut report = self.execute(fallback, output, Hide::No)?;
             report.compatibility_mode = true;
             return Ok(report);
         }
         Ok(report)
     }
 
-    fn execute(&self, mut command: Command, output: &mut Output, minimize_window: bool) -> Result<RunReport> {
+    fn execute(&self, mut command: Command, output: &mut Output, hide: Hide) -> Result<RunReport> {
         let mut active = self.active.lock().unwrap();
         ensure!(!active.cancelled, "Operation canceled");
         let mut child = command.spawn().context("Starting vodka.exe")?;
@@ -843,9 +844,14 @@ impl Runner {
 
         if output.status.kind == Kind::Play {
             output.message("Game running");
-            if minimize_window {
-                if let Some(window) = output.app.get_webview_window("main") {
-                    let _ = window.minimize();
+            match hide {
+                Hide::No => {}
+                // Hotwire: to the system tray by default, back out when the game ends.
+                Hide::Tray => crate::tray::hide_to_tray(&output.app),
+                Hide::Taskbar => {
+                    if let Some(window) = output.app.get_webview_window("main") {
+                        let _ = window.minimize();
+                    }
                 }
             }
         } else if output.status.kind == Kind::Profile {
@@ -1131,6 +1137,14 @@ fn diagnose_cpp_exception(kind: Kind, crash_tail: &str) -> String {
     };
     message.push_str(hint);
     message
+}
+
+/// Hotwire: what the launcher does with its window while the game runs.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Hide {
+    No,
+    Taskbar,
+    Tray,
 }
 
 #[cfg(test)]
