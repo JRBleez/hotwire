@@ -150,6 +150,24 @@ pub(super) fn edit(s: &mut State, item: Item, action: Action, now: Instant) -> b
     if let Item::Pad(at) = item {
         return edit_pad(s, at, action, now);
     }
+    // Hotwire's own rows: they don't need the mouse and keyboard layer.
+    match item {
+        Item::Control(Id::QuitToLauncher) => {
+            // The first press arms, the second ends the game as its close button does.
+            if action != Action::Press {
+                return false;
+            }
+            if s.menu.armed {
+                s.menu.report(Ok(()), "Closing the game...");
+                tracing::info!("hotwire: quit to launcher from the F10 menu");
+                crate::modules::lifecycle::end_title("quit to launcher (F10)", Box::new(|| {}));
+            }
+            s.menu.armed = !s.menu.armed;
+            return true;
+        }
+        Item::Control(Id::Picture) => return super::hotwire_picture::edit(s, action),
+        _ => {}
+    }
     if let Item::Control(id) = item {
         if controls::fixed(id).is_some() {
             return false;
@@ -174,19 +192,6 @@ pub(super) fn edit(s: &mut State, item: Item, action: Action, now: Instant) -> b
             }
             if s.menu.armed {
                 s.menu.report(controls::reset(Id::ResetDefaults), "Mouse and keyboard reset.");
-            }
-            s.menu.armed = !s.menu.armed;
-            return true;
-        }
-        // Hotwire: the first press arms, the second ends the game as its close button does.
-        Item::Control(Id::QuitToLauncher) => {
-            if action != Action::Press {
-                return false;
-            }
-            if s.menu.armed {
-                s.menu.report(Ok(()), "Closing the game...");
-                tracing::info!("hotwire: quit to launcher from the F10 menu");
-                crate::modules::lifecycle::end_title("quit to launcher (F10)", Box::new(|| {}));
             }
             s.menu.armed = !s.menu.armed;
             return true;

@@ -4,8 +4,11 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **Picture in F10** (`larp-game/src/hotwire_picture.rs`, shared with the launcher; `larp-hle/src/settings/menu/hotwire_picture.rs`):
+  a Picture row (Console, Sharp, Pro) in the Graphics tab, before Detail. Choosing a level writes each of its title
+  settings through the menu's own `change`, so they apply at once. Mixed hand-set values show as Custom.
 - **Quit to launcher in F10** (`larp-hle/src/settings/menu/`: `controls.rs` `Id::QuitToLauncher`, `change.rs`, `view.rs`,
-  `catalog.rs` group "Game" at the top of Graphics): press twice to end the game the way its window's close button does
+  `catalog.rs` group "Game" at the top of Graphics; works without the mouse and keyboard layer): press twice to end the game the way its window's close button does
   (`lifecycle::end_title`: saves drained, pipeline cache kept). F10 still opens on the first setting below it. The
   launcher comes back to the front whenever the game ends.
 - **Headlight and lamp shadow ripples** (`larp-gpu/src/pipeline/hotwire_d16.rs`, `pipeline/host.rs`): the title's 16-bit

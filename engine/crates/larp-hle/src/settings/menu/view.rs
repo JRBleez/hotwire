@@ -204,10 +204,12 @@ fn setting(s: &State, item: Item) -> Setting {
                 Control::Button("Press again to reset".into())
             } else if id == Id::QuitToLauncher && s.menu.armed {
                 Control::Button("Press again to quit".into())
+            } else if id == Id::Picture {
+                super::hotwire_picture::control(s)
             } else {
                 controls::control(id, pending, listening)
             };
-            let changed = !controls::is_default(id);
+            let changed = if id == Id::Picture { super::hotwire_picture::changed(s) } else { !controls::is_default(id) };
             let tag = controls::waits_for_start(id, pending).then(|| "Next start".into());
             Setting { label: controls::words(id).0.into(), control, tag, changed }
         }
@@ -276,7 +278,7 @@ fn info(s: &State, item: Item) -> Info {
             if let Some((var, _)) = controls::fixed(id) {
                 return fixed_info(label, about, var);
             }
-            if id == Id::ResetDefaults || id == Id::QuitToLauncher {
+            if id == Id::ResetDefaults || id == Id::QuitToLauncher || id == Id::Picture {
                 return Info { title: label.into(), about: about.into(), ..Info::default() };
             }
             let applies = if controls::next_start(id) { "Next start" } else { "Now" };

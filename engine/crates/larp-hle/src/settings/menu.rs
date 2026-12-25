@@ -5,6 +5,7 @@ mod catalog;
 mod change;
 mod controls;
 mod framegen;
+mod hotwire_picture;
 mod input;
 mod mouse;
 pub(crate) mod pointer;

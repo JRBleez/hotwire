@@ -26,6 +26,8 @@ pub(super) enum Id {
     ResetDefaults,
     /// Hotwire: closes the game, as the window's close button does, back to the launcher.
     QuitToLauncher,
+    /// Hotwire: the picture level (Console, Sharp, Pro), `hotwire_picture`.
+    Picture,
 }
 
 const AIM_SENS_STEPS: &[f32] = &[
@@ -69,7 +71,7 @@ enum Field {
     },
     Key(Option<&'static mnk::ControlMeta>),
     Reset,
-    /// Hotwire: [`Id::QuitToLauncher`].
+    /// Hotwire: [`Id::QuitToLauncher`] and [`Id::Picture`], handled in `change.rs` and `view.rs`.
     Quit,
 }
 
@@ -178,6 +180,11 @@ fn entry(id: Id) -> (&'static str, &'static str, Field) {
             "Reset mouse and keyboard",
             "Restores every mouse and keyboard setting and every key binding.",
             Reset,
+        ),
+        Id::Picture => (
+            "Picture",
+            "Console is the game's own Series X detail. Sharp: sharper textures on people, cars, props and signs at the same frame rate, using more video memory (12 GB cards and up). Pro: Sharp plus PS5 Pro reflections, shadows, lighting, fog and water, for some frame rate. Changes at once.",
+            Quit,
         ),
         Id::QuitToLauncher => (
             "Quit to launcher",
