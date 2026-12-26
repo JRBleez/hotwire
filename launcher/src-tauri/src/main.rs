@@ -414,10 +414,11 @@ fn start(app: AppHandle, state: &Launcher, config: Config, kind: process::Kind, 
 
 /* ------------------------------------------------------------ Hotwire updates */
 
-/// The newest Hotwire release (launcher and engine together).
+/// The newest Hotwire release (launcher and engine together); with `test`, test builds too.
 #[tauri::command]
-async fn hotwire_update_check() -> Reply<hotwire_update::HotwireUpdate> {
-    async_runtime::spawn_blocking(|| reply(hotwire_update::check())).await.map_err(|e| e.to_string())?
+async fn hotwire_update_check(test: Option<bool>) -> Reply<hotwire_update::HotwireUpdate> {
+    let test = test.unwrap_or(false);
+    async_runtime::spawn_blocking(move || reply(hotwire_update::check_with(test))).await.map_err(|e| e.to_string())?
 }
 
 /// Hotwire: the older Hotwire releases (Updates → Go back to an older version).
@@ -443,14 +444,14 @@ async fn hotwire_install_version(app: AppHandle, state: State<'_, Launcher>, ver
 
 /// Installs the newest Hotwire over this copy and starts it again (not while the game runs).
 #[tauri::command]
-async fn hotwire_update_install(app: AppHandle, state: State<'_, Launcher>) -> Reply<()> {
+async fn hotwire_update_install(app: AppHandle, state: State<'_, Launcher>, test: Option<bool>) -> Reply<()> {
     if state.runner.busy() {
         return Err("Close the game first, then update.".to_owned());
     }
     let operations = state.operations.clone();
     async_runtime::spawn_blocking(move || {
         let _operation = operations.try_lock().map_err(|_| "Another install is running".to_owned())?;
-        reply(hotwire_update::install(&app))
+        reply(hotwire_update::install(&app, test.unwrap_or(false)))
     })
     .await
     .map_err(|e| e.to_string())?

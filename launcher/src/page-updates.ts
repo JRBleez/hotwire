@@ -68,7 +68,7 @@ async function checkHotwire(): Promise<void> {
   hw.checking = true
   redraw()
   try {
-    hw.info = await invoke<HotwireUpdate>('hotwire_update_check')
+    hw.info = await invoke<HotwireUpdate>('hotwire_update_check', { test: testBuilds() })
     hw.error = undefined
   } catch (error) {
     hw.error = String(error)
@@ -137,7 +137,7 @@ on.action['hw-update'] = async () => {
   hw.progress = undefined
   redraw()
   try {
-    await invoke('hotwire_update_install')
+    await invoke('hotwire_update_install', { test: testBuilds() })
   } catch (error) {
     notice(error, true)
   }
@@ -148,6 +148,8 @@ on.action['hw-update'] = async () => {
 /* ------------------------------------------------------------------ data */
 
 const gpu = (): string => S.hardware?.gpu ?? ''
+/** Hotwire: test builds (a pre-release for every push to main), only in Advanced mode with the switch on. */
+const testBuilds = (): boolean => !easy() && !!S.config.includeTestBuilds
 
 /** The program path Hotwire has for its engine. */
 function exeFor(_id: EngineId): string {
@@ -301,6 +303,7 @@ export function renderUpdates(): string {
     </div>
     <div class="section-h">Update settings</div>
     ${row('Check for updates when Hotwire starts', 'Looks for a new Hotwire in the background and tells you when one is out. Nothing installs without you.', toggle('upd:autoCheckUpdates', S.config.autoCheckUpdates !== false))}
+    ${row('Get test builds', 'Also offer the newest test build: every change is published as one before it becomes a release. Newer, but it can have bugs. Off: only releases.', toggle('upd:includeTestBuilds', !!S.config.includeTestBuilds))}
     ${olderVersionsCard()}`
 }
 
@@ -425,6 +428,13 @@ on.action['eng-locate'] = async t => {
 
 on.toggle['upd'] = async (_t, value, key) => {
   if (key === 'autoCheckUpdates') S.config.autoCheckUpdates = value === '1'
+  if (key === 'includeTestBuilds') {
+    S.config.includeTestBuilds = value === '1'
+    await saveConfig()
+    await checkHotwire()
+    redraw()
+    return
+  }
   await saveConfig()
   redraw()
 }

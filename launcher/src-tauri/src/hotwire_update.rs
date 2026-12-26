@@ -100,10 +100,17 @@ fn install_dir() -> Result<PathBuf> {
 }
 
 fn parse(release: Release) -> HotwireUpdate {
-    let latest = release.tag_name.trim().trim_start_matches(['v', 'V']).to_owned();
+    parse_with(release, false)
+}
+
+/// A release as an update. Test builds (pre-releases tagged `test-<version>`, made by every
+/// push to main) count only with `test` (Updates -> Get test builds).
+fn parse_with(release: Release, test: bool) -> HotwireUpdate {
+    let tag = release.tag_name.trim();
+    let latest = tag.strip_prefix("test-").unwrap_or(tag).trim_start_matches(['v', 'V']).to_owned();
     let asset = release.assets.iter().find(|a| a.name.eq_ignore_ascii_case(ASSET));
     let sums = release.assets.iter().find(|a| a.name.eq_ignore_ascii_case(SUMS));
-    let usable = !release.draft && !release.prerelease && asset.is_some() && sums.is_some();
+    let usable = !release.draft && (!release.prerelease || test) && asset.is_some() && sums.is_some();
     HotwireUpdate {
         current: INSTALLED_VERSION.to_owned(),
         available: usable && updater::is_newer(INSTALLED_VERSION, &latest),
@@ -117,6 +124,33 @@ fn parse(release: Release) -> HotwireUpdate {
         blocked: install_dir().err().map(|e| e.to_string()),
         latest,
     }
+}
+
+/// Hotwire: the newest release, or with `test` the newest of the releases and test builds.
+pub fn check_with(test: bool) -> Result<HotwireUpdate> {
+    if !test {
+        return check();
+    }
+    let response = client(Duration::from_secs(20))?
+        .get(format!("https://api.github.com/repos/{REPO}/releases?per_page=30"))
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .send()
+        .context("Asking GitHub for Hotwire's releases and test builds")?;
+    ensure!(response.status().is_success(), "GitHub answered HTTP {} for Hotwire's releases", response.status());
+    let releases: Vec<Release> =
+        serde_json::from_str(&response.text()?).context("Reading Hotwire's release information")?;
+    newest(releases, true).context("GitHub lists no Hotwire release or test build")
+}
+
+/// The newest usable release (with `test`, test builds too) by version.
+fn newest(releases: Vec<Release>, test: bool) -> Option<HotwireUpdate> {
+    releases
+        .into_iter()
+        .filter(|r| !r.draft && (test || !r.prerelease))
+        .map(|r| parse_with(r, test))
+        .filter(|u| u.asset_url.is_some() && u.sums_url.is_some())
+        .reduce(|a, b| if updater::is_newer(&a.latest, &b.latest) { b } else { a })
 }
 
 /// The newest Hotwire release.
@@ -297,8 +331,8 @@ pub fn install_version(app: &AppHandle, version: &str) -> Result<()> {
     install_release(app, &info)
 }
 
-pub fn install(app: &AppHandle) -> Result<()> {
-    let info = check()?;
+pub fn install(app: &AppHandle, test: bool) -> Result<()> {
+    let info = check_with(test)?;
     if !info.available {
         bail!("Hotwire {} is the newest version", info.current);
     }
@@ -341,6 +375,21 @@ mod tests {
             prerelease,
             assets,
         }
+    }
+
+    #[test]
+    fn test_builds_count_only_when_asked() {
+        let list = || {
+            vec![
+                release("test-0.8.3.62", false, true, true),
+                release("v0.8.3.60", false, false, true),
+                release("test-0.8.3.61", false, true, true),
+            ]
+        };
+        assert_eq!(newest(list(), true).unwrap().latest, "0.8.3.62");
+        assert_eq!(newest(list(), false).unwrap().latest, "0.8.3.60");
+        let test = parse_with(release("test-0.8.3.62", false, true, true), false);
+        assert!(!test.available);
     }
 
     #[test]

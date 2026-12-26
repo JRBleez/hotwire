@@ -111,6 +111,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The release tags: test builds are named after the edit number since the last release.
+          fetch-depth: 0
 
       - uses: actions/download-artifact@v4
         with:
@@ -155,3 +158,29 @@ jobs:
             out/Hotwire-windows-x64.zip
             out/SHA256SUMS.txt
           generate_release_notes: true
+
+      # Hotwire: every push to main is also a test build: a pre-release named `test-<version>`
+      # (the launcher's own version, counted from the last v* tag) with the same zip and
+      # checksums. Hotwire offers it only with Updates -> "Get test builds" on (Advanced). A
+      # tagged commit is left to its real release. The newest 5 test builds are kept.
+      - name: Test build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $described = git describe --tags --match 'v*' --long
+          if ($described -notmatch '^v(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?-(\d+)-g') { throw "Can't read the version from '$described'" }
+          $since = [int]$Matches[5]
+          if ($since -eq 0) { Write-Host 'A tagged commit: its release covers it.'; exit 0 }
+          $edit = $(if ($Matches[4]) { [int]$Matches[4] } else { 0 }) + $since
+          $version = "$($Matches[1]).$($Matches[2]).$($Matches[3]).$edit"
+          $tag = "test-$version"
+          gh release delete $tag --yes --cleanup-tag 2>$null
+          $notes = "Test build of Hotwire $version from $($env:GITHUB_SHA.Substring(0, 8)). Newer than the last release, not yet tested by everyone: it can have bugs. Hotwire offers test builds only with Updates -> Get test builds turned on (Advanced mode)."
+          gh release create $tag out/Hotwire-windows-x64.zip out/SHA256SUMS.txt --prerelease --latest=false --target $env:GITHUB_SHA --title "Hotwire $version (test build)" --notes $notes
+          if ($LASTEXITCODE -ne 0) { throw 'Publishing the test build failed.' }
+          $old = gh release list --limit 100 --json tagName,isPrerelease,createdAt | ConvertFrom-Json |
+            Where-Object { $_.isPrerelease -and $_.tagName -like 'test-*' } |
+            Sort-Object createdAt -Descending | Select-Object -Skip 5
+          foreach ($r in $old) { gh release delete $r.tagName --yes --cleanup-tag }
