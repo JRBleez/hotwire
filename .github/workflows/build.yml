@@ -73,6 +73,8 @@ jobs:
         working-directory: engine
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Rust toolchain (engine/rust-toolchain.toml)
         run: |

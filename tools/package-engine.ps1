@@ -8,7 +8,8 @@ name, so the rename is safe), the replacement shaders (minus the RETIRED list in
 crates/larp-gpu/src/retired_shaders.rs, the same selection as VODKA's scripts/build-release.ps1),
 the runtime downloader, licenses, and writes BUILD.txt.
 
-BUILD.txt line 1: `hotwire-core <version> (VODKA <base>) <commit>`. The launcher reads it.
+BUILD.txt line 1: `hotwire-core <version> <commit>`, the version being Hotwire's own (the engine
+ships and updates with it). The launcher reads it.
 .EXAMPLE
 .\tools\package-engine.ps1 -Out out\Hotwire\engine
 #>
@@ -26,10 +27,16 @@ if (-not $TargetDir) { $TargetDir = Join-Path $engine 'target' }
 $exe = Join-Path $TargetDir 'x86_64-pc-windows-msvc\release\vodka.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Engine build missing at '$exe'." }
 
-$version = (Get-Content -Raw -LiteralPath (Join-Path $repo 'hotwire-core.version')).Trim()
-if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Bad hotwire-core.version '$version'." }
-$base = [regex]::Match((Get-Content -Raw -LiteralPath (Join-Path $engine 'CHANGELOG.md')), '(?m)^## (\d\S*)').Groups[1].Value
-if (-not $base) { throw 'Could not read the VODKA version from engine/CHANGELOG.md.' }
+# Hotwire's own version, counted as CI counts it: the last v* tag, plus the commits since it.
+$version = ''
+$described = (& git -C $repo describe --tags --match 'v*' --long 2>$null)
+if ($described -match '^v(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?-(\d+)-g') {
+    $since = [int]$Matches[5]
+    $edit = $(if ($Matches[4]) { [int]$Matches[4] } else { 0 }) + $since
+    $version = $(if ($since -eq 0 -and -not $Matches[4]) { "$($Matches[1]).$($Matches[2]).$($Matches[3])" } else { "$($Matches[1]).$($Matches[2]).$($Matches[3]).$edit" })
+}
+if (-not $version) { $version = (Get-Content -Raw -LiteralPath (Join-Path $repo 'hotwire-core.version')).Trim() }
+if ($version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { throw "Bad engine version '$version'." }
 $commit = (& git -C $repo rev-parse --short=12 HEAD).Trim()
 
 # Replacement shaders: build.rs writes them under engine\target\shader-replace.
@@ -93,7 +100,7 @@ foreach ($name in $copies.Keys) {
 $changes = Join-Path $repo 'engine-changes.md'
 if (Test-Path -LiteralPath $changes) { Copy-Item -LiteralPath $changes -Destination (Join-Path $Out 'HOTWIRE-CHANGES.md') }
 
-$line = "hotwire-core $version (VODKA $base) $commit"
+$line = "hotwire-core $version $commit"
 Set-Content -LiteralPath (Join-Path $Out 'BUILD.txt') -Value @(
     $line,
     'Hotwire''s engine, built from VODKA by skuza (github.com/skuza-oss/vodka), GPL-3.0-or-later.',

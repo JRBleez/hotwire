@@ -386,7 +386,7 @@ function renderSaves(): string {
   const importer = `
     <div class="card import-card">
       <div class="import-head"><b>Import saves from another launcher</b>
-        <div class="small">Played GTA VI on another launcher (LarpCity, VODKA, a friend's setup)? Hotwire looks for those saves on its own. Pick one below and press <b>Import</b>. Your saves here are backed up first, so nothing is lost.</div></div>
+        <div class="small">Played GTA VI with another launcher or a friend's setup? Hotwire looks for those saves on its own. Pick one below and press <b>Import</b>. Your saves here are backed up first, so nothing is lost.</div></div>
       <ol class="import-steps small">
         <li>${savesLoading ? 'Looking for saves on this PC…' : found ? `Found ${found} place${found === 1 ? '' : 's'} with saves (newest first).` : 'No saves found in the usual places.'}</li>
         <li>Press <b>Import</b> next to the one you want.</li>

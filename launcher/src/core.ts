@@ -60,8 +60,8 @@ export const ENGINE_INFO: Record<EngineId, { name: string; exe: string; short: s
   hotwire: {
     name: 'Hotwire',
     exe: 'hotwire-core.exe',
-    short: 'Hotwire\'s own engine. Based on VODKA, with quality-of-life features from LarpCity and features you won\'t find anywhere else. Included with Hotwire.',
-    tip: 'hotwire-core: based on VODKA by skuza, with quality-of-life features from LarpCity and Hotwire\'s own, such as separate keys for each situation and a native PC mouse. It ships beside Hotwire.exe and updates with Hotwire.',
+    short: 'Hotwire\'s own engine, with features you won\'t find anywhere else. Included with Hotwire.',
+    tip: 'hotwire-core: Hotwire\'s own engine, with features such as separate keys for each situation and a native PC mouse. It ships beside Hotwire.exe and updates with Hotwire. Credits list the projects it builds on.',
   },
 }
 

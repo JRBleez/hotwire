@@ -320,7 +320,14 @@ fn main() -> Result<()> {
         .as_ref()
         .is_ok_and(|cli| cli.command.starts_title())
         .then(larp_hle::modules::xmem::reserve_low4g_cushion);
-    larp_gpu::overlay::set_version(env!("CARGO_PKG_VERSION"));
+    // Hotwire: the panels show Hotwire's own version, from BUILD.txt beside the engine
+    // (`hotwire-core <version> <commit>`), else the crate's.
+    let hotwire_version = std::env::current_exe()
+        .ok()
+        .and_then(|exe| std::fs::read_to_string(exe.with_file_name("BUILD.txt")).ok())
+        .and_then(|text| text.lines().next().and_then(|l| l.split_whitespace().nth(1)).map(str::to_owned))
+        .filter(|v| v.split('.').count() >= 3 && v.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())));
+    larp_gpu::overlay::set_version(hotwire_version.as_deref().unwrap_or(env!("CARGO_PKG_VERSION")));
     larp_core::logging::init();
     struct LogFlushGuard;
     impl Drop for LogFlushGuard {
