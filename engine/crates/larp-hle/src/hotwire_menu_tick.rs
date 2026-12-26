@@ -507,9 +507,15 @@ pub(crate) fn tick() {
  * wheel, so the shop's own sounds, prices and camera all follow as with the keys. */
 
 /// The selected item's index in a shop controller's focus block, when it reads as one.
+/// A list just opened reads as no selection (all -1) until the first step, with the first
+/// row highlighted: that counts as row 0, so the pointer works at once (26 Dec: it waited
+/// for a wheel notch on every new list).
 fn shop_selected(obj: u64) -> Option<i32> {
     let hash = read_u32(obj + 0x168)?;
     let (a, b, c) = (read_u32(obj + 0x16c)?, read_u32(obj + 0x170)?, read_u32(obj + 0x178)?);
+    if hash == 0 && a == u32::MAX && b == u32::MAX && c == u32::MAX {
+        return Some(0);
+    }
     (hash != 0 && a == b && a == c && a < 512).then_some(a as i32)
 }
 
@@ -575,18 +581,19 @@ fn shop_hover(base: u64, size: u64, entries: &[u64]) {
         want.0 = None;
         return;
     }
-    // A step sent waits for the selection to move (or 300 ms), so a slow update
-    // doesn't send a second step past the row.
+    // All the steps to the row go at once, at the quick pace (about 66 ms each); a new
+    // batch waits until the last one has had time to show, so a slow update doesn't send
+    // steps past the row.
     static SENT: std::sync::Mutex<Option<(i32, std::time::Instant)>> = std::sync::Mutex::new(None);
     let mut sent = SENT.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((from, at)) = *sent
-        && from == selected
-        && at.elapsed() < std::time::Duration::from_millis(300)
+    if let Some((n, at)) = *sent
+        && at.elapsed() < std::time::Duration::from_millis(66 * n.unsigned_abs() as u64 + 90)
     {
         return;
     }
-    if crate::modules::gameinput::menumouse::shop_step(target < selected) {
-        *sent = Some((selected, std::time::Instant::now()));
+    let steps = selected - target;
+    if crate::modules::gameinput::menumouse::shop_steps(steps) {
+        *sent = Some((steps, std::time::Instant::now()));
     }
 }
 

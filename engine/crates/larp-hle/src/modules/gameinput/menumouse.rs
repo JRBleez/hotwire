@@ -130,15 +130,16 @@ pub(crate) fn shop_pointer() -> ([f32; 2], u32) {
     (cursor_norm(), SHOP_PTR_SEQ.load(Ordering::Relaxed))
 }
 
-/// Hotwire: one selection step toward the hovered row (`up`), if no step is waiting or
-/// pressed now; whether it was taken.
-pub(crate) fn shop_step(up: bool) -> bool {
+/// Hotwire: `steps` selection steps toward the hovered row (positive: up), at the quick
+/// pace, if no step is waiting or pressed now; whether they were taken.
+pub(crate) fn shop_steps(steps: i32) -> bool {
     let mut ui = lock(&UI);
     let now = Instant::now();
-    if ui.wheel_steps != 0 || ui.wheel_now.is_some() || ui.wheel_free_at.is_some_and(|t| now < t) {
+    if steps == 0 || ui.wheel_steps != 0 || ui.wheel_now.is_some() || ui.wheel_free_at.is_some_and(|t| now < t) {
         return false;
     }
-    ui.wheel_steps = if up { 1 } else { -1 };
+    ui.wheel_steps = steps.clamp(-16, 16);
+    ui.pointer_steps = true;
     true
 }
 
@@ -507,6 +508,8 @@ struct Ui {
     /// The wheel's press: up or down, and since when; then a gap until.
     wheel_now: Option<(bool, Instant)>,
     wheel_free_at: Option<Instant>,
+    /// Hotwire: the steps waiting are the shop pointer's (always the quick pace).
+    pointer_steps: bool,
     /// Hotwire: the press now is a quick scroll's (the shorter timing).
     wheel_fast: bool,
     /// Hotwire: the wheel's tilt left (-) / right (+) not yet a whole notch.
@@ -541,6 +544,7 @@ static UI: Mutex<Ui> = Mutex::new(Ui {
     wheel_rest: 0,
     wheel_now: None,
     wheel_free_at: None,
+    pointer_steps: false,
     wheel_fast: false,
     tilt_rest: 0,
     side_steps: 0,
@@ -941,9 +945,12 @@ pub(super) fn pad(mode: UiMode, buttons_held: u32) -> PadState {
     if ui.wheel_now.is_none() && ui.wheel_steps != 0 && ui.wheel_free_at.is_none_or(|t| now >= t) {
         let up = ui.wheel_steps > 0;
         // Hotwire: more notches waiting than this one: the quick timing.
-        ui.wheel_fast = ui.wheel_steps.abs() >= 2;
+        ui.wheel_fast = ui.wheel_steps.abs() >= 2 || ui.pointer_steps;
         ui.wheel_steps -= if up { 1 } else { -1 };
         ui.wheel_now = Some((up, now));
+        if ui.wheel_steps == 0 {
+            ui.pointer_steps = false;
+        }
     }
     // Hotwire: steps left / right from moving the mouse in a shop, paced like the wheel.
     let (side_pulse, side_gap) = if ui.side_steps.abs() >= 2 { (WHEEL_PULSE_FAST, WHEEL_GAP_FAST) } else { (WHEEL_PULSE, WHEEL_GAP) };
