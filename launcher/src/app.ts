@@ -16,7 +16,7 @@ import {
   type PageId,
 } from './core'
 import { loadSettings, renderSettings, resetSettingsState, settingsDirty } from './page-settings'
-import { cancelCapture, captureKey, captureMouse, controlsDirty, forgetControls, loadControls, renderControls } from './page-controls'
+import { cancelCapture, captureKey, captureMouse, captureWheel, controlsDirty, forgetControls, loadControls, renderControls } from './page-controls'
 import { forgetMods, importFiles, refreshMods, renderModsSection, setDragOver } from './page-mods'
 import { autoCheck, renderUpdates, updateChip, updatesBadge, whatsNew } from './page-updates'
 import { loadSteam, renderSteamSection } from './page-steam'
@@ -1058,6 +1058,8 @@ function wireEvents(): void {
   // Controls page: keys and mouse buttons go to a waiting Change first.
   window.addEventListener('keydown', e => { if (captureKey(e)) return; padUsed(false) }, true)
   window.addEventListener('mousedown', e => { captureMouse(e) }, true)
+  window.addEventListener('wheel', e => { captureWheel(e) }, { capture: true, passive: false })
+  window.addEventListener('contextmenu', e => { if ((e.target as HTMLElement | null)?.closest('.ed-capture')) e.preventDefault() }, true)
   window.addEventListener('auxclick', e => { if (e.button === 3 || e.button === 4) e.preventDefault() }, true)
   window.addEventListener('mousemove', () => padUsed(false))
 }

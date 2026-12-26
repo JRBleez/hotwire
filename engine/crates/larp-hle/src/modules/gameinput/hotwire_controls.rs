@@ -785,6 +785,137 @@ impl Controls {
     }
 }
 
+/// What kind of interference a key causes (the Controls editor's warnings).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum IssueKind {
+    /// One key for two actions of the same situation: only one of them works.
+    Clash,
+    /// A key that takes over another situation's key while it is up: the weapon wheel
+    /// over On foot / Driving / Flying, a situation over an Everywhere key.
+    Shadowed,
+    /// One of the engine's own hotkeys (F5-F10).
+    Reserved,
+}
+
+impl IssueKind {
+    pub fn id(self) -> &'static str {
+        match self {
+            IssueKind::Clash => "clash",
+            IssueKind::Shadowed => "shadowed",
+            IssueKind::Reserved => "reserved",
+        }
+    }
+}
+
+/// One interfering key: the situation it happens in, the key, the actions involved
+/// (the one that wins first) and a sentence for the player.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Issue {
+    pub kind: IssueKind,
+    pub section: Section,
+    pub key: String,
+    pub actions: Vec<(Section, &'static str)>,
+    pub note: String,
+}
+
+/// Actions that never happen at the same moment, so sharing a key is fine.
+const SHARE_FINE: [(Section, &str); 2] = [(Section::OnFoot, "crouch"), (Section::OnFoot, "dive")];
+
+/// The engine's own hotkeys, which no action can have.
+pub const RESERVED_KEYS: [&str; 6] = ["F5", "F6", "F7", "F8", "F9", "F10"];
+
+fn label_of(section: Section, id: &str) -> &'static str {
+    action(section, id).map_or("?", |a| a.label)
+}
+
+impl Controls {
+    /// Every key that interferes, Hotwire's own designed overlaps left out (an overlap
+    /// that Hotwire's default keys have too is on purpose: Ctrl crouches and dives, Shift
+    /// switches weapons on the open wheel instead of sprinting...).
+    pub fn interference(&self) -> Vec<Issue> {
+        let designed = parse(&default_text()).raw_interference();
+        let same = |a: &Issue, b: &Issue| {
+            a.kind == b.kind && a.section == b.section && same_key(&a.key, &b.key) && a.actions == b.actions
+        };
+        let mut out: Vec<Issue> = self.raw_interference().into_iter().filter(|i| !designed.iter().any(|d| same(i, d))).collect();
+        out.sort_by(|a, b| (a.kind, Section::ALL.iter().position(|s| *s == a.section)).cmp(&(b.kind, Section::ALL.iter().position(|s| *s == b.section))));
+        out
+    }
+
+    fn raw_interference(&self) -> Vec<Issue> {
+        let canon = |k: &String| canonical_key(k).unwrap_or_else(|| k.clone());
+        let mut out = Vec::new();
+        // Clashes: one key twice in one situation (actions that never meet, like Crouch on
+        // land and Dive under water, may share a key).
+        for (section, key, ids) in self.clashes() {
+            if ids.iter().all(|id| SHARE_FINE.contains(&(section, *id))) {
+                continue;
+            }
+            let names: Vec<&str> = ids.iter().map(|id| label_of(section, id)).collect();
+            out.push(Issue {
+                kind: IssueKind::Clash,
+                section,
+                actions: ids.iter().map(|id| (section, *id)).collect(),
+                note: format!("{key} is set for {} in {}: only one of them works.", names.join(" and "), section.title()),
+                key,
+            });
+        }
+        // A key used by two sections where `over` takes over `under` while it is up.
+        // The `over` actions on one key are one issue per `under` action ("C does Crouch /
+        // Dive instead of Look behind").
+        let mut shadow = |over: Section, under: Section, when: &str| {
+            let mut found: Vec<(String, &'static Action, Vec<&'static Action>)> = Vec::new();
+            for a in ACTIONS.iter().filter(|a| a.section == over) {
+                for k in &self.binds[&(a.section, a.id)] {
+                    for b in ACTIONS.iter().filter(|b| b.section == under) {
+                        if self.binds[&(b.section, b.id)].iter().any(|o| same_key(o, k)) {
+                            let k = canon(k);
+                            match found.iter_mut().find(|(fk, fb, _)| *fk == k && std::ptr::eq(*fb, b)) {
+                                Some((_, _, overs)) => overs.push(a),
+                                None => found.push((k, b, vec![a])),
+                            }
+                        }
+                    }
+                }
+            }
+            for (k, b, overs) in found {
+                let names: Vec<&str> = overs.iter().map(|a| a.label).collect();
+                let mut actions: Vec<(Section, &'static str)> = overs.iter().map(|a| (a.section, a.id)).collect();
+                actions.push((b.section, b.id));
+                out.push(Issue {
+                    kind: IssueKind::Shadowed,
+                    section: over,
+                    note: format!("{when}, {k} does {} instead of {}.", names.join(" / "), b.label),
+                    key: k,
+                    actions,
+                });
+            }
+        };
+        shadow(Section::Wheel, Section::OnFoot, "With the weapon wheel open on foot");
+        shadow(Section::Wheel, Section::Driving, "With the weapon wheel open while driving");
+        shadow(Section::Wheel, Section::Flying, "With the weapon wheel open while flying");
+        for s in [Section::OnFoot, Section::Driving, Section::Flying, Section::Menus, Section::Shops, Section::Wheel] {
+            let when = format!("In {}", s.title());
+            shadow(s, Section::Everywhere, &when);
+        }
+        // The engine's own hotkeys.
+        for a in ACTIONS {
+            for k in &self.binds[&(a.section, a.id)] {
+                if RESERVED_KEYS.iter().any(|r| same_key(r, k)) {
+                    out.push(Issue {
+                        kind: IssueKind::Reserved,
+                        section: a.section,
+                        key: canon(k),
+                        actions: vec![(a.section, a.id)],
+                        note: format!("{} is one of the engine's own hotkeys, so {} won't get it.", canon(k), a.label),
+                    });
+                }
+            }
+        }
+        out
+    }
+}
+
 /// Hotwire's default file.
 pub fn default_text() -> String {
     let mut out = String::from(
@@ -1079,6 +1210,34 @@ mod tests {
         let mut c = parse(&text);
         assert_eq!(c.retain_keys(|k| canonical_key(k).is_some()), ["Banana"]);
         assert_eq!(c.keys(Section::OnFoot, "jump"), ["Space"]);
+    }
+
+    #[test]
+    fn default_keys_have_no_interference() {
+        assert_eq!(parse(&default_text()).interference(), Vec::new());
+    }
+
+    #[test]
+    fn a_wheel_key_over_the_horn_is_shadowed() {
+        let horn = parse(&default_text()).keys(Section::Driving, "horn").to_vec();
+        let Some(k) = horn.first() else { return };
+        let wheel = ACTIONS.iter().find(|a| a.section == Section::Wheel).unwrap();
+        let text = set_keys(&default_text(), Section::Wheel, wheel.id, &[k.clone()]).unwrap();
+        let issues = parse(&text).interference();
+        assert!(
+            issues.iter().any(|i| i.kind == IssueKind::Shadowed
+                && i.actions == vec![(Section::Wheel, wheel.id), (Section::Driving, "horn")]),
+            "{issues:?}"
+        );
+    }
+
+    #[test]
+    fn a_new_clash_shows_and_a_hotkey_is_reserved() {
+        let text = set_keys(&default_text(), Section::OnFoot, "jump", &["C".into(), "F6".into()]).unwrap();
+        let text = set_keys(&text, Section::OnFoot, "crouch", &["C".into()]).unwrap();
+        let issues = parse(&text).interference();
+        assert!(issues.iter().any(|i| i.kind == IssueKind::Clash && i.section == Section::OnFoot && i.key == "C"), "{issues:?}");
+        assert!(issues.iter().any(|i| i.kind == IssueKind::Reserved && i.key == "F6"), "{issues:?}");
     }
 
     #[test]

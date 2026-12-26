@@ -46,6 +46,34 @@ pub struct ActionInfo {
     pub pad: &'static str,
 }
 
+/// One interfering key, for the Controls editor (`table::Issue`).
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueInfo {
+    /// `clash`, `shadowed` or `reserved`.
+    pub kind: &'static str,
+    /// The situation it happens in (`foot`, `driving`...).
+    pub section: &'static str,
+    pub key: String,
+    /// The actions involved, `section.id`, the one that wins first.
+    pub actions: Vec<String>,
+    pub note: String,
+}
+
+fn issues_of(controls: &table::Controls) -> Vec<IssueInfo> {
+    controls
+        .interference()
+        .into_iter()
+        .map(|i| IssueInfo {
+            kind: i.kind.id(),
+            section: i.section.id(),
+            key: i.key,
+            actions: i.actions.iter().map(|(s, id)| format!("{}.{id}", s.id())).collect(),
+            note: i.note,
+        })
+        .collect()
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ControlsPayload {
@@ -59,6 +87,8 @@ pub struct ControlsPayload {
     pub settings: BTreeMap<String, String>,
     /// Lines in the file Hotwire doesn't know.
     pub ignored: Vec<String>,
+    /// Keys that interfere, as saved.
+    pub issues: Vec<IssueInfo>,
 }
 
 pub(crate) fn ensure_controls_file(path: &Path) -> Result<()> {
@@ -113,6 +143,7 @@ fn payload(path: &Path, exists: bool, text: &str) -> ControlsPayload {
         actions,
         keys,
         settings,
+        issues: issues_of(&controls),
         ignored: controls.ignored,
     }
 }
@@ -181,17 +212,7 @@ pub fn save(
     } else {
         table::default_text()
     };
-    for (key, list) in keys {
-        let (section, id) = split_key(key)?;
-        let mut names = Vec::new();
-        for k in list {
-            let Some(name) = table::canonical_key(k) else { bail!("The engine doesn't know the key {k}") };
-            if !names.contains(&name) {
-                names.push(name);
-            }
-        }
-        text = table::set_keys(&text, section, id, &names).map_err(anyhow::Error::msg)?;
-    }
+    text = apply_keys(text, keys)?;
     for (name, value) in settings {
         let (canonical, _) = table::SETTINGS
             .iter()
@@ -203,6 +224,33 @@ pub fn save(
     }
     write(path, &text)?;
     load(path)
+}
+
+/// `keys` (`section.id` -> keys) written into the file's text.
+fn apply_keys(mut text: String, keys: &BTreeMap<String, Vec<String>>) -> Result<String> {
+    for (key, list) in keys {
+        let (section, id) = split_key(key)?;
+        let mut names = Vec::new();
+        for k in list {
+            let Some(name) = table::canonical_key(k) else { bail!("The engine doesn't know the key {k}") };
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        text = table::set_keys(&text, section, id, &names).map_err(anyhow::Error::msg)?;
+    }
+    Ok(text)
+}
+
+/// The interfering keys the file would have with `keys` changed (not saved).
+pub fn check(path: &Path, keys: &BTreeMap<String, Vec<String>>) -> Result<Vec<IssueInfo>> {
+    ensure_controls_file(path)?;
+    let text = if path.is_file() {
+        fs::read_to_string(path).with_context(|| format!("Reading {}", path.display()))?
+    } else {
+        table::default_text()
+    };
+    Ok(issues_of(&table::parse(&apply_keys(text, keys)?)))
 }
 
 /// Every key back to Hotwire's defaults; the mouse settings stay.

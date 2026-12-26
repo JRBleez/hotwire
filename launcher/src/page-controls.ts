@@ -90,7 +90,9 @@ type Bind = [key: string, group: string, title: string, desc: string]
 /* ---------- Hotwire's engine: hotwire-controls.ini ---------- */
 interface HwSection { id: string; title: string; about: string }
 interface HwAction { key: string; section: string; label: string; short: string; about: string; default: string[]; single: boolean; pad: string }
-interface HwPayload { path: string; exists: boolean; sections: HwSection[]; actions: HwAction[]; keys: Record<string, string[]>; settings: Record<string, string>; ignored: string[] }
+/** A key that interferes (`hotwire_controls.rs` `interference`): kind, the situation it happens in, the key, the actions (the winner first). */
+interface Issue { kind: 'clash' | 'shadowed' | 'reserved'; section: string; key: string; actions: string[]; note: string }
+interface HwPayload { path: string; exists: boolean; sections: HwSection[]; actions: HwAction[]; keys: Record<string, string[]>; settings: Record<string, string>; ignored: string[]; issues?: Issue[] }
 /** Stock key layouts and the player's saved ones (`layouts.rs`). */
 interface LayoutsPayload { folder: string; stock: { id: string; name: string; about: string }[]; saved: string[]; current: string | null }
 
@@ -230,6 +232,17 @@ let loading = false
 let loadedKey = ''
 // The keyboard and mouse picture
 let mapPick = ''
+/** Controls page view: the keys list with the picture, or the editor (Controls / Editor). */
+let view: 'keys' | 'editor' = (() => { try { return localStorage.getItem('hotwire.controlsView') === 'editor' ? 'editor' : 'keys' } catch { return 'keys' } })()
+/** Interfering keys for the keys as edited (saved ones from the payload, then `check_controls`). */
+let issues: Issue[] = []
+let issuesSeq = 0
+let edSearch = ''
+let edSit = 'foot'
+/** The action the editor scrolls to and marks (from an interference's Show). */
+let edFocus = ''
+/** The editor's key slot being changed (0 the main key, 1 the second). */
+let edSlot = -1
 let mapLayout: Layout = (() => { try { return localStorage.getItem('hotwire.keyboardLayout') === 'tkl' ? 'tkl' : 'full' } catch { return 'full' } })()
 let mapAll = (() => { try { return localStorage.getItem('hotwire.keyboardNames') === 'all' } catch { return false } })()
 let mapShown = (() => { try { return localStorage.getItem('hotwire.keyboardMap') !== 'hidden' } catch { return true } })()
@@ -242,6 +255,20 @@ function takeHotwire(payload: HwPayload): void {
   hwSaved = payload
   hwKeys = structuredClone(payload.keys)
   hwSettings = { ...payload.settings }
+  issues = payload.issues ?? []
+  issuesSeq++
+}
+
+/** Asks the engine's own rules which keys interfere with the keys as edited now. */
+async function refreshIssues(): Promise<void> {
+  if (!usesHotwireControls() || !hwSaved) return
+  const seq = ++issuesSeq
+  try {
+    const found = await invoke<Issue[]>('check_controls', { config: S.config, keys: hwChanges().keys })
+    if (seq !== issuesSeq) return
+    issues = found
+    redraw()
+  } catch { /* the list stays as it was; Save still says what's wrong */ }
 }
 
 export async function loadControls(force = false): Promise<void> {
@@ -575,6 +602,85 @@ function renderKeyboardMap(binds: Bind[]): string {
   </div>`
 }
 
+/* ---------- Controls / Editor ---------- */
+const KIND_WORD: Record<Issue['kind'], string> = { clash: 'Clash', shadowed: 'Taken over', reserved: 'Hotkey' }
+const KIND_TIP: Record<Issue['kind'], string> = {
+  clash: 'Two actions of one situation on the same key: only one of them works.',
+  shadowed: 'Fine to save: while this situation is up, the key does this instead of the other action.',
+  reserved: 'One of the engine\'s own hotkeys (F5-F10): the action won\'t get it.',
+}
+const kindTag = (k: Issue['kind']) => `<span class="tag ed-${k}" data-tip="${esc(KIND_TIP[k])}">${KIND_WORD[k]}</span>`
+const issuesOf = (key: string) => issues.filter(i => i.actions.includes(key))
+const sitTitle = (id: string) => groupsShown().find(g => g[0] === id)?.[1] ?? id
+
+/** The reminder that stays on the page while any key interferes (both views). */
+function renderIssuesBanner(): string {
+  if (!usesHotwireControls()) return ''
+  if (!issues.length) return view === 'editor' ? '<div class="ed-allclear small"><span class="dot ok"></span>No interfering controls. Every key does one thing in each situation.</div>' : ''
+  const worst = issues.some(i => i.kind === 'clash') ? 'clash' : 'shadowed'
+  const shown = view === 'editor' ? issues : issues.slice(0, 3)
+  const n = issues.length
+  return `<div class="card ed-banner ed-banner-${worst}">
+    <div class="hstack" style="justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div><b>${n} interfering control${n === 1 ? '' : 's'}</b> <span class="small">Saving still works. This is your reminder: if a key does something odd in game, it's one of these.</span></div>
+      ${view === 'editor' ? '' : '<button class="btn sm" data-action="ctl-view" data-view="editor">Open the editor</button>'}
+    </div>
+    <div class="ed-issues">${shown.map(i => `<div class="ed-issue">${kindTag(i.kind)}<span class="ed-issue-note">${esc(i.note)}</span><button class="btn sm ghost" data-action="ctl-ed-go" data-key="${esc(i.actions[0])}" data-sit="${esc(i.section)}">Show</button></div>`).join('')}${n > shown.length ? `<div class="small">and ${n - shown.length} more in the editor.</div>` : ''}</div>
+  </div>`
+}
+
+function edRow(b: Bind, showSit: boolean): string {
+  const [key, sit, title, desc] = b
+  const cur = bindValue(key)
+  const dirty = norm(cur) !== norm(bindSaved(key))
+  const mine = issuesOf(key)
+  const slots = singleKey(key) ? 1 : 2
+  const def = bindDefault(key)
+  const pad = PAD_AT_THE_WHEEL[key] ?? PAD_WORDS[hwAction(key)?.pad ?? '']
+  const slot = (i: number) => {
+    if (capture?.key === key && edSlot === i) {
+      return `<div class="ed-key ed-capture" data-tip="Press a key, click a mouse button here, or turn the wheel. Esc cancels, Delete clears.">Press a key...</div>`
+    }
+    const k = cur[i]
+    const bad = k && mine.some(x => same(x.key, k))
+    return `<button class="ed-key${k ? '' : ' empty'}${bad ? ' bad' : ''}" data-action="ctl-ed-slot" data-key="${esc(key)}" data-slot="${i}" data-tip="${k ? `Change ${esc(keyLabel(k))}` : 'Add a key'}">${k ? esc(keyLabel(k)) : i === 0 ? 'No key' : '+'}</button>`
+  }
+  const tags = `${showSit ? `<span class="tag">${esc(sitTitle(sit))}</span>` : ''}${pad ? `<span class="tag engine" data-tip="The controller button this presses">${esc(pad)}</span>` : ''}${dirty ? '<span class="tag unsaved">Not saved</span>' : ''}${[...new Set(mine.map(i => i.kind))].map(kindTag).join('')}`
+  const notes = mine.map(i => `<div class="ed-note ed-note-${i.kind}">${esc(i.note)}</div>`).join('')
+  return `<div class="ed-row${dirty ? ' dirty' : ''}${edFocus === key ? ' focus' : ''}${mine.length ? ` has-${mine.some(i => i.kind === 'clash') ? 'clash' : 'warn'}` : ''}" id="ed-${esc(key.replace('.', '-'))}">
+    <div class="ed-info"><div class="row-title">${esc(title)}${tags}</div>${desc ? `<div class="row-desc">${esc(desc)}</div>` : ''}${notes}</div>
+    <div class="ed-keys">${Array.from({ length: slots }, (_, i) => slot(i)).join('')}</div>
+    <div class="row-ctl">
+      <button class="icon-btn" data-action="ctl-clear" data-key="${esc(key)}" data-tip="Remove every key from this"${cur.length ? '' : ' disabled'}>${icons.x}</button>
+      <button class="icon-btn" data-action="ctl-default" data-key="${esc(key)}" data-tip="${esc(def !== undefined ? `Back to Hotwire's default: ${def.map(keyLabel).join(', ') || 'none'}` : 'No default known')}"${def !== undefined && norm(def) !== norm(cur) ? '' : ' style="visibility:hidden"'}>${icons.undo}</button>
+    </div></div>`
+}
+
+function renderEditor(binds: Bind[]): string {
+  const sits = groupsShown().filter(([id]) => id !== 'options' && binds.some(b => b[1] === id))
+  if (!sits.some(([id]) => id === edSit)) edSit = sits[0]?.[0] ?? 'foot'
+  const q = edSearch.trim().toLowerCase()
+  const match = (b: Bind) => !q || b[2].toLowerCase().includes(q) || (b[3] ?? '').toLowerCase().includes(q) || bindValue(b[0]).some(k => k.toLowerCase() === q || keyLabel(k).toLowerCase() === q)
+  const rows = q ? binds.filter(match) : binds.filter(b => b[1] === edSit)
+  const count = (id: string) => issues.filter(i => i.actions.some(a => a.startsWith(`${id}.`))).length
+  const nav = sits.map(([id, name]) => {
+    const n = count(id)
+    return `<button class="ed-sit" data-action="ctl-ed-sit" data-sit="${id}" aria-pressed="${!q && id === edSit}">${esc(name)}${n ? `<span class="ed-count">${n}</span>` : ''}</button>`
+  }).join('')
+  const about = q ? `${rows.length} result${rows.length === 1 ? '' : 's'} for "${esc(edSearch.trim())}"` : esc(sits.find(([id]) => id === edSit)?.[2] ?? '')
+  return `<div class="ed">
+    <div class="ed-nav">
+      <input class="text ed-search" id="ed-search" type="search" placeholder="Search actions or a key" data-input="ctl-edsearch" value="${esc(edSearch)}" autocomplete="off" spellcheck="false">
+      ${nav}
+      <div class="small ed-help">Click a key to change it. A key another action of the same situation already has asks what to do; keys that take over in other situations show as warnings and still save.</div>
+    </div>
+    <div class="ed-main">
+      <div class="small ed-about">${about}</div>
+      ${rows.length ? rows.map(b => edRow(b, !!q)).join('') : '<div class="card empty">Nothing matches.</div>'}
+    </div>
+  </div>`
+}
+
 export function renderControls(): string {
   if (!S.ready) return `<div class="card empty"><strong>Set up the engine first</strong>Point Hotwire at the game and the engine on the Play page.</div>`
   if (loading) return `<div class="card empty">Loading your keys...</div>`
@@ -612,9 +718,12 @@ export function renderControls(): string {
              <button class="btn sm" data-action="ctl-preset" data-preset="vodka" data-tip="VODKA's own default keys">VODKA defaults</button>`}
       </div>
     </div>
+    ${hw ? `<div class="seg ed-view">${([['keys', 'Keys'], ['editor', 'Editor']] as const).map(([v, l]) => `<button data-action="ctl-view" data-view="${v}" aria-pressed="${view === v}">${l}</button>`).join('')}</div>` : ''}
+    ${renderIssuesBanner()}
+    ${hw && view === 'editor' ? renderEditor(binds) : `
     <div class="pills">${groups.map(([id, name]) => `<button class="pill" data-action="ctl-group" data-group="${id}" aria-pressed="${id === group}">${esc(name)}</button>`).join('')}<button class="pill" data-action="ctl-group" data-group="all" aria-pressed="${group === 'all'}">All keys</button>${mapShown ? '' : '<button class="pill" data-action="ctl-maptoggle" data-tip="Show the keyboard and mouse picture">Show keyboard</button>'}</div>
     ${mapShown && group !== 'options' ? renderKeyboardMap(binds) : ''}
-    ${group === 'all' ? groups.filter(([id]) => id !== 'options').map(([id]) => body(id)).join('') : body(group)}
+    ${group === 'all' ? groups.filter(([id]) => id !== 'options').map(([id]) => body(id)).join('') : body(group)}`}
     <div class="footer"><div class="footer-inner">
       <div class="footer-state${dirty ? ' dirty' : ''}"><span class="dot ${dirty ? 'bad' : 'ok'}"></span>${dirty ? `${dirty} change${dirty === 1 ? '' : 's'} not saved yet` : hw && !hwSaved!.exists ? 'Using Hotwire\'s default keys (no hotwire-controls.ini yet)' : 'Everything is saved'}</div>
       <span class="spacer"></span>
@@ -626,8 +735,10 @@ export function renderControls(): string {
 /* ---------- editing ---------- */
 function setBind(key: string, keys: string[]): void {
   if (singleKey(key)) keys = keys.slice(-1)
-  if (usesHotwireControls()) hwKeys[key] = keys
-  else if (vodkaEdit) vodkaEdit.keys[key] = keys
+  if (usesHotwireControls()) {
+    hwKeys[key] = keys
+    void refreshIssues()
+  } else if (vodkaEdit) vodkaEdit.keys[key] = keys
 }
 
 function startCapture(key: string, add: boolean): void {
@@ -641,11 +752,91 @@ function startCapture(key: string, add: boolean): void {
 function finish(name: string): void {
   if (!capture) return
   const { key, add } = capture
-  const keys = add ? [...bindValue(key).filter(k => !same(k, name)), name] : [name]
-  setBind(key, keys)
+  const before = bindValue(key)
+  let keys: string[]
+  if (edSlot >= 0 && view === 'editor') {
+    keys = [...before]
+    if (edSlot < keys.length) keys[edSlot] = name
+    else keys.push(name)
+    keys = keys.filter((k, i) => keys.findIndex(o => same(o, k)) === i)
+  } else {
+    keys = add ? [...before.filter(k => !same(k, name)), name] : [name]
+  }
+  const slot = edSlot
   capture = null
+  edSlot = -1
+  if (usesHotwireControls() && view === 'editor') {
+    void fixIt(key, keys, name, slot >= 0 && slot < before.length ? before[slot] : undefined)
+    return
+  }
+  setBind(key, keys)
   notice(`Set to ${keys.map(keyLabel).join(' or ')}. Press Save to keep it.`)
   redraw()
+}
+
+/** Actions of the same situation already on `name` (the ones that would clash with `key`). */
+function sameSituationUsers(key: string, name: string): string[] {
+  const sit = key.split('.')[0]
+  const fine = (a: string, b: string) => HW_SHARED.some(([x, y]) => (x === a && y === b) || (x === b && y === a))
+  return allBinds().filter(b => b[0] !== key && b[1] === sit && !fine(b[0], key) && bindValue(b[0]).some(k => same(k, name))).map(b => b[0])
+}
+
+/** Battlefield-style: a new key some other action of the situation already has asks what to
+ *  do (swap, take it, keep both). Then the engine's rules check every situation. */
+async function fixIt(key: string, keys: string[], name: string, old: string | undefined): Promise<void> {
+  const users = sameSituationUsers(key, name)
+  const label = (k: string) => hwAction(k)?.label ?? k
+  const sitName = groupsShown().find(g => g[0] === key.split('.')[0])?.[1] ?? ''
+  if (users.length) {
+    const who = users.map(label).join(' and ')
+    const choice = await choiceDialog(
+      `${keyLabel(name)} is already used`,
+      `${keyLabel(name)} is set for ${who} in ${sitName}. Both on one key means only one of them works.`,
+      [
+        ...(old ? [['swap', `Swap: ${who} gets ${keyLabel(old)}`] as [string, string]] : []),
+        ['take', `Take it: ${who} loses ${keyLabel(name)}`],
+        ['both', 'Keep both'],
+        ['cancel', 'Cancel'],
+      ],
+    )
+    if (choice === 'cancel' || choice === null) { notice('Not changed.'); redraw(); return }
+    if (choice === 'swap' || choice === 'take') {
+      for (const u of users) {
+        const theirs = bindValue(u)
+        const next = choice === 'swap' && old ? theirs.map(k => (same(k, name) ? old : k)) : theirs.filter(k => !same(k, name))
+        setBind(u, next.filter((k, i) => next.findIndex(o => same(o, k)) === i))
+      }
+    }
+  }
+  setBind(key, keys)
+  notice(`${label(key)}: ${keys.map(keyLabel).join(' or ') || 'no key'}. Press Save to keep it.`)
+  redraw()
+}
+
+/** A dialog with several choices (`[value, label]`); the last one is the quiet one (Esc). */
+function choiceDialog(title: string, text: string, choices: [string, string][]): Promise<string | null> {
+  return new Promise(resolve => {
+    const back = document.createElement('div')
+    back.className = 'dialog-back'
+    back.innerHTML = `<div class="dialog" role="dialog" aria-modal="true">
+      <h3>${esc(title)}</h3><p>${esc(text)}</p>
+      <div class="choice-list">${choices.map(([v, l], i) => `<button class="btn${i === 0 ? ' primary' : ''}" data-r="${esc(v)}">${esc(l)}</button>`).join('')}</div>
+    </div>`
+    const done = (value: string | null) => {
+      back.remove()
+      document.removeEventListener('keydown', onKey, true)
+      resolve(value)
+    }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null) } }
+    back.addEventListener('click', e => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-r]')
+      if (b) done(b.dataset.r ?? null)
+      else if (e.target === back) done(null)
+    })
+    document.addEventListener('keydown', onKey, true)
+    document.body.appendChild(back)
+    back.querySelector<HTMLButtonElement>('button[data-r]')?.focus()
+  })
 }
 
 /** Keyboard while a Change waits. Returns true when it used the key. */
@@ -653,8 +844,17 @@ export function captureKey(e: KeyboardEvent): boolean {
   if (!capture) return false
   e.preventDefault()
   e.stopPropagation()
-  if (e.code === 'Escape') { capture = null; notice('Not changed.'); redraw(); return true }
-  if (e.code === 'Delete') { setBind(capture.key, []); capture = null; notice('Key removed. Press Save to keep it.'); redraw(); return true }
+  if (e.code === 'Escape') { capture = null; edSlot = -1; notice('Not changed.'); redraw(); return true }
+  if (e.code === 'Delete') {
+    const key = capture.key
+    const slot = edSlot
+    setBind(key, view === 'editor' && slot >= 0 ? bindValue(key).filter((_, i) => i !== slot) : [])
+    capture = null
+    edSlot = -1
+    notice('Key removed. Press Save to keep it.')
+    redraw()
+    return true
+  }
   const fkey = e.code.match(/^F(\d{1,2})$/)
   if (fkey && RESERVED_F.includes(Number(fkey[1]))) {
     notice(`${e.code} is one of the engine's own hotkeys. Pick another key.`, true)
@@ -666,9 +866,16 @@ export function captureKey(e: KeyboardEvent): boolean {
   return true
 }
 
-/** Mouse while a Change waits: middle and side buttons bind, left / right click cancel. */
+/** Mouse while a Change waits: middle and side buttons bind, left / right click cancel
+ *  (in the editor, a left / right click inside the waiting key box binds that button). */
 export function captureMouse(e: MouseEvent): boolean {
   if (!capture) return false
+  if (view === 'editor' && (e.button === 0 || e.button === 2) && (e.target as HTMLElement | null)?.closest('.ed-capture')) {
+    e.preventDefault()
+    e.stopPropagation()
+    finish(e.button === 0 ? 'Mouse1' : 'Mouse2')
+    return true
+  }
   if (e.button === 1 || e.button === 3 || e.button === 4) {
     e.preventDefault()
     e.stopPropagation()
@@ -685,6 +892,16 @@ export function captureMouse(e: MouseEvent): boolean {
 
 export function cancelCapture(): void {
   capture = null
+  edSlot = -1
+}
+
+/** The wheel while an editor key waits: a notch binds WheelUp / WheelDown. */
+export function captureWheel(e: WheelEvent): boolean {
+  if (!capture || view !== 'editor' || e.deltaY === 0) return false
+  e.preventDefault()
+  e.stopPropagation()
+  finish(e.deltaY < 0 ? 'WheelUp' : 'WheelDown')
+  return true
 }
 
 on.action['ctl-group'] = t => { group = t.dataset.group ?? 'foot'; capture = null; mapPick = ''; redraw() }
@@ -715,6 +932,42 @@ on.select['ctl-mapassign'] = (_t, value) => {
   setBind(value, [...bindValue(value), mapPick])
   notice(`${keyLabel(mapPick)} added. Press Save to keep it.`)
   redraw()
+}
+on.action['ctl-view'] = t => {
+  view = t.dataset.view === 'editor' ? 'editor' : 'keys'
+  capture = null
+  edSlot = -1
+  try { localStorage.setItem('hotwire.controlsView', view) } catch { /* only a convenience */ }
+  redraw()
+}
+on.action['ctl-ed-sit'] = t => { edSit = t.dataset.sit ?? 'foot'; edSearch = ''; edFocus = ''; capture = null; edSlot = -1; redraw() }
+on.action['ctl-ed-slot'] = t => {
+  const key = t.dataset.key ?? ''
+  const slot = Number(t.dataset.slot ?? 0)
+  if (capture?.key === key && edSlot === slot) { capture = null; edSlot = -1; redraw(); return }
+  capture = { key, add: slot > 0 }
+  edSlot = slot
+  edFocus = ''
+  ;(document.activeElement as HTMLElement | null)?.blur()
+  redraw()
+}
+on.action['ctl-ed-go'] = t => {
+  view = 'editor'
+  try { localStorage.setItem('hotwire.controlsView', view) } catch { /* only a convenience */ }
+  const key = t.dataset.key ?? ''
+  edSit = key.split('.')[0] || t.dataset.sit || 'foot'
+  edSearch = ''
+  edFocus = key
+  redraw()
+  requestAnimationFrame(() => document.getElementById(`ed-${key.replace('.', '-')}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+}
+on.input['ctl-edsearch'] = (_t, value) => {
+  edSearch = value
+  redraw()
+  requestAnimationFrame(() => {
+    const box = document.getElementById('ed-search') as HTMLInputElement | null
+    if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length) }
+  })
 }
 on.action['ctl-change'] = t => startCapture(t.dataset.key ?? '', false)
 on.action['ctl-add'] = t => startCapture(t.dataset.key ?? '', true)

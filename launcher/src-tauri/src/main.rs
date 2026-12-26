@@ -126,6 +126,17 @@ fn save_controls(
     reply(controls_path(&config).and_then(|path| controls::save(&path, &keys, &settings)))
 }
 
+/// Hotwire: the keys that would interfere with these changes (the Controls editor).
+#[tauri::command]
+fn check_controls(
+    state: State<'_, Launcher>,
+    config: Config,
+    keys: std::collections::BTreeMap<String, Vec<String>>,
+) -> Reply<Vec<controls::IssueInfo>> {
+    let _lock = state.settings_io.lock().unwrap();
+    reply(controls_path(&config).and_then(|path| controls::check(&path, &keys)))
+}
+
 /// Hotwire: every key back to Hotwire's defaults (mouse settings kept).
 #[tauri::command]
 fn reset_controls(state: State<'_, Launcher>, config: Config) -> Reply<controls::ControlsPayload> {
@@ -843,6 +854,7 @@ fn main() {
             open_controls,
             load_controls,
             save_controls,
+            check_controls,
             reset_controls,
             list_layouts,
             save_layout,
