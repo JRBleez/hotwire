@@ -70,8 +70,8 @@ fn ui_code(ui: UiMode) -> u8 {
 static PAD_HIDES: AtomicBool = AtomicBool::new(false);
 /// Where the cursor was when the controller hid it (x, y packed).
 static HIDDEN_AT: AtomicU64 = AtomicU64::new(0);
-/// The last poll's input was a controller.
-static LAST_PAD: AtomicBool = AtomicBool::new(false);
+/// Before anything is pressed: hidden while a controller is connected, until the mouse really moves.
+static START_HIDES: AtomicBool = AtomicBool::new(true);
 static LAST_UI: AtomicU8 = AtomicU8::new(UNKNOWN);
 /// The cursor last set (or asked for).
 static APPLIED: AtomicU8 = AtomicU8::new(UNKNOWN);
@@ -234,8 +234,16 @@ pub(super) fn window_message(hwnd: *mut core::ffi::c_void, message: u32, _wparam
     if unsafe { wm::GetForegroundWindow() } != hwnd {
         return None;
     }
-    // A real mouse movement after the controller hid the pointer brings it back.
-    if ((lparam >> 16) & 0xffff) as u32 == wm::WM_MOUSEMOVE && PAD_HIDES.load(Relaxed) && moved_since_hidden() {
+    // Before any input is known, a real mouse movement brings the pointer back. After that the
+    // device in use decides (a real mouse moving or a key switches it), never a cursor move:
+    // Hotwire itself centres the hidden cursor when a menu opens, and that showed the pointer
+    // with a controller in hand.
+    if last_input().is_none()
+        && ((lparam >> 16) & 0xffff) as u32 == wm::WM_MOUSEMOVE
+        && PAD_HIDES.load(Relaxed)
+        && moved_since_hidden()
+    {
+        START_HIDES.store(false, Relaxed);
         PAD_HIDES.store(false, Relaxed);
     }
     let show = current();
@@ -277,29 +285,45 @@ fn centre(hwnd: HWND) {
     let (cx, cy) = (rect.right / 2, rect.bottom / 2);
     // SAFETY: a plain call; the point is inside our client area.
     if unsafe { wm::SetCursorPos(origin.x + cx, origin.y + cy) } != 0 {
+        // Our own move is not the player's.
+        HIDDEN_AT.store(pack(POINT { x: origin.x + cx, y: origin.y + cy }), Relaxed);
         mm::place_quietly([cx as f32 / rect.right as f32, cy as f32 / rect.bottom as f32]);
     }
 }
 
 /// Every input poll, after the look took or freed the mouse: follows the controller,
 /// the title's mode changes, and applies a changed cursor at once.
+/// A controller is connected (checked at most once a second; only asked before any input).
+fn pad_connected() -> bool {
+    static AT: std::sync::Mutex<Option<(std::time::Instant, bool)>> = std::sync::Mutex::new(None);
+    let mut at = AT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((when, yes)) = *at {
+        if when.elapsed() < std::time::Duration::from_secs(1) {
+            return yes;
+        }
+    }
+    let yes = super::super::playstation::connected_now() || super::super::xinput_connected();
+    *at = Some((std::time::Instant::now(), yes));
+    yes
+}
+
 pub(super) fn poll(hwnd: HWND, ui: UiMode) {
     if !active() {
         APPLIED.store(UNKNOWN, Relaxed);
         LAST_UI.store(UNKNOWN, Relaxed);
         return;
     }
-    let pad = matches!(last_input(), Some(LastInput::Pad | LastInput::PlayStationPad));
-    let was_pad = LAST_PAD.swap(pad, Relaxed);
-    if pad && !was_pad {
-        PAD_HIDES.store(true, Relaxed);
+    let hides = match last_input() {
+        Some(LastInput::KeyboardMouse) => false,
+        Some(LastInput::Pad | LastInput::PlayStationPad) => true,
+        None => START_HIDES.load(Relaxed) && pad_connected(),
+    };
+    if hides && !PAD_HIDES.load(Relaxed) {
         if let Some(p) = cursor_pos() {
             HIDDEN_AT.store(pack(p), Relaxed);
         }
-    } else if !pad && was_pad {
-        // A key or a click.
-        PAD_HIDES.store(false, Relaxed);
     }
+    PAD_HIDES.store(hides, Relaxed);
     note_screen();
     let ui = effective(ui);
     watch_hover(ui);
