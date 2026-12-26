@@ -193,12 +193,15 @@ pub const ACTIONS: &[Action] = &[
     act(D, "brake", "Brake / reverse", "Brake", "", "MoveDown", "S"),
     act(D, "steer_left", "Steer left", "Steer left", "", "MoveLeft", "A"),
     act(D, "steer_right", "Steer right", "Steer right", "", "MoveRight", "D"),
-    one(D, "handbrake", "Handbrake", "Handbrake", "On boats and in the cinematic camera this key jumps / Auto Drives instead.", "Handbrake", "Space"),
+    one(D, "handbrake", "Handbrake", "Handbrake", "On boats this key jumps instead.", "Handbrake", "Space"),
     act(D, "lean_forward", "Lean forward", "Lean fwd", "Bikes, and flips in the air.", "LeanForward", "Shift"),
     act(D, "lean_back", "Lean back", "Lean back", "Bikes, and wheelies.", "LeanBack", "Ctrl"),
     one(D, "horn", "Horn", "Horn", "", "Horn", "G"),
     one(D, "headlights", "Headlights", "Headlights", "", "Headlights", "H"),
     act(D, "exit_vehicle", "Exit vehicle", "Exit", "", "Y", "F"),
+    // Hotwire (25 Dec): in the cinematic camera the game asks to hold B for Auto Drive and the
+    // prompt shows R (the On foot reload key, B), but no Driving key pressed B.
+    act(D, "auto_drive", "Auto Drive (hold, cinematic camera)", "Auto Drive", "Hold in the cinematic camera to turn Auto Drive on or off (the controller's B).", "B", "R"),
     Action {
         section: D,
         id: "shoot",
