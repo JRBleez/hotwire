@@ -295,6 +295,20 @@ impl Wheel {
     }
 }
 
+/// Hotwire: the wheel's tilt (`WM_MOUSEHWHEEL`) as presses too, for the vehicle menu
+/// (hold Q): `WHEEL_UP` from it is a tilt right, `WHEEL_DOWN` a tilt left.
+fn tilt() -> MutexGuard<'static, Wheel> {
+    static TILT: OnceLock<Mutex<Wheel>> = OnceLock::new();
+    TILT.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Hotwire: an in-world tilt (positive: right).
+pub(crate) fn tilt_scroll(hwnd: HWND, delta: i32) {
+    if enabled() && !MENU_OPEN.load(Relaxed) && unsafe { wm::GetForegroundWindow() } == hwnd {
+        tilt().scroll(delta);
+    }
+}
+
 fn wheel() -> MutexGuard<'static, Wheel> {
     static WHEEL: OnceLock<Mutex<Wheel>> = OnceLock::new();
     WHEEL.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
@@ -302,6 +316,7 @@ fn wheel() -> MutexGuard<'static, Wheel> {
 
 fn clear_wheel_inputs() {
     *wheel() = Wheel::default();
+    *tilt() = Wheel::default();
     crate::native_actions::clear_wheel();
 }
 
@@ -3326,6 +3341,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     static START: OnceLock<Instant> = OnceLock::new();
     let ms = now.duration_since(*START.get_or_init(|| now)).as_millis() as u64;
     let wheel_key = wheel().poll(ms);
+    let tilt_key = tilt().poll(ms);
     let held = |vk: u8| match vk {
         _ if ui != UiMode::None && (is_mouse_button(vk) || vk == WHEEL_UP || vk == WHEEL_DOWN) => false,
         WHEEL_UP | WHEEL_DOWN => wheel_key == Some(vk),
@@ -3529,6 +3545,34 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
         now,
     );
     walk_stick(&mut pad, b, foot_gameplay, context, rs_mouse_held, walk_held);
+    // Hotwire: the vehicle menu (hold Q: Radio, Vehicle, On demand) is the weapon wheel's
+    // kind of menu, with the radio's stick context. There the wheel switches the panel (RB,
+    // as Shift does on the weapon wheel) instead of the wear style (the D-pad), and a tilt
+    // steps through the stations and options (LT left, RT right, as the clicks do on the
+    // weapon wheel). Both directions of the wheel go to the next panel: the left one is Q.
+    if in_world && radial_wheel && context == StickContext::Radio && is_driving_seat(seat) {
+        if wheel_key.is_some() {
+            pad.buttons = (pad.buttons & !(super::UP | super::DOWN)) | super::RIGHT_SHOULDER;
+        }
+        match tilt_key {
+            Some(WHEEL_UP) => pad.right_trigger = 1.0,
+            Some(WHEEL_DOWN) => pad.left_trigger = 1.0,
+            _ => {}
+        }
+        if wheel_key.is_some() || tilt_key.is_some() {
+            static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            if SAID.fetch_add(1, Relaxed) < 40 {
+                tracing::info!(
+                    wheel = ?wheel_key.map(|k| if k == WHEEL_UP { "up" } else { "down" }),
+                    tilt = ?tilt_key.map(|k| if k == WHEEL_UP { "right" } else { "left" }),
+                    buttons = format_args!("{:#06x}", pad.buttons),
+                    lt = pad.left_trigger,
+                    rt = pad.right_trigger,
+                    "hotwire: vehicle menu: wheel = next panel (RB), tilt = item left / right (LT / RT)"
+                );
+            }
+        }
+    }
     let sample = m.finish_sample(pad, on_foot && !unlocked);
     // Hotwire: what the weapon wheel is sent, and which key set it got (diagnostics). The
     // wheel's own keys are used in every seat (over the Driving or Flying keys in a vehicle).
@@ -4240,11 +4284,9 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: 
         wm::WM_MOUSEWHEEL if !larp_gpu::pipeline::holding_input() => {
             wheel_scroll(hwnd, i32::from((wparam >> 16) as u16 as i16));
         }
-        // Hotwire: a tilt in the world, for the vehicle menu's panels (hold Q).
+        // Hotwire: a tilt in the world, for the vehicle menu (hold Q).
         wm::WM_MOUSEHWHEEL if !larp_gpu::pipeline::holding_input() => {
-            if enabled() && !MENU_OPEN.load(Relaxed) && unsafe { wm::GetForegroundWindow() } == hwnd {
-                crate::native_actions::note_tilt(i32::from((wparam >> 16) as u16 as i16));
-            }
+            tilt_scroll(hwnd, i32::from((wparam >> 16) as u16 as i16));
         }
         wm::WM_SETCURSOR if (lparam & 0xFFFF) as u32 == wm::HTCLIENT && hides_cursor() => {
             // SAFETY: a plain Win32 call on the window's thread.
