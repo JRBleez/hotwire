@@ -117,7 +117,7 @@ const CAP_IMPAIRED: f32 = 0.90;
 pub const UNCAPPED_IMPAIRED: f32 = 45.0;
 /// The highest cap F10's `Frame rate limit` offers (`larp_game` settings'
 /// `frame_rate` choices): at it, raising the cap is no advice.
-pub const HIGHEST_CAP: u32 = 120;
+pub const HIGHEST_CAP: u32 = 240;
 
 /// `perf_alerts`: when the advisor shows anything outside F9 and F10.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1866,7 +1866,7 @@ mod tests {
         }
         let cap_tip = |cap| Diagnosis::FrameCap { cap }.limiter().unwrap().tip.unwrap();
         assert_eq!(cap_tip(60), "Raise the frame rate limit in Settings");
-        for cap in [HIGHEST_CAP, 240] {
+        for cap in [HIGHEST_CAP, 480] {
             assert!(!cap_tip(cap).starts_with("Raise"));
         }
     }
