@@ -426,7 +426,11 @@ pub(crate) fn tick() {
     let keep = *KEEP_FG.get_or_init(|| std::env::var("HOTWIRE_FG_IN_MENUS").is_ok_and(|v| v.trim() == "1"));
     larp_gpu::dlssfg::hotwire_pause_for_menu(!keep && ui_mode() != UiMode::None);
     let base = BASE.load(Ordering::Acquire);
-    if base == 0 || ui_mode() == UiMode::None {
+    if base == 0 {
+        return;
+    }
+    if ui_mode() == UiMode::None {
+        gameplay_layers(base);
         return;
     }
     FRAME.fetch_add(1, Ordering::Relaxed);
@@ -482,7 +486,157 @@ pub(crate) fn tick() {
     if !entries.is_empty() && entries.len() <= 64 {
         hover(&entries);
     }
+    if crate::mouselook::menu_or_paused() == Some("shop_menu") {
+        shop_probe(base, size, &entries);
+    }
     note_cost(started.elapsed());
+}
+
+/* ---- Hotwire probe (25 Dec): the shop list's layout and the gas station's services menu ----
+ *
+ * Read-only. Shops show their list through one fwui list widget (class `0x631b060`) with no
+ * child widgets and no box (its rows are drawn by the menu's Scaleform movie), so there's
+ * nothing to hover yet. Each time the shop's list moves, the list widget's own bytes and its
+ * dynamic list's are compared with the last time and the words that changed are logged:
+ * the selected row, the row count and the scroll are among them. And in gameplay, a new top
+ * layer on the screen stack is logged, to find whether the gas station's services menu (no
+ * screen change today) is a screen of its own. */
+
+/// Probe lines written so far (shop and gameplay together), at most `PROBE_LINES`.
+static PROBE: AtomicU32 = AtomicU32::new(0);
+const PROBE_LINES: u32 = 160;
+/// The last bytes seen of the shop list widget and of its dynamic list.
+static SHOP_LAST: std::sync::Mutex<(u64, Vec<u32>, u64, Vec<u32>)> = std::sync::Mutex::new((0, Vec::new(), 0, Vec::new()));
+const WIDGET_WORDS: usize = 0x200 / 4;
+const LIST_WORDS: usize = 0x300 / 4;
+
+fn probe_line() -> bool {
+    PROBE.fetch_add(1, Ordering::Relaxed) < PROBE_LINES
+}
+
+fn read_words(at: u64, n: usize) -> Option<Vec<u32>> {
+    if !readable(at, n * 4) {
+        return None;
+    }
+    // SAFETY: just confirmed readable.
+    Some((0..n).map(|i| unsafe { ((at + i as u64 * 4) as *const u32).read_unaligned() }).collect())
+}
+
+/// The first list widget (a dynamic list) under `w`, depth first.
+fn find_list_widget(base: u64, size: u64, w: u64, depth: usize) -> Option<(u64, u64)> {
+    if depth > 4 || !widget_readable(w) || !read_u64(w).is_some_and(|vt| vt >= base && vt < base + size) {
+        return None;
+    }
+    // SAFETY: a readable widget of the title's; a getter.
+    let dl = unsafe {
+        let dyn_list: unsafe extern "C" fn(u64) -> u64 = std::mem::transmute(base as usize + super::FWUI_DYN_LIST_WIDGET);
+        dyn_list(w)
+    };
+    if dl != 0 {
+        return Some((w, dl));
+    }
+    let count = read_u32(w + 0x16c).unwrap_or(0);
+    let children = read_u64(w + 0x170).unwrap_or(0);
+    (0..count.min(64) as u64).filter_map(|i| read_u64(children + i * 8)).find_map(|c| find_list_widget(base, size, c, depth + 1))
+}
+
+fn diff(old: &[u32], new: &[u32]) -> String {
+    let mut out = String::new();
+    let mut n = 0;
+    for (i, (a, b)) in old.iter().zip(new).enumerate() {
+        if a != b {
+            n += 1;
+            if n <= 24 {
+                let _ = write!(out, " +{:#x}:{a:#x}->{b:#x}", i * 4);
+            }
+        }
+    }
+    if n > 24 {
+        let _ = write!(out, " (+{} more)", n - 24);
+    }
+    out
+}
+
+fn hex_words(words: &[u32]) -> String {
+    let mut out = String::new();
+    for (i, w) in words.iter().enumerate() {
+        if i % 8 == 0 {
+            let _ = write!(out, "\n    +{:03x}:", i * 4);
+        }
+        let _ = write!(out, " {w:08x}");
+    }
+    out
+}
+
+fn shop_probe(base: u64, size: u64, entries: &[u64]) {
+    if PROBE.load(Ordering::Relaxed) >= PROBE_LINES {
+        return;
+    }
+    let Some(obj) = entries.first().and_then(|&e| read_u64(e)) else { return };
+    let Some(root) = read_u64(obj + 0x30).and_then(|h| read_u64(h + 0x10)) else { return };
+    let Some((w, dl)) = find_list_widget(base, size, root, 0) else { return };
+    let (Some(ww), Some(lw)) = (read_words(w, WIDGET_WORDS), read_words(dl, LIST_WORDS)) else { return };
+    let mut last = SHOP_LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.0 != w || last.2 != dl {
+        if probe_line() {
+            tracing::info!(
+                widget = %show(base, size, w),
+                list = %show(base, size, dl),
+                "hotwire: shop probe: new list{}\n  list:{}",
+                hex_words(&ww),
+                hex_words(&lw)
+            );
+        }
+        *last = (w, ww, dl, lw);
+        return;
+    }
+    let (dw, dlist) = (diff(&last.1, &ww), diff(&last.3, &lw));
+    if (!dw.is_empty() || !dlist.is_empty()) && probe_line() {
+        tracing::info!(widget = %dw, list = %dlist, "hotwire: shop probe: list changed");
+    }
+    last.1 = ww;
+    last.3 = lw;
+}
+
+/// In gameplay: a new top layer on any screen stack (checked every 8th frame), with its tree.
+fn gameplay_layers(base: u64) {
+    static TICKS: AtomicU32 = AtomicU32::new(0);
+    static SEEN: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+    if PROBE.load(Ordering::Relaxed) >= PROBE_LINES || TICKS.fetch_add(1, Ordering::Relaxed) % 8 != 0 {
+        return;
+    }
+    // A new frame for the readable-region cache (regions confirmed earlier may be freed).
+    FRAME.fetch_add(1, Ordering::Relaxed);
+    let size = image_size(base);
+    for (m, seen) in MGRS.iter().zip(&SEEN) {
+        let mgr = m.load(Ordering::Acquire);
+        if mgr == 0 || !is_mgr(base, mgr) {
+            continue;
+        }
+        let layer = top_layer(mgr);
+        let id = layer.map_or(0, |(l, n, _)| l ^ u64::from(n) << 48);
+        if seen.swap(id, Ordering::Relaxed) == id || !probe_line() {
+            continue;
+        }
+        match layer {
+            Some((layer, n, screens)) => {
+                tracing::info!(mgr = %format!("{mgr:#x}"), "hotwire: gameplay probe: the top layer changed in gameplay");
+                log_layer(base, size, mgr, layer, n, screens);
+                if let Some(obj) = read_u64(screens).and_then(read_u64) {
+                    let mut tree = String::new();
+                    let mut budget = 40;
+                    dump_node(base, size, obj, 0, &mut tree, &mut budget);
+                    if let Some(w) = read_u64(obj + 0x30).and_then(|h| read_u64(h + 0x10)) {
+                        tree.push_str("\n  widgets:");
+                        let mut wb = 60;
+                        dump_widgets(base, size, w, 1, &mut tree, &mut wb);
+                    }
+                    tracing::info!("hotwire: gameplay probe: tree{tree}");
+                }
+            }
+            None => tracing::info!(mgr = %format!("{mgr:#x}"), "hotwire: gameplay probe: no top layer"),
+        }
+    }
 }
 
 /// Logs how long the menu tick takes, the slowest each 5 seconds while menus are up, so
