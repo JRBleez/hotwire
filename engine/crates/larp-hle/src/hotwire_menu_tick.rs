@@ -570,6 +570,23 @@ fn shop_hover(base: u64, size: u64, entries: &[u64]) {
     }
     let (norm, seq) = crate::modules::gameinput::menumouse::shop_pointer();
     let mut want = WANT.lock().unwrap_or_else(|e| e.into_inner());
+    // A new list (another menu, or back out after buying) forgets the row asked for and
+    // waits a moment: its selection can still read as the old menu's for a few frames
+    // (26 Dec: after a respray it stepped a few times on its own). Only a pointer move
+    // after that picks a row.
+    static LIST: std::sync::Mutex<(u64, u32, Option<std::time::Instant>)> = std::sync::Mutex::new((0, 0, None));
+    {
+        let mut list = LIST.lock().unwrap_or_else(|e| e.into_inner());
+        if list.0 != w || list.1 != rows {
+            *list = (w, rows, Some(std::time::Instant::now()));
+            *want = (None, seq);
+            return;
+        }
+        if list.2.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(300)) {
+            want.1 = seq;
+            return;
+        }
+    }
     if want.1 != seq {
         // A move: the row under the pointer now (none over a gap or off the list: leave
         // the selection where it is).
@@ -578,6 +595,11 @@ fn shop_hover(base: u64, size: u64, entries: &[u64]) {
     let Some(target) = want.0 else { return };
     let Some(selected) = shop_selected(obj) else { return };
     if selected == target {
+        want.0 = None;
+        return;
+    }
+    // A selection far from any row on screen is another list's: leave it.
+    if (selected - target).unsigned_abs() > rows + 8 {
         want.0 = None;
         return;
     }
@@ -609,7 +631,7 @@ fn shop_hover(base: u64, size: u64, entries: &[u64]) {
 
 /// Probe lines written so far (shop and gameplay together), at most `PROBE_LINES`.
 static PROBE: AtomicU32 = AtomicU32::new(0);
-const PROBE_LINES: u32 = 240;
+const PROBE_LINES: u32 = 400;
 /// The last bytes seen of the shop list widget and of its dynamic list.
 static SHOP_LAST: std::sync::Mutex<(u64, Vec<u32>, u64, Vec<u32>)> = std::sync::Mutex::new((0, Vec::new(), 0, Vec::new()));
 const WIDGET_WORDS: usize = 0x200 / 4;
@@ -706,7 +728,7 @@ fn shop_probe(base: u64, size: u64, entries: &[u64]) {
     // The list's rows (children at +0x170): where each sits on screen, whether it shows,
     // whether it has the row highlight, and its item id. On each change and every ~2 s.
     static ROW_TICKS: AtomicU32 = AtomicU32::new(0);
-    if (changed || ROW_TICKS.fetch_add(1, Ordering::Relaxed) % 120 == 0) && probe_line() {
+    if (changed || ROW_TICKS.fetch_add(1, Ordering::Relaxed) % 600 == 0) && probe_line() {
         let count = read_u32(w + 0x16c).unwrap_or(0);
         let rows = read_u64(w + 0x170).unwrap_or(0);
         let mut out = String::new();
@@ -728,6 +750,30 @@ fn shop_probe(base: u64, size: u64, entries: &[u64]) {
         // SAFETY: as above.
         let lb = unsafe { super::widget_bounds(base as usize, w) }.map_or("-".to_owned(), |[x, y, bw, bh]| format!("{x:.0},{y:.0},{bw:.0},{bh:.0}"));
         tracing::info!(rows = count, list_box = %lb, "hotwire: shop probe: rows{out}");
+        // The respray swatches (26 Dec) report boxes below the screen (y ~2966 on a 2160
+        // high layout): something above them moves them. Log the parents' boxes and their
+        // first floats, to find the scroll or offset that does.
+        let mut chain = String::new();
+        let mut p = w;
+        for depth in 0..8 {
+            let Some(up) = read_u64(p + 0x70) else { break };
+            if !widget_readable(up) || up == p || !read_u64(up).is_some_and(|vt| vt >= base && vt < base + size) {
+                break;
+            }
+            // SAFETY: a readable widget of the title's; a getter.
+            let b = unsafe { super::widget_bounds(base as usize, up) }.map_or("-".to_owned(), |[x, y, bw, bh]| format!("{x:.0},{y:.0},{bw:.0},{bh:.0}"));
+            let floats: Vec<String> = (0x80..0x140u64)
+                .step_by(4)
+                .filter_map(|o| read_u32(up + o).map(|v| (o, f32::from_bits(v))))
+                .filter(|(_, f)| f.is_finite() && f.abs() > 0.5 && f.abs() < 10000.0)
+                .map(|(o, f)| format!("+{o:#x}={f:.0}"))
+                .collect();
+            let _ = write!(chain, "\n    up {depth}: vt={} box={b} n={} {}", show(base, size, read_u64(up).unwrap_or(0)), read_u32(up + 0x16c).unwrap_or(0), floats.join(" "));
+            p = up;
+        }
+        if probe_line() {
+            tracing::info!("hotwire: shop probe: list parents{chain}");
+        }
     }
 }
 
