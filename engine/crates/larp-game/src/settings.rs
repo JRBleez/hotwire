@@ -1195,13 +1195,24 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_rate",
         page: Page::Picture,
         label: "Frame-rate cap",
-        about: "Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.",
+        about: "Frames a second the title aims for: the frame interval it asks for and the least step of its game clock. 144, 165 and 240 suit fast screens; 240 is as good as no limit, for testing with V-Sync off.",
         // video.frameRateLimit: frame_settings_apply_display_q makes the
         // target interval and the game timer's least step from it at
         // every apply.
         target: field(0x660, Kind::U32),
-        // Hotwire: 45 and 50 too.
-        choices: &[c("20", 20.0), c("30", 30.0), c("40", 40.0), c("45", 45.0), c("50", 50.0), c("60", 60.0), c("120", 120.0)],
+        // Hotwire: 45 and 50 too, and 144 / 165 / 240 for fast screens and uncapped tests.
+        choices: &[
+            c("20", 20.0),
+            c("30", 30.0),
+            c("40", 40.0),
+            c("45", 45.0),
+            c("50", 50.0),
+            c("60", 60.0),
+            c("120", 120.0),
+            c("144", 144.0),
+            c("165", 165.0),
+            c("240", 240.0),
+        ],
         when: When::Now,
         env: Some("LARP_FRAME_RATE"),
     },
@@ -3083,8 +3094,22 @@ mod tests {
         assert_eq!(def.target, Target::Field { at: 0x660, kind: Kind::U32 });
         assert_eq!(def.env, Some("LARP_FRAME_RATE"));
         let caps: Vec<_> = def.choices.iter().map(|c| (c.text, c.value)).collect();
-        // Hotwire: 45 and 50 too.
-        assert_eq!(caps, [("20", 20.0), ("30", 30.0), ("40", 40.0), ("45", 45.0), ("50", 50.0), ("60", 60.0), ("120", 120.0)]);
+        // Hotwire: 45 and 50 too, and 144 / 165 / 240.
+        assert_eq!(
+            caps,
+            [
+                ("20", 20.0),
+                ("30", 30.0),
+                ("40", 40.0),
+                ("45", 45.0),
+                ("50", 50.0),
+                ("60", 60.0),
+                ("120", 120.0),
+                ("144", 144.0),
+                ("165", 165.0),
+                ("240", 240.0)
+            ]
+        );
         for c in def.choices {
             assert_eq!(c.text.parse::<f64>().unwrap(), c.value);
             assert_eq!(c.value.fract(), 0.0);
