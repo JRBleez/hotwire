@@ -430,7 +430,12 @@ pub(crate) fn tick() {
         return;
     }
     if ui_mode() == UiMode::None {
-        gameplay_layers(base);
+        // The 25 Dec probe answered it: the layer that shows in a car is the weapon
+        // panel (Tab / LB), not the pump menu. Kept for later, off unless asked for.
+        static GAMEPLAY_PROBE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *GAMEPLAY_PROBE.get_or_init(|| std::env::var("HOTWIRE_GAMEPLAY_PROBE").is_ok_and(|v| v.trim() == "1")) {
+            gameplay_layers(base);
+        }
         return;
     }
     FRAME.fetch_add(1, Ordering::Relaxed);
@@ -504,7 +509,7 @@ pub(crate) fn tick() {
 
 /// Probe lines written so far (shop and gameplay together), at most `PROBE_LINES`.
 static PROBE: AtomicU32 = AtomicU32::new(0);
-const PROBE_LINES: u32 = 160;
+const PROBE_LINES: u32 = 240;
 /// The last bytes seen of the shop list widget and of its dynamic list.
 static SHOP_LAST: std::sync::Mutex<(u64, Vec<u32>, u64, Vec<u32>)> = std::sync::Mutex::new((0, Vec::new(), 0, Vec::new()));
 const WIDGET_WORDS: usize = 0x200 / 4;
@@ -591,11 +596,39 @@ fn shop_probe(base: u64, size: u64, entries: &[u64]) {
         return;
     }
     let (dw, dlist) = (diff(&last.1, &ww), diff(&last.3, &lw));
-    if (!dw.is_empty() || !dlist.is_empty()) && probe_line() {
+    let changed = !dw.is_empty() || !dlist.is_empty();
+    if changed && probe_line() {
         tracing::info!(widget = %dw, list = %dlist, "hotwire: shop probe: list changed");
     }
     last.1 = ww;
     last.3 = lw;
+    drop(last);
+    // The list's rows (children at +0x170): where each sits on screen, whether it shows,
+    // whether it has the row highlight, and its item id. On each change and every ~2 s.
+    static ROW_TICKS: AtomicU32 = AtomicU32::new(0);
+    if (changed || ROW_TICKS.fetch_add(1, Ordering::Relaxed) % 120 == 0) && probe_line() {
+        let count = read_u32(w + 0x16c).unwrap_or(0);
+        let rows = read_u64(w + 0x170).unwrap_or(0);
+        let mut out = String::new();
+        for i in 0..count.min(24) as u64 {
+            let Some(row) = read_u64(rows + i * 8) else { continue };
+            if !widget_readable(row) || !read_u64(row).is_some_and(|vt| vt >= base && vt < base + size) {
+                let _ = write!(out, "\n    row {i}: unreadable");
+                continue;
+            }
+            // SAFETY: readable widgets of the title's classes; getters only.
+            let (b, shown, hl, id) = unsafe {
+                let item_id0: unsafe extern "C" fn(u64, i32) -> i32 = std::mem::transmute(base as usize + super::FWUI_LIST_ITEM_ID0);
+                (super::widget_bounds(base as usize, row), super::widget_visible(row), super::row_has_highlight(base as usize, row), item_id0(w, i as i32))
+            };
+            let b = b.map_or("-".to_owned(), |[x, y, bw, bh]| format!("{x:.0},{y:.0},{bw:.0},{bh:.0}"));
+            let vt = read_u64(row).unwrap_or(0);
+            let _ = write!(out, "\n    row {i}: vt={} box={b} shown={shown} highlight={hl} id={id} n={}", show(base, size, vt), read_u32(row + 0x16c).unwrap_or(0));
+        }
+        // SAFETY: as above.
+        let lb = unsafe { super::widget_bounds(base as usize, w) }.map_or("-".to_owned(), |[x, y, bw, bh]| format!("{x:.0},{y:.0},{bw:.0},{bh:.0}"));
+        tracing::info!(rows = count, list_box = %lb, "hotwire: shop probe: rows{out}");
+    }
 }
 
 /// In gameplay: a new top layer on any screen stack (checked every 8th frame), with its tree.

@@ -816,6 +816,12 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
                     "native actions: right-stick minigame context switched"
                 );
             }
+            // Hotwire probe (25 Dec): which controls are live on the left stick's Y and the
+            // digital buttons while in a driver's seat, logged as they change, to find the gas
+            // station's services menu (it switches on left stick forward / back and the D-pad).
+            if in_world && matches!(world_seat, Seat::Driver | Seat::BoatDriver) && frame % 4 == 0 {
+                hotwire_probe_live_controls(base as u64, header);
+            }
             let patch_native = cfg.enabled && subscribed;
             if changed && layout_seat.is_none() {
                 LAYOUT.store(0, Ordering::Release);
@@ -1214,6 +1220,77 @@ impl MinigameScan {
 ///
 /// Split into a pure slice/pointer helper [`scan_minigame_active_in_map`] so unit tests
 /// can validate the exact source-map and mapping offsets against a synthetic arena.
+/// Hotwire probe: the live (active, enabled) controls on the left stick's Y and on the
+/// digital buttons (sources 0x1000..0x1100), as (source, control hash); logged when the set
+/// changes, at most 60 lines. Read under the control system's lock, read-only.
+fn hotwire_probe_live_controls(base: u64, header: Option<(usize, u64)>) {
+    static LINES: AtomicU32 = AtomicU32::new(0);
+    static LAST: std::sync::Mutex<Vec<(u32, u32)>> = std::sync::Mutex::new(Vec::new());
+    if LINES.load(Ordering::Relaxed) >= 60 {
+        return;
+    }
+    let Some((count, cptr)) = header else { return };
+    if count == 0 || !ptr_ok(cptr) {
+        return;
+    }
+    let mut live: Vec<(u32, u32)> = Vec::new();
+    // SAFETY: the same table walk as `scan_minigame_active`, under the same lock.
+    unsafe {
+        let hdr = (base as usize + SOURCES_CAP) as *const u8;
+        let groups = (hdr.cast::<u32>().read_unaligned() & 0x0fff_ffff) as usize;
+        let gptr = hdr.add(8).cast::<u64>().read_unaligned();
+        if groups == 0 || groups >= 4096 || !ptr_ok(gptr) {
+            return;
+        }
+        for g in 0..groups {
+            let blk = gptr + (g * 0x790) as u64;
+            for j in 0..16u64 {
+                if ((blk + j) as *const u8).read() >= 0x80 {
+                    continue;
+                }
+                let rec = blk + 0x10 + j * 0x78;
+                let key = (rec as *const u32).read_unaligned();
+                if !(key == LEFT_Y || (0x1000..0x1100).contains(&key)) {
+                    continue;
+                }
+                for (cnt_off, ptr_off) in [(0x0cu64, 0x10u64), (0x1cu64, 0x20u64)] {
+                    let n = ((rec + cnt_off) as *const u32).read_unaligned() as usize;
+                    let p = ((rec + ptr_off) as *const u64).read_unaligned();
+                    if n == 0 || n > 256 || !ptr_ok(p) {
+                        continue;
+                    }
+                    for q in 0..n {
+                        let m = ((p + (q * 8) as u64) as *const u64).read_unaligned();
+                        if !ptr_ok(m) || ((m + 0x41) as *const u8).read() != 1 {
+                            continue;
+                        }
+                        let ctl = ((m + 0x18) as *const u16).read_unaligned();
+                        if usize::from(ctl) >= count || !control_enabled(cptr, count, ctl) {
+                            continue;
+                        }
+                        let hash = control_hash(cptr, usize::from(ctl));
+                        if !live.contains(&(key, hash)) {
+                            live.push((key, hash));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    live.sort_unstable();
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if *last == live {
+        return;
+    }
+    let added: Vec<String> = live.iter().filter(|x| !last.contains(x)).map(|(k, h)| format!("{k:#06x}:{h:#010x}")).collect();
+    let removed: Vec<String> = last.iter().filter(|x| !live.contains(x)).map(|(k, h)| format!("{k:#06x}:{h:#010x}")).collect();
+    let first = last.is_empty();
+    *last = live;
+    if first || LINES.fetch_add(1, Ordering::Relaxed) < 60 {
+        tracing::info!(added = ?added, removed = ?removed, "hotwire: live controls probe (driver's seat: left stick Y and buttons, source:hash)");
+    }
+}
+
 unsafe fn scan_minigame_active(
     base: u64,
     minigame_ctls: &[u16],

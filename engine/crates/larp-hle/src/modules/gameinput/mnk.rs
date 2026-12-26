@@ -2150,6 +2150,17 @@ fn literal_keys(b: &Bindings, bit: u32) -> impl Iterator<Item = u8> + '_ {
     })
 }
 
+/// Hotwire: whether the player gave the wheel a job in a vehicle (any button,
+/// axis, lean, horn or handbrake); then a notch does that and nothing else.
+fn wheel_bound_while_driving(b: &Bindings) -> bool {
+    let wheel = |vk: u8| matches!(vk, WHEEL_UP | WHEEL_DOWN);
+    b.buttons.iter().any(|&(vk, _)| wheel(vk))
+        || b.axes.iter().flatten().copied().any(wheel)
+        || b.lean.iter().flatten().copied().any(wheel)
+        || wheel(b.horn)
+        || wheel(b.handbrake)
+}
+
 fn driving_keys_of(b: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
     use larp_core::pad::PadControl as C;
     let key = |vk| if vk == 0 { Vec::new() } else { vec![vk] };
@@ -3161,8 +3172,13 @@ fn eval_pad_at(
                         && key_sides(generic).into_iter().any(|vk| !driving_key(vk) && key_held(keys, vk))
                 })
         };
-        let lean_fwd = u8::from(lean_held(&b.lean[0])) as f32;
-        let lean_back = u8::from(lean_held(&b.lean[1])) as f32;
+        // Hotwire: with the wheel free in the driver's seat, a notch is a tap of
+        // Lean forward (up) / Lean back (down), the left stick's Y, which is what the
+        // gas station's services menu (Refuel / Repair) moves on. Left stick Y does
+        // nothing else in a car; on a bike a notch is a 70 ms lean.
+        let wheel_lean = driving_buttons && !wheel_bound_while_driving(b);
+        let lean_fwd = u8::from(lean_held(&b.lean[0]) || (wheel_lean && held(WHEEL_UP))) as f32;
+        let lean_back = u8::from(lean_held(&b.lean[1]) || (wheel_lean && held(WHEEL_DOWN))) as f32;
         let lean = lean_fwd - lean_back;
         // In Cinematic / scripted vehicle cameras, let W/S also drive left_y when
         // Shift/Ctrl are not held so scripted vehicle minigames keep W/S on Left Stick.
