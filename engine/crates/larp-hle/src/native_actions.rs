@@ -1370,13 +1370,14 @@ fn hotwire_input_atlas(base: u64, header: Option<(usize, u64)>, situation: &Atla
             fp = fp.wrapping_mul(0x0100_0000_01b3);
         }
     }
-    let mut atlas = ATLAS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = ATLAS.lock().unwrap_or_else(|e| e.into_inner());
+    let atlas = &mut *guard;
     if atlas.last == fp || atlas.lines >= 400 {
         return;
     }
     atlas.last = fp;
     let place = situation.describe();
-    if let Some(&(_, n, ref first)) = atlas.seen.iter().find(|(f, _, _)| *f == fp) {
+    if let Some((n, first)) = atlas.seen.iter().find(|(f, _, _)| *f == fp).map(|(_, n, f)| (*n, f.clone())) {
         atlas.lines += 1;
         tracing::info!(mode = n, first_seen = %first, "hotwire: input atlas: back to a mode seen before ({place})");
         return;
