@@ -510,13 +510,29 @@ pub(crate) fn tick() {
 /// A list just opened reads as no selection (all -1) until the first step, with the first
 /// row highlighted: that counts as row 0, so the pointer works at once (26 Dec: it waited
 /// for a wheel notch on every new list).
+/// A side-by-side list (the respray colours, 26 Dec) keeps its index at +0x174 where an
+/// up-and-down one keeps it at +0x178; either counts.
 fn shop_selected(obj: u64) -> Option<i32> {
     let hash = read_u32(obj + 0x168)?;
-    let (a, b, c) = (read_u32(obj + 0x16c)?, read_u32(obj + 0x170)?, read_u32(obj + 0x178)?);
-    if hash == 0 && a == u32::MAX && b == u32::MAX && c == u32::MAX {
+    let (a, b) = (read_u32(obj + 0x16c)?, read_u32(obj + 0x170)?);
+    let (side, down) = (read_u32(obj + 0x174)?, read_u32(obj + 0x178)?);
+    if hash == 0 && a == u32::MAX && b == u32::MAX && side == u32::MAX && down == u32::MAX {
         return Some(0);
     }
-    (hash != 0 && a == b && a == c && a < 512).then_some(a as i32)
+    (hash != 0 && a == b && (down == a || side == a) && a < 512).then_some(a as i32)
+}
+
+/// Whether a list's rows sit side by side (row 1 to the right of row 0, same line).
+fn rows_side_by_side(base: u64, size: u64, w: u64) -> bool {
+    let row = |i: u64| -> Option<[f32; 4]> {
+        let r = read_u64(read_u64(w + 0x170)? + i * 8)?;
+        if !widget_readable(r) || !read_u64(r).is_some_and(|vt| vt >= base && vt < base + size) {
+            return None;
+        }
+        // SAFETY: a readable widget of the title's; a getter.
+        unsafe { super::widget_bounds(base as usize, r) }
+    };
+    matches!((row(0), row(1)), (Some(a), Some(b)) if (b[0] - a[0]).abs() > 1.0 && (b[1] - a[1]).abs() < 1.0)
 }
 
 /// The item id of the shop row under the normalized pointer `norm`, rows fully inside
@@ -524,13 +540,32 @@ fn shop_selected(obj: u64) -> Option<i32> {
 fn shop_row_at(base: u64, size: u64, root: u64, w: u64, norm: [f32; 2]) -> Option<i32> {
     // SAFETY: readable widgets of the title's; getters only (as `static_row_at`).
     unsafe {
-        let [rx, ry, rw, rh] = super::widget_bounds(base as usize, super::top_root_widget(root))?;
+        let screen = super::widget_bounds(base as usize, super::top_root_widget(root))?;
+        let [rx, ry, rw, rh] = screen;
         let (px, py) = (rx + norm[0] * rw, ry + norm[1] * rh);
-        let clip = super::widget_bounds(base as usize, w);
+        let mut clip = super::widget_bounds(base as usize, w);
         let count = read_u32(w + 0x16c)?;
         let rows = read_u64(w + 0x170)?;
         if !(1..=64).contains(&count) {
             return None;
+        }
+        // The respray swatches (26 Dec): the box getter puts the list and its rows below
+        // the screen (x ~1580, y ~2966 on a 3840x2160 layout) while the list's own place
+        // (+0x120 x, +0x124 y) is where it shows (64, 1699; the screenshot agrees). Then
+        // the rows go where they show: by their place from the first row, from the list's.
+        let mut shift = (0.0f32, 0.0f32);
+        if let Some(lb) = clip
+            && !super::rect_inside(lb, Some(screen))
+        {
+            let place = (read_u32(w + 0x120).map(f32::from_bits), read_u32(w + 0x124).map(f32::from_bits));
+            let first = read_u64(rows).filter(|&r| widget_readable(r)).and_then(|r| super::widget_bounds(base as usize, r));
+            let (Some(x), Some(y)) = place else { return None };
+            let Some(first) = first else { return None };
+            if !(x.is_finite() && y.is_finite()) {
+                return None;
+            }
+            shift = (x - first[0], y - first[1]);
+            clip = Some([x, y, lb[2], lb[3]]);
         }
         let item_id0: unsafe extern "C" fn(u64, i32) -> i32 = std::mem::transmute(base as usize + super::FWUI_LIST_ITEM_ID0);
         for i in 0..count as u64 {
@@ -538,7 +573,9 @@ fn shop_row_at(base: u64, size: u64, root: u64, w: u64, norm: [f32; 2]) -> Optio
             if !widget_readable(row) || !read_u64(row).is_some_and(|vt| vt >= base && vt < base + size) {
                 continue;
             }
-            let Some(b) = super::widget_bounds(base as usize, row) else { continue };
+            let Some(mut b) = super::widget_bounds(base as usize, row) else { continue };
+            b[0] += shift.0;
+            b[1] += shift.1;
             if super::rect_inside(b, clip) && super::rect_area_at(b, px, py).is_some() {
                 let id = item_id0(w, i as i32);
                 return (id >= 0).then_some(id);
@@ -614,7 +651,13 @@ fn shop_hover(base: u64, size: u64, entries: &[u64]) {
         return;
     }
     let steps = selected - target;
-    if crate::modules::gameinput::menumouse::shop_steps(steps) {
+    let taken = if rows_side_by_side(base, size, w) {
+        // Side by side: right is a higher item.
+        crate::modules::gameinput::menumouse::shop_side_steps(target - selected)
+    } else {
+        crate::modules::gameinput::menumouse::shop_steps(steps)
+    };
+    if taken {
         *sent = Some((steps, std::time::Instant::now()));
     }
 }

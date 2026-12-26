@@ -143,6 +143,19 @@ pub(crate) fn shop_steps(steps: i32) -> bool {
     true
 }
 
+/// Hotwire: `steps` left / right steps (positive: right) toward the hovered swatch of a
+/// side-by-side list (the respray colours), quick pace, if none is waiting or pressed.
+pub(crate) fn shop_side_steps(steps: i32) -> bool {
+    let mut ui = lock(&UI);
+    let now = Instant::now();
+    if steps == 0 || ui.side_steps != 0 || ui.side_now.is_some() || ui.side_free_at.is_some_and(|t| now < t) {
+        return false;
+    }
+    ui.side_steps = steps.clamp(-16, 16);
+    ui.pointer_side = true;
+    true
+}
+
 /// Hotwire diagnostics: what the mouse did during one shop visit, logged as it closes.
 #[derive(Default)]
 struct ShopVisit {
@@ -510,6 +523,8 @@ struct Ui {
     wheel_free_at: Option<Instant>,
     /// Hotwire: the steps waiting are the shop pointer's (always the quick pace).
     pointer_steps: bool,
+    /// Hotwire: the same for left / right steps (a side-by-side list).
+    pointer_side: bool,
     /// Hotwire: the press now is a quick scroll's (the shorter timing).
     wheel_fast: bool,
     /// Hotwire: the wheel's tilt left (-) / right (+) not yet a whole notch.
@@ -545,6 +560,7 @@ static UI: Mutex<Ui> = Mutex::new(Ui {
     wheel_now: None,
     wheel_free_at: None,
     pointer_steps: false,
+    pointer_side: false,
     wheel_fast: false,
     tilt_rest: 0,
     side_steps: 0,
@@ -953,7 +969,8 @@ pub(super) fn pad(mode: UiMode, buttons_held: u32) -> PadState {
         }
     }
     // Hotwire: steps left / right from moving the mouse in a shop, paced like the wheel.
-    let (side_pulse, side_gap) = if ui.side_steps.abs() >= 2 { (WHEEL_PULSE_FAST, WHEEL_GAP_FAST) } else { (WHEEL_PULSE, WHEEL_GAP) };
+    let (side_pulse, side_gap) =
+        if ui.side_steps.abs() >= 2 || ui.pointer_side { (WHEEL_PULSE_FAST, WHEEL_GAP_FAST) } else { (WHEEL_PULSE, WHEEL_GAP) };
     if let Some((_, since)) = ui.side_now
         && now.duration_since(since) >= side_pulse
     {
@@ -967,6 +984,9 @@ pub(super) fn pad(mode: UiMode, buttons_held: u32) -> PadState {
         let right = ui.side_steps > 0;
         ui.side_steps -= if right { 1 } else { -1 };
         ui.side_now = Some((right, now));
+        if ui.side_steps == 0 {
+            ui.pointer_side = false;
+        }
     }
     if let Some((right, _)) = ui.side_now {
         buttons |= if right { RIGHT } else { LEFT };
