@@ -304,6 +304,12 @@ fn tilt() -> MutexGuard<'static, Wheel> {
 
 /// Hotwire: an in-world tilt (positive: right).
 pub(crate) fn tilt_scroll(hwnd: HWND, delta: i32) {
+    // Whether a tilt reaches the game's window at all (the 26 Dec log had none in the
+    // vehicle menu's lines, which the wheel's own presses had filled).
+    static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if SAID.fetch_add(1, Relaxed) < 20 {
+        tracing::info!(delta, menu_open = MENU_OPEN.load(Relaxed), "hotwire: wheel tilt received");
+    }
     if enabled() && !MENU_OPEN.load(Relaxed) && unsafe { wm::GetForegroundWindow() } == hwnd {
         tilt().scroll(delta);
     }
@@ -3589,9 +3595,12 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
         static LAST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         if wheel_key.is_some() || tilt_key.is_some() {
             static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-            // One line a press (the pulse lasts several polls), at most 40.
+            static SAID_TILT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            // One line a press (the pulse lasts several polls): at most 20 for the wheel and
+            // 20 for the tilt, so the wheel's presses can't hide the tilt's.
             let tag = u32::from(wheel_key.unwrap_or(0)) << 8 | u32::from(tilt_key.unwrap_or(0));
-            if LAST.swap(tag, Relaxed) != tag && SAID.fetch_add(1, Relaxed) < 40 {
+            let said = if tilt_key.is_some() { &SAID_TILT } else { &SAID };
+            if LAST.swap(tag, Relaxed) != tag && said.fetch_add(1, Relaxed) < 20 {
                 tracing::info!(
                     ?panel,
                     wheel = ?wheel_key.map(|k| if k == WHEEL_UP { "up" } else { "down" }),
