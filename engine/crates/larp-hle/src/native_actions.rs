@@ -816,11 +816,19 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
                     "native actions: right-stick minigame context switched"
                 );
             }
-            // Hotwire probe (25 Dec): which controls are live on the left stick's Y and the
-            // digital buttons while in a driver's seat, logged as they change, to find the gas
-            // station's services menu (it switches on left stick forward / back and the D-pad).
-            if in_world && matches!(world_seat, Seat::Driver | Seat::BoatDriver) && frame % 4 == 0 {
-                hotwire_probe_live_controls(base as u64, header);
+            // Hotwire: the input atlas (26 Dec): every set of live controls the title switches
+            // to, with where the player is, logged once each session (on by default,
+            // `HOTWIRE_INPUT_ATLAS=0` off). It replaces the driver's seat probe of 25 Dec.
+            if frame % 15 == 0 && atlas_on() {
+                let situation = AtlasSituation {
+                    world,
+                    seat: world_seat,
+                    screen: crate::mouselook::menu_or_paused(),
+                    wheel: in_world && crate::mouselook::radial_wheel_active(),
+                    stick: context,
+                    cinematic: in_world && crate::vehicle::is_cinematic_camera_active(),
+                };
+                hotwire_input_atlas(base as u64, header, &situation);
             }
             let patch_native = cfg.enabled && subscribed;
             if changed && layout_seat.is_none() {
@@ -1220,15 +1228,95 @@ impl MinigameScan {
 ///
 /// Split into a pure slice/pointer helper [`scan_minigame_active_in_map`] so unit tests
 /// can validate the exact source-map and mapping offsets against a synthetic arena.
-/// Hotwire probe: the live (active, enabled) controls on the left stick's Y and on the
-/// digital buttons (sources 0x1000..0x1100), as (source, control hash); logged when the set
-/// changes, at most 60 lines. Read under the control system's lock, read-only.
-fn hotwire_probe_live_controls(base: u64, header: Option<(usize, u64)>) {
-    static LINES: AtomicU32 = AtomicU32::new(0);
-    static LAST: std::sync::Mutex<Vec<(u32, u32)>> = std::sync::Mutex::new(Vec::new());
-    if LINES.load(Ordering::Relaxed) >= 60 {
-        return;
+/// Hotwire: whether the input atlas is on (`HOTWIRE_INPUT_ATLAS=0` turns it off).
+fn atlas_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("HOTWIRE_INPUT_ATLAS").is_ok_and(|v| matches!(v.trim(), "0" | "off" | "false")))
+}
+
+/// Where the player is when the atlas sees a set of live controls.
+struct AtlasSituation {
+    world: bool,
+    seat: Seat,
+    screen: Option<&'static str>,
+    wheel: bool,
+    stick: StickContext,
+    cinematic: bool,
+}
+
+impl AtlasSituation {
+    fn describe(&self) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        parts.push(match self.screen {
+            Some(screen) => format!("screen={screen}"),
+            None if self.world => "screen=world".to_owned(),
+            None => "screen=none".to_owned(),
+        });
+        parts.push(format!("seat={:?}", self.seat));
+        if self.wheel {
+            parts.push("wheel=open".to_owned());
+        }
+        if self.stick != StickContext::Idle {
+            parts.push(format!("stick={:?}", self.stick));
+        }
+        if self.cinematic {
+            parts.push("cinematic=on".to_owned());
+        }
+        parts.join(" ")
     }
+}
+
+/// A source's name: the pad's own (`0x3000..=0x3013`), Hotwire's copies, or its number.
+fn atlas_source(src: u32) -> String {
+    const PAD: [&str; 20] = [
+        "pad0", "pad1", "pad2", "pad3", "Y", "B", "A", "X", "pad8", "LT", "L3", "RB", "RT", "R3", "pad14", "pad15",
+        "LeftX", "LeftY", "RightX", "RightY",
+    ];
+    match src {
+        0x3000..=0x3013 => PAD[(src - 0x3000) as usize].to_owned(),
+        0x1020..=0x102c => format!("hw{}", src - 0x1020),
+        _ => format!("{src:#06x}"),
+    }
+}
+
+/// A control's name where Hotwire knows its hash, else the hash.
+fn atlas_control(hash: u32) -> String {
+    const KNOWN: &[(&str, u32)] = &[
+        ("NEXT_WEAPON", HASH_NEXT_WEAPON),
+        ("PREV_WEAPON", HASH_PREV_WEAPON),
+        ("JUMP", HASH_JUMP),
+        ("HUD_QUICK_SELECT_NEXT_ITEM", HASH_HUD_QUICK_SELECT_NEXT_ITEM),
+        ("HUD_QUICK_SELECT_PREV_ITEM", HASH_HUD_QUICK_SELECT_PREV_ITEM),
+        ("HUD_QUICK_SELECT_NEXT_WHEEL", HASH_HUD_QUICK_SELECT_NEXT_WHEEL),
+        ("VEH_HEADLIGHT_NEXT", HASH_VEH_HEADLIGHT_NEXT),
+        ("QUICK_THROW_AIM", HASH_QUICK_THROW_AIM),
+        ("DETONATE", HASH_DETONATE),
+        ("SCOPED_DETONATE", HASH_SCOPED_DETONATE),
+        ("SWITCH_SHOULDER", HASH_SWITCH_SHOULDER),
+        ("DIVE", HASH_DIVE),
+        ("VEH_CAR_AIM", HASH_VEH_CAR_AIM),
+        ("VEH_BOAT_AIM", HASH_VEH_BOAT_AIM),
+        ("radio stick", RADIO_STICK_HASH),
+    ];
+    for &(name, h) in KNOWN {
+        if h == hash {
+            return name.to_owned();
+        }
+    }
+    format!("{hash:#010x}")
+}
+
+/// Hotwire: the input atlas. Each time the set of live (active, enabled) controls changes,
+/// a new set is logged once with the situation and every `source:control` in it; a set seen
+/// before logs one short line. Read under the control system's lock, read-only. At most
+/// 400 lines a session.
+fn hotwire_input_atlas(base: u64, header: Option<(usize, u64)>, situation: &AtlasSituation) {
+    struct Atlas {
+        last: u64,
+        seen: Vec<(u64, usize, String)>,
+        lines: u32,
+    }
+    static ATLAS: std::sync::Mutex<Atlas> = std::sync::Mutex::new(Atlas { last: 0, seen: Vec::new(), lines: 0 });
     let Some((count, cptr)) = header else { return };
     if count == 0 || !ptr_ok(cptr) {
         return;
@@ -1250,9 +1338,6 @@ fn hotwire_probe_live_controls(base: u64, header: Option<(usize, u64)>) {
                 }
                 let rec = blk + 0x10 + j * 0x78;
                 let key = (rec as *const u32).read_unaligned();
-                if !(key == LEFT_Y || (0x1000..0x1100).contains(&key)) {
-                    continue;
-                }
                 for (cnt_off, ptr_off) in [(0x0cu64, 0x10u64), (0x1cu64, 0x20u64)] {
                     let n = ((rec + cnt_off) as *const u32).read_unaligned() as usize;
                     let p = ((rec + ptr_off) as *const u64).read_unaligned();
@@ -1269,25 +1354,51 @@ fn hotwire_probe_live_controls(base: u64, header: Option<(usize, u64)>) {
                             continue;
                         }
                         let hash = control_hash(cptr, usize::from(ctl));
-                        if !live.contains(&(key, hash)) {
-                            live.push((key, hash));
-                        }
+                        live.push((key, hash));
                     }
                 }
             }
         }
     }
     live.sort_unstable();
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    if *last == live {
+    live.dedup();
+    // The set's fingerprint (FNV-1a over the pairs).
+    let mut fp: u64 = 0xcbf2_9ce4_8422_2325;
+    for &(k, h) in &live {
+        for b in k.to_le_bytes().into_iter().chain(h.to_le_bytes()) {
+            fp ^= u64::from(b);
+            fp = fp.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    let mut atlas = ATLAS.lock().unwrap_or_else(|e| e.into_inner());
+    if atlas.last == fp || atlas.lines >= 400 {
         return;
     }
-    let added: Vec<String> = live.iter().filter(|x| !last.contains(x)).map(|(k, h)| format!("{k:#06x}:{h:#010x}")).collect();
-    let removed: Vec<String> = last.iter().filter(|x| !live.contains(x)).map(|(k, h)| format!("{k:#06x}:{h:#010x}")).collect();
-    let first = last.is_empty();
-    *last = live;
-    if first || LINES.fetch_add(1, Ordering::Relaxed) < 60 {
-        tracing::info!(added = ?added, removed = ?removed, "hotwire: live controls probe (driver's seat: left stick Y and buttons, source:hash)");
+    atlas.last = fp;
+    let place = situation.describe();
+    if let Some(&(_, n, ref first)) = atlas.seen.iter().find(|(f, _, _)| *f == fp) {
+        atlas.lines += 1;
+        tracing::info!(mode = n, first_seen = %first, "hotwire: input atlas: back to a mode seen before ({place})");
+        return;
+    }
+    let n = atlas.seen.len() + 1;
+    atlas.seen.push((fp, n, place.clone()));
+    let entries: Vec<String> = live.iter().map(|&(k, h)| format!("{}:{}", atlas_source(k), atlas_control(h))).collect();
+    // Long sets in parts of 60, so no line is cut.
+    let parts = entries.chunks(60).count().max(1);
+    for (i, chunk) in entries.chunks(60).enumerate() {
+        atlas.lines += 1;
+        tracing::info!(
+            mode = n,
+            part = format_args!("{}/{}", i + 1, parts),
+            controls = live.len(),
+            "hotwire: input atlas: new mode ({place}): {}",
+            chunk.join(" ")
+        );
+    }
+    if entries.is_empty() {
+        atlas.lines += 1;
+        tracing::info!(mode = n, "hotwire: input atlas: new mode ({place}): no live controls");
     }
 }
 
