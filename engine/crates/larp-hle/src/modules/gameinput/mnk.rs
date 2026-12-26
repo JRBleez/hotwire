@@ -3584,7 +3584,9 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     // (LB left, RB right) and the wheel moves between the panels: by default as the right
     // stick up / down (the menu is the radio's stick context), with
     // `HOTWIRE_QMENU_PANEL=ls` the left stick and `=dpad` the D-pad, for trying the others.
-    if in_world && radial_wheel && context == StickContext::Radio && is_driving_seat(seat) {
+    // The same radio wheel opens on foot at the radios in houses around Leonida (26 Dec), so
+    // the wheel and the tilt work there too, not only in a driver's seat.
+    if in_world && radial_wheel && context == StickContext::Radio {
         #[derive(Clone, Copy, Debug)]
         enum Panel {
             RightStick,
