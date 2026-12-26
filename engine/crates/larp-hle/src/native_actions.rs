@@ -1296,7 +1296,7 @@ fn atlas_control(hash: u32) -> String {
         ("DIVE", HASH_DIVE),
         ("VEH_CAR_AIM", HASH_VEH_CAR_AIM),
         ("VEH_BOAT_AIM", HASH_VEH_BOAT_AIM),
-        ("radio stick", RADIO_STICK_HASH),
+        ("RADIO_STICK", RADIO_STICK_HASH),
     ];
     for &(name, h) in KNOWN {
         if h == hash {
@@ -1313,10 +1313,24 @@ fn atlas_control(hash: u32) -> String {
 fn hotwire_input_atlas(base: u64, header: Option<(usize, u64)>, situation: &AtlasSituation) {
     struct Atlas {
         last: u64,
-        seen: Vec<(u64, usize, String)>,
+        // A set must hold for `HOLD` checks running before it counts (aiming flickers).
+        candidate: u64,
+        held: u32,
+        // (fingerprint, mode number, first situation, the set, visits)
+        seen: Vec<(u64, usize, String, Vec<(u32, u32)>, u32)>,
         lines: u32,
+        checks: u32,
     }
-    static ATLAS: std::sync::Mutex<Atlas> = std::sync::Mutex::new(Atlas { last: 0, seen: Vec::new(), lines: 0 });
+    const HOLD: u32 = 3;
+    const MAX_LINES: u32 = 3000;
+    static ATLAS: std::sync::Mutex<Atlas> = std::sync::Mutex::new(Atlas {
+        last: 0,
+        candidate: 0,
+        held: 0,
+        seen: Vec::new(),
+        lines: 0,
+        checks: 0,
+    });
     let Some((count, cptr)) = header else { return };
     if count == 0 || !ptr_ok(cptr) {
         return;
@@ -1372,35 +1386,69 @@ fn hotwire_input_atlas(base: u64, header: Option<(usize, u64)>, situation: &Atla
     }
     let mut guard = ATLAS.lock().unwrap_or_else(|e| e.into_inner());
     let atlas = &mut *guard;
-    if atlas.last == fp || atlas.lines >= 400 {
+    atlas.checks = atlas.checks.wrapping_add(1);
+    // Every ~10 minutes (2400 checks), one line of how often each mode was entered.
+    if atlas.checks % 2400 == 0 && atlas.lines < MAX_LINES && !atlas.seen.is_empty() {
+        atlas.lines += 1;
+        let visits: Vec<String> = atlas.seen.iter().map(|e| format!("{}x{}", e.1, e.4)).collect();
+        tracing::info!("hotwire: input atlas: visits (mode x times): {}", visits.join(" "));
+    }
+    if fp != atlas.candidate {
+        atlas.candidate = fp;
+        atlas.held = 1;
+        return;
+    }
+    atlas.held = atlas.held.saturating_add(1);
+    if atlas.held < HOLD || atlas.last == fp || atlas.lines >= MAX_LINES {
         return;
     }
     atlas.last = fp;
-    let place = situation.describe();
-    if let Some((n, first)) = atlas.seen.iter().find(|(f, _, _)| *f == fp).map(|(_, n, f)| (*n, f.clone())) {
-        atlas.lines += 1;
-        tracing::info!(mode = n, first_seen = %first, "hotwire: input atlas: back to a mode seen before ({place})");
+    if let Some(entry) = atlas.seen.iter_mut().find(|e| e.0 == fp) {
+        entry.4 += 1;
         return;
     }
+    let place = situation.describe();
     let n = atlas.seen.len() + 1;
-    atlas.seen.push((fp, n, place.clone()));
-    let entries: Vec<String> = live.iter().map(|&(k, h)| format!("{}:{}", atlas_source(k), atlas_control(h))).collect();
-    // Long sets in parts of 60, so no line is cut.
-    let parts = entries.chunks(60).count().max(1);
-    for (i, chunk) in entries.chunks(60).enumerate() {
+    let name = |&(k, h): &(u32, u32)| format!("{}:{}", atlas_source(k), atlas_control(h));
+    // The closest mode already logged; a new mode is logged as what it adds to and takes from it.
+    let nearest = atlas
+        .seen
+        .iter()
+        .map(|e| {
+            let added = live.iter().filter(|p| e.3.binary_search(*p).is_err()).count();
+            let removed = e.3.iter().filter(|p| live.binary_search(*p).is_err()).count();
+            (added + removed, e.1, &e.3)
+        })
+        .min_by_key(|x| x.0);
+    let (like, body) = match nearest {
+        Some((diff, m, set)) if diff < live.len() => {
+            let added: Vec<String> = live.iter().filter(|p| set.binary_search(*p).is_err()).map(name).collect();
+            let removed: Vec<String> = set.iter().filter(|p| live.binary_search(*p).is_err()).map(name).collect();
+            (m, format!("+[{}] -[{}]", added.join(" "), removed.join(" ")))
+        }
+        _ => (0, live.iter().map(name).collect::<Vec<_>>().join(" ")),
+    };
+    // Long lines in parts of about 4000 characters, so none is cut.
+    let mut parts: Vec<&str> = Vec::new();
+    let mut rest = body.as_str();
+    while rest.len() > 4000 {
+        let cut = rest[..4000].rfind(' ').unwrap_or(4000);
+        parts.push(&rest[..cut]);
+        rest = rest[cut..].trim_start();
+    }
+    parts.push(rest);
+    let count = parts.len();
+    for (i, part) in parts.iter().enumerate() {
         atlas.lines += 1;
         tracing::info!(
             mode = n,
-            part = format_args!("{}/{}", i + 1, parts),
+            like = like,
+            part = format_args!("{}/{}", i + 1, count),
             controls = live.len(),
-            "hotwire: input atlas: new mode ({place}): {}",
-            chunk.join(" ")
+            "hotwire: input atlas: new mode ({place}): {part}"
         );
     }
-    if entries.is_empty() {
-        atlas.lines += 1;
-        tracing::info!(mode = n, "hotwire: input atlas: new mode ({place}): no live controls");
-    }
+    atlas.seen.push((fp, n, place, live, 1));
 }
 
 unsafe fn scan_minigame_active(
