@@ -52,7 +52,7 @@ pub(super) fn wanted(ui: UiMode, over_list: bool, pad_hides: bool, mouse_off: bo
         UiMode::None => Show::Hidden,
         UiMode::Map if over_list && !pad_hides => Show::Pointer,
         UiMode::Map => Show::Hidden,
-        // A screen where the mouse does nothing (a shop) shows no pointer.
+        // A screen where the mouse does nothing (a shop without its rows found) shows no pointer.
         UiMode::Menu if pad_hides || mouse_off => Show::Hidden,
         UiMode::Menu => Show::Pointer,
     }
@@ -138,7 +138,7 @@ fn effective(ui: UiMode) -> UiMode {
 
 fn current() -> Show {
     let ui = effective(crate::mouselook::ui_mode());
-    wanted(ui, crate::mouselook::map_pointer_over_list(), PAD_HIDES.load(Relaxed), ui == UiMode::Menu && mm::mouse_off_here())
+    wanted(ui, crate::mouselook::map_pointer_over_list(), PAD_HIDES.load(Relaxed), ui == UiMode::Menu && mm::mouse_off_here() && !mm::shop_pointer_live())
 }
 
 fn pack(p: POINT) -> u64 {
@@ -307,7 +307,7 @@ pub(super) fn poll(hwnd: HWND, ui: UiMode) {
     if before == ui_code(UiMode::None) && ui != UiMode::None {
         centre(hwnd);
     }
-    let show = wanted(ui, crate::mouselook::map_pointer_over_list(), PAD_HIDES.load(Relaxed), ui == UiMode::Menu && mm::mouse_off_here());
+    let show = wanted(ui, crate::mouselook::map_pointer_over_list(), PAD_HIDES.load(Relaxed), ui == UiMode::Menu && mm::mouse_off_here() && !mm::shop_pointer_live());
     if APPLIED.load(Relaxed) != show.code() && cursor_in_client(hwnd) {
         // The window's own thread sets it (a cursor belongs to its thread).
         // SAFETY: posting to a window of this process; `lparam` HTCLIENT alone marks it ours.

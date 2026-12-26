@@ -492,9 +492,102 @@ pub(crate) fn tick() {
         hover(&entries);
     }
     if crate::mouselook::menu_or_paused() == Some("shop_menu") {
+        shop_hover(base, size, &entries);
         shop_probe(base, size, &entries);
     }
     note_cost(started.elapsed());
+}
+
+/* ---- Hotwire: the shop pointer ----
+ * From the 25 Dec probe: a shop's list is a list widget (the dynamic-list class) whose rows
+ * are its own child widgets (+0x16c count, +0x170 list), each with a box on screen and an
+ * item id (`FWUI_LIST_ITEM_ID0`), and the screen controller's focus block holds the
+ * selected item (+0x16c, +0x170 and +0x178 the same index, +0x168 the item's hash). The
+ * row under the pointer is stepped to with Up / Down, one step at a time, paced like the
+ * wheel, so the shop's own sounds, prices and camera all follow as with the keys. */
+
+/// The selected item's index in a shop controller's focus block, when it reads as one.
+fn shop_selected(obj: u64) -> Option<i32> {
+    let hash = read_u32(obj + 0x168)?;
+    let (a, b, c) = (read_u32(obj + 0x16c)?, read_u32(obj + 0x170)?, read_u32(obj + 0x178)?);
+    (hash != 0 && a == b && a == c && a < 512).then_some(a as i32)
+}
+
+/// The item id of the shop row under the normalized pointer `norm`, rows fully inside
+/// the list's box only (a row half scrolled out would scroll the list under a still pointer).
+fn shop_row_at(base: u64, size: u64, root: u64, w: u64, norm: [f32; 2]) -> Option<i32> {
+    // SAFETY: readable widgets of the title's; getters only (as `static_row_at`).
+    unsafe {
+        let [rx, ry, rw, rh] = super::widget_bounds(base as usize, super::top_root_widget(root))?;
+        let (px, py) = (rx + norm[0] * rw, ry + norm[1] * rh);
+        let clip = super::widget_bounds(base as usize, w);
+        let count = read_u32(w + 0x16c)?;
+        let rows = read_u64(w + 0x170)?;
+        if !(1..=64).contains(&count) {
+            return None;
+        }
+        let item_id0: unsafe extern "C" fn(u64, i32) -> i32 = std::mem::transmute(base as usize + super::FWUI_LIST_ITEM_ID0);
+        for i in 0..count as u64 {
+            let Some(row) = read_u64(rows + i * 8) else { continue };
+            if !widget_readable(row) || !read_u64(row).is_some_and(|vt| vt >= base && vt < base + size) {
+                continue;
+            }
+            let Some(b) = super::widget_bounds(base as usize, row) else { continue };
+            if super::rect_inside(b, clip) && super::rect_area_at(b, px, py).is_some() {
+                let id = item_id0(w, i as i32);
+                return (id >= 0).then_some(id);
+            }
+        }
+        None
+    }
+}
+
+/// Hotwire: each menu tick in a shop: tells the mouse code the rows are there (so the
+/// pointer shows), and after the pointer moves, steps the selection to the row under it.
+fn shop_hover(base: u64, size: u64, entries: &[u64]) {
+    // (the item the pointer last asked for, the pointer move count it was asked at)
+    static WANT: std::sync::Mutex<(Option<i32>, u32)> = std::sync::Mutex::new((None, 0));
+    let Some(obj) = entries.first().and_then(|&e| read_u64(e)) else { return };
+    let Some(root) = read_u64(obj + 0x30).and_then(|h| read_u64(h + 0x10)) else { return };
+    let Some((w, _)) = find_list_widget(base, size, root, 0) else { return };
+    let rows = read_u32(w + 0x16c).unwrap_or(0);
+    if !(1..=64).contains(&rows) {
+        return;
+    }
+    // SAFETY: a readable widget of the title's; a getter.
+    if unsafe { super::widget_bounds(base as usize, w) }.is_none() {
+        return;
+    }
+    crate::modules::gameinput::menumouse::shop_rows_seen();
+    if !crate::modules::gameinput::menumouse::shop_pointer_live() {
+        return;
+    }
+    let (norm, seq) = crate::modules::gameinput::menumouse::shop_pointer();
+    let mut want = WANT.lock().unwrap_or_else(|e| e.into_inner());
+    if want.1 != seq {
+        // A move: the row under the pointer now (none over a gap or off the list: leave
+        // the selection where it is).
+        *want = (shop_row_at(base, size, root, w, norm), seq);
+    }
+    let Some(target) = want.0 else { return };
+    let Some(selected) = shop_selected(obj) else { return };
+    if selected == target {
+        want.0 = None;
+        return;
+    }
+    // A step sent waits for the selection to move (or 300 ms), so a slow update
+    // doesn't send a second step past the row.
+    static SENT: std::sync::Mutex<Option<(i32, std::time::Instant)>> = std::sync::Mutex::new(None);
+    let mut sent = SENT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((from, at)) = *sent
+        && from == selected
+        && at.elapsed() < std::time::Duration::from_millis(300)
+    {
+        return;
+    }
+    if crate::modules::gameinput::menumouse::shop_step(target < selected) {
+        *sent = Some((selected, std::time::Instant::now()));
+    }
 }
 
 /* ---- Hotwire probe (25 Dec): the shop list's layout and the gas station's services menu ----

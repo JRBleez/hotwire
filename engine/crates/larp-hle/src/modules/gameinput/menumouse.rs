@@ -97,6 +97,51 @@ pub(crate) fn mouse_off_here() -> bool {
     mouse_off_on(crate::mouselook::menu_or_paused())
 }
 
+/// Hotwire: when the menu tick last found the shop's rows on screen (ms on `shop_ms`), 0 never.
+/// While it keeps finding them the shop has a pointer: the cursor shows and the row under
+/// it is selected (`hotwire_menu_tick::shop_hover`). Otherwise the older keys-only mouse.
+static SHOP_ROWS_AT: AtomicU64 = AtomicU64::new(0);
+/// Hotwire: bumped each time the pointer moves in a shop.
+static SHOP_PTR_SEQ: AtomicU32 = AtomicU32::new(0);
+
+fn shop_ms() -> u64 {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
+}
+
+/// Hotwire: the menu tick found the shop's rows this tick.
+pub(crate) fn shop_rows_seen() {
+    SHOP_ROWS_AT.store(shop_ms(), Ordering::Relaxed);
+}
+
+/// Hotwire: a shop is up and its rows were found in the last 1.5 s: it has a pointer.
+/// `HOTWIRE_SHOP_POINTER=0` keeps the keys-only shop mouse.
+pub(crate) fn shop_pointer_live() -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *OFF.get_or_init(|| std::env::var("HOTWIRE_SHOP_POINTER").is_ok_and(|v| v.trim() == "0")) {
+        return false;
+    }
+    let at = SHOP_ROWS_AT.load(Ordering::Relaxed);
+    at != 0 && shop_ms().saturating_sub(at) < 1500 && mouse_off_here()
+}
+
+/// Hotwire: the shop pointer (normalized to the client area) and its move count.
+pub(crate) fn shop_pointer() -> ([f32; 2], u32) {
+    (cursor_norm(), SHOP_PTR_SEQ.load(Ordering::Relaxed))
+}
+
+/// Hotwire: one selection step toward the hovered row (`up`), if no step is waiting or
+/// pressed now; whether it was taken.
+pub(crate) fn shop_step(up: bool) -> bool {
+    let mut ui = lock(&UI);
+    let now = Instant::now();
+    if ui.wheel_steps != 0 || ui.wheel_now.is_some() || ui.wheel_free_at.is_some_and(|t| now < t) {
+        return false;
+    }
+    ui.wheel_steps = if up { 1 } else { -1 };
+    true
+}
+
 /// Hotwire diagnostics: what the mouse did during one shop visit, logged as it closes.
 #[derive(Default)]
 struct ShopVisit {
@@ -159,6 +204,24 @@ pub(crate) fn hold_in_shop(hwnd: *mut std::ffi::c_void, on: bool) {
         }
         let clip = RECT { left: tl.x + 1, top: tl.y + 1, right: br.x - 1, bottom: br.y - 1 };
         wm::ClipCursor(&clip);
+        // Hotwire: with the shop's rows found, the pointer stays where it is and shows; the
+        // menu tick selects the row under it.
+        if shop_pointer_live() {
+            HELD.store(true, Ordering::Relaxed);
+            shop_motion_reset();
+            if have {
+                let norm = [
+                    ((at.x - tl.x) as f32 / (br.x - tl.x) as f32).clamp(0.0, 1.0),
+                    ((at.y - tl.y) as f32 / (br.y - tl.y) as f32).clamp(0.0, 1.0),
+                ];
+                if cursor_norm() != norm {
+                    CURSOR_X.store(norm[0].to_bits(), Ordering::Relaxed);
+                    CURSOR_Y.store(norm[1].to_bits(), Ordering::Relaxed);
+                    SHOP_PTR_SEQ.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            return;
+        }
         // Hotwire: moving the mouse steps the shop's selection (no pointer to hover with
         // yet): up / down through rows, left / right across colour grids. The hidden pointer
         // goes back to the middle each poll, so it never sticks at an edge.
