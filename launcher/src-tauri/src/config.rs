@@ -181,6 +181,9 @@ pub struct Config {
     /// Hotwire: Easy mode (fewer pages, plain words) rather than Advanced.
     #[serde(default, rename = "easyMode", skip_serializing_if = "Option::is_none")]
     pub easy_mode: Option<bool>,
+    /// Hotwire: the version whose "What's new" was shown last.
+    #[serde(default, rename = "lastSeenVersion", skip_serializing_if = "Option::is_none")]
+    pub last_seen_version: Option<String>,
     /// Hotwire: the NVIDIA shader heap upgrade card was dismissed.
     #[serde(default, rename = "nvHeapDismissed", skip_serializing_if = "Option::is_none")]
     pub nv_heap_dismissed: Option<bool>,
@@ -241,6 +244,7 @@ impl Default for Config {
             include_test_builds: false,
             tuned_for: None,
             nv_heap_dismissed: None,
+            last_seen_version: None,
             easy_mode: None,
         }
     }

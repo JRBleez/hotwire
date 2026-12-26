@@ -421,6 +421,12 @@ async fn hotwire_update_check(test: Option<bool>) -> Reply<hotwire_update::Hotwi
     async_runtime::spawn_blocking(move || reply(hotwire_update::check_with(test))).await.map_err(|e| e.to_string())?
 }
 
+/// Hotwire: this version's release notes, for the "What's new" window after an update.
+#[tauri::command]
+async fn hotwire_release_notes(version: String) -> Reply<Option<hotwire_update::ReleaseNotes>> {
+    async_runtime::spawn_blocking(move || reply(hotwire_update::release_notes(&version))).await.map_err(|e| e.to_string())?
+}
+
 /// Hotwire: the older Hotwire releases (Updates → Go back to an older version).
 #[tauri::command]
 async fn hotwire_versions() -> Reply<Vec<hotwire_update::HotwireUpdate>> {
@@ -880,6 +886,7 @@ fn main() {
             hotwire_update_check,
             hotwire_update_install,
             hotwire_versions,
+            hotwire_release_notes,
             hotwire_install_version,
             report_bug,
             crash_overview,

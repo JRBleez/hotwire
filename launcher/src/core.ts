@@ -175,6 +175,58 @@ export function confirmDialog(title: string, text: string, ok = 'OK', cancel = '
   })
 }
 
+/** Hotwire: a small, safe Markdown to HTML for release notes (headings, bold, code, lists,
+ *  links as plain text, paragraphs). Everything is escaped first. */
+export function notesHtml(md: string): string {
+  const inline = (t: string) => esc(t)
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+  const out: string[] = []
+  let list = false
+  for (const raw of md.replace(/\r/g, '').split('\n')) {
+    const line = raw.trimEnd()
+    const item = /^\s*[-*]\s+(.*)$/.exec(line)
+    if (!item && list) { out.push('</ul>'); list = false }
+    if (item) {
+      if (!list) { out.push('<ul>'); list = true }
+      out.push(`<li>${inline(item[1])}</li>`)
+    } else if (/^#{1,6}\s/.test(line)) {
+      out.push(`<h4>${inline(line.replace(/^#{1,6}\s*/, ''))}</h4>`)
+    } else if (line.trim() && !/^\s*</.test(line) && !/^>/.test(line)) {
+      out.push(`<p>${inline(line)}</p>`)
+    }
+  }
+  if (list) out.push('</ul>')
+  return out.join('')
+}
+
+/** Hotwire: a dialog showing notes (already HTML from `notesHtml`), scrollable, one button. */
+export function notesDialog(title: string, html: string, ok = 'Got it'): Promise<void> {
+  return new Promise(resolve => {
+    const back = document.createElement('div')
+    back.className = 'dialog-back'
+    back.innerHTML = `<div class="dialog dialog-notes" role="dialog" aria-modal="true">
+      <h3>${esc(title)}</h3><div class="notes-body">${html}</div>
+      <div class="hstack"><button class="btn primary" data-r="1">${esc(ok)}</button></div>
+    </div>`
+    const done = () => {
+      back.remove()
+      document.removeEventListener('keydown', onKey, true)
+      resolve()
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); done() }
+    }
+    back.addEventListener('click', e => {
+      if ((e.target as HTMLElement).closest('button[data-r]') || e.target === back) done()
+    })
+    document.addEventListener('keydown', onKey, true)
+    document.body.appendChild(back)
+    back.querySelector<HTMLButtonElement>('button[data-r="1"]')?.focus()
+  })
+}
+
 /** A dialog with one line of text to fill in; `null` when cancelled. */
 export function askText(title: string, text: string, value = '', ok = 'OK'): Promise<string | null> {
   return new Promise(resolve => {

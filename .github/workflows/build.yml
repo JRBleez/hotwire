@@ -150,14 +150,35 @@ jobs:
 
       # A tag like v0.5.0 publishes a release. GitHub attaches the matching source archive
       # (launcher + engine) to every release: the "corresponding source" GPL-3.0 asks for.
+      # Hotwire: the release's page text is release-notes/<tag>.md when the repo has one
+      # (written with each release); otherwise the changes since the last release.
+      - name: Release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        id: notes
+        shell: pwsh
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $version = $tag.TrimStart('v')
+          $file = "release-notes/$tag.md"
+          if (Test-Path $file) {
+            Copy-Item $file out/notes.md
+          } else {
+            $prev = git describe --tags --match 'v*' --abbrev=0 "$tag^" 2>$null
+            $range = $(if ($prev) { "$prev..$tag" } else { $tag })
+            $lines = git log --no-merges --format='- %s' $range | Select-Object -First 40
+            Set-Content out/notes.md -Encoding utf8 -Value (@("## What's new in $version", '') + $lines)
+          }
+          "name=Hotwire $version" >> $env:GITHUB_OUTPUT
+
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          name: ${{ steps.notes.outputs.name }}
+          body_path: out/notes.md
           files: |
             out/Hotwire-windows-x64.zip
             out/SHA256SUMS.txt
-          generate_release_notes: true
 
       # Hotwire: every push to main is also a test build: a pre-release named `test-<version>`
       # (the launcher's own version, counted from the last v* tag) with the same zip and
@@ -177,8 +198,16 @@ jobs:
           $version = "$($Matches[1]).$($Matches[2]).$($Matches[3]).$edit"
           $tag = "test-$version"
           gh release delete $tag --yes --cleanup-tag 2>$null
-          $notes = "Test build of Hotwire $version from $($env:GITHUB_SHA.Substring(0, 8)). Newer than the last release, not yet tested by everyone: it can have bugs. Hotwire offers test builds only with Updates -> Get test builds turned on (Advanced mode)."
-          gh release create $tag out/Hotwire-windows-x64.zip out/SHA256SUMS.txt --prerelease --latest=false --target $env:GITHUB_SHA --title "Hotwire $version (test build)" --notes $notes
+          # The changes since the previous test build (or since the last release).
+          $prev = gh release list --limit 30 --json tagName,isPrerelease,createdAt | ConvertFrom-Json |
+            Where-Object { $_.isPrerelease -and $_.tagName -like 'test-*' } | Sort-Object createdAt -Descending | Select-Object -First 1
+          $from = $(if ($prev) { $prev.tagName } else { git describe --tags --match 'v*' --abbrev=0 })
+          git fetch --tags --force -q
+          $lines = git log --no-merges --format='- %s' "$from..$env:GITHUB_SHA" 2>$null | Select-Object -First 30
+          if (-not $lines) { $lines = @("- $(git log -1 --format=%s $env:GITHUB_SHA)") }
+          $body = @("## What's new in $version (test build)", '') + $lines + @('', "Test build from $($env:GITHUB_SHA.Substring(0, 8)): newer than the last release and not tested by everyone yet, so it can have bugs. Hotwire offers test builds only with Updates -> Get test builds turned on.")
+          Set-Content out/test-notes.md -Encoding utf8 -Value $body
+          gh release create $tag out/Hotwire-windows-x64.zip out/SHA256SUMS.txt --prerelease --latest=false --target $env:GITHUB_SHA --title "Hotwire $version (test build)" --notes-file out/test-notes.md
           if ($LASTEXITCODE -ne 0) { throw 'Publishing the test build failed.' }
           $old = gh release list --limit 100 --json tagName,isPrerelease,createdAt | ConvertFrom-Json |
             Where-Object { $_.isPrerelease -and $_.tagName -like 'test-*' } |

@@ -3,8 +3,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
-import { S, ENGINE_INFO, confirmDialog, easy, engine, esc, icons, notice, on, redraw, row, saveConfig, toggle } from './core'
-import type { EngineId, Paths } from './types'
+import { S, ENGINE_INFO, confirmDialog, easy, engine, esc, icons, notesDialog, notesHtml, notice, on, redraw, row, saveConfig, toggle } from './core'
+import type { EngineId, Paths, ReleaseNotes } from './types'
 
 interface Installed {
   found: boolean
@@ -149,7 +149,7 @@ on.action['hw-update'] = async () => {
 
 const gpu = (): string => S.hardware?.gpu ?? ''
 /** Hotwire: test builds (a pre-release for every push to main), only in Advanced mode with the switch on. */
-const testBuilds = (): boolean => !easy() && !!S.config.includeTestBuilds
+const testBuilds = (): boolean => !!S.config.includeTestBuilds
 
 /** The program path Hotwire has for its engine. */
 function exeFor(_id: EngineId): string {
@@ -291,7 +291,8 @@ export function renderUpdates(): string {
     <div class="hstack" style="margin:4px 0 4px">
       <button class="btn sm" data-action="eng-check" data-tip="Ask GitHub for the newest Hotwire again"${hw.checking ? ' disabled' : ''}>${icons.refresh} Check again</button>
     </div>
-    ${row('Check for updates when Hotwire starts', 'Tells you when a new Hotwire is out. Nothing installs without you.', toggle('upd:autoCheckUpdates', S.config.autoCheckUpdates !== false))}`
+    ${row('Check for updates when Hotwire starts', 'Tells you when a new Hotwire is out. Nothing installs without you.', toggle('upd:autoCheckUpdates', S.config.autoCheckUpdates !== false))}
+    ${row('Get test builds', 'Also offer test builds: newer than the last release, but they can have bugs. Off: only stable releases.', toggle('upd:includeTestBuilds', !!S.config.includeTestBuilds))}`
   }
   return `
     <p class="lead">Hotwire updates itself and its engine from its GitHub releases. Every download is checked against the checksums the release publishes before anything is installed.</p>
@@ -303,7 +304,7 @@ export function renderUpdates(): string {
     </div>
     <div class="section-h">Update settings</div>
     ${row('Check for updates when Hotwire starts', 'Looks for a new Hotwire in the background and tells you when one is out. Nothing installs without you.', toggle('upd:autoCheckUpdates', S.config.autoCheckUpdates !== false))}
-    ${row('Get test builds', 'Also offer the newest test build: every change is published as one before it becomes a release. Newer, but it can have bugs. Off: only releases.', toggle('upd:includeTestBuilds', !!S.config.includeTestBuilds))}
+    ${row('Get test builds', 'Also offer the newest test build: every change is published as one before it becomes a release. Newer, but it can have bugs. Off: only stable releases.', toggle('upd:includeTestBuilds', !!S.config.includeTestBuilds))}
     ${olderVersionsCard()}`
 }
 
@@ -437,4 +438,34 @@ on.toggle['upd'] = async (_t, value, key) => {
   }
   await saveConfig()
   redraw()
+}
+
+/* Hotwire: "What's new" once after Hotwire updates (or a first start on a new version for an
+ * existing setup): the release's "What's new" section, or the test build's list of changes. */
+export async function whatsNew(): Promise<void> {
+  const version = __HOTWIRE_EDIT__ || S.boot?.appVersion || ''
+  if (!version) return
+  const seen = S.config.lastSeenVersion
+  if (seen === version) return
+  S.config.lastSeenVersion = version
+  await saveConfig().catch(() => undefined)
+  // A brand-new setup sees the credits first; the notes are for those who updated.
+  if (!seen && !S.config.creditsSeen) return
+  let notes: ReleaseNotes | null = null
+  try {
+    notes = await invoke<ReleaseNotes | null>('hotwire_release_notes', { version })
+  } catch {
+    return
+  }
+  if (!notes?.body.trim()) return
+  const body = notes.body.replace(/\r/g, '')
+  const start = body.search(/^## What's new/m)
+  let part = body
+  if (start >= 0) {
+    const rest = body.slice(start)
+    const next = rest.slice(3).search(/^## /m)
+    part = next >= 0 ? rest.slice(0, next + 3) : rest
+    part = part.replace(/^## What's new[^\n]*\n/, '')
+  }
+  await notesDialog(`What's new in Hotwire ${version}${notes.test ? ' (test build)' : ''}`, notesHtml(part))
 }

@@ -126,6 +126,46 @@ fn parse_with(release: Release, test: bool) -> HotwireUpdate {
     }
 }
 
+/// Hotwire: a release's notes, for the "What's new" window after an update.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseNotes {
+    pub name: String,
+    pub body: String,
+    pub page: String,
+    pub test: bool,
+}
+
+/// The notes of the release (`v<version>`) or test build (`test-<version>`) of `version`;
+/// `None` when GitHub has neither.
+pub fn release_notes(version: &str) -> Result<Option<ReleaseNotes>> {
+    let version = version.trim().trim_start_matches(['v', 'V']);
+    ensure!(
+        !version.is_empty() && version.chars().all(|c| c.is_ascii_digit() || c == '.'),
+        "Not a Hotwire version: {version}"
+    );
+    for tag in [format!("v{version}"), format!("test-{version}")] {
+        let response = client(Duration::from_secs(15))?
+            .get(format!("https://api.github.com/repos/{REPO}/releases/tags/{tag}"))
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .send()
+            .context("Asking GitHub for this version's notes")?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            continue;
+        }
+        ensure!(response.status().is_success(), "GitHub answered HTTP {} for the notes", response.status());
+        let release: Release = serde_json::from_str(&response.text()?).context("Reading the release notes")?;
+        return Ok(Some(ReleaseNotes {
+            name: if release.name.trim().is_empty() { release.tag_name.clone() } else { release.name },
+            body: release.body,
+            page: release.html_url,
+            test: release.prerelease,
+        }));
+    }
+    Ok(None)
+}
+
 /// Hotwire: the newest release, or with `test` the newest of the releases and test builds.
 pub fn check_with(test: bool) -> Result<HotwireUpdate> {
     if !test {

@@ -93,6 +93,7 @@ export interface Config {
   /** Hotwire: the graphics card the settings were last tuned for (Recommended for this PC). */
   tunedFor?: string
   nvHeapDismissed?: boolean
+  lastSeenVersion?: string
   /** Hotwire: Easy mode (fewer pages, plain words) rather than Advanced. New installs start in Easy. */
   easyMode?: boolean
 }
@@ -302,6 +303,14 @@ export interface TuneChange {
   from: string
   to: string
   why: string
+}
+
+/** Hotwire: a release's notes (the "What's new" window). */
+export interface ReleaseNotes {
+  name: string
+  body: string
+  page: string
+  test: boolean
 }
 
 /** Hotwire: the NVIDIA shader heap upgrade card (nvheap.rs). */

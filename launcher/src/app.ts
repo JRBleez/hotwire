@@ -18,7 +18,7 @@ import {
 import { loadSettings, renderSettings, resetSettingsState, settingsDirty } from './page-settings'
 import { cancelCapture, captureKey, captureMouse, controlsDirty, forgetControls, loadControls, renderControls } from './page-controls'
 import { forgetMods, importFiles, refreshMods, renderModsSection, setDragOver } from './page-mods'
-import { autoCheck, renderUpdates, updateChip, updatesBadge } from './page-updates'
+import { autoCheck, renderUpdates, updateChip, updatesBadge, whatsNew } from './page-updates'
 import { loadSteam, renderSteamSection } from './page-steam'
 import { loadCrashes, renderCrashSection, showCrash } from './page-crashes'
 import type { Bootstrap, DisplayInfo, EngineId, Hardware, LaunchOptions, LogLine, NvHeap, Package, Paths, ProcessStatus, RuntimeProgress, PictureLevel, SaveSlot, SaveSource, SetupCheck, Snapshot, TuneChange, Tuning } from './types'
@@ -1207,6 +1207,7 @@ async function main(): Promise<void> {
   await refreshReady()
   render()
   if (!S.config.creditsSeen) showWelcomeCredits()
+  else void whatsNew()
   window.addEventListener('hotwire:paths-changed', () => { void refreshReady().then(() => render()) })
   invoke<Hardware>('hardware_info')
     .then(h => { S.hardware = h; if (S.page === 'play') render() })
