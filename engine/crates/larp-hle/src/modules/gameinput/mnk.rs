@@ -302,6 +302,33 @@ fn tilt() -> MutexGuard<'static, Wheel> {
     TILT.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// One tilt from either source (the window's message or raw input), not both: the second
+/// copy of the same notch, within 40 ms, is dropped.
+fn tilt_once(delta: i32, raw: bool) -> bool {
+    static LAST: std::sync::Mutex<Option<(std::time::Instant, bool, bool)>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let now = std::time::Instant::now();
+    let right = delta > 0;
+    if let Some((at, was_right, was_raw)) = *last {
+        if was_raw != raw && was_right == right && now.duration_since(at) < std::time::Duration::from_millis(40) {
+            return false;
+        }
+    }
+    *last = Some((now, right, raw));
+    true
+}
+
+/// Hotwire: a tilt read from raw input (positive: right), while the game has the focus.
+pub(crate) fn tilt_raw(delta: i32) {
+    static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if SAID.fetch_add(1, Relaxed) < 20 {
+        tracing::info!(delta, "hotwire: wheel tilt received (raw input)");
+    }
+    if delta != 0 && enabled() && !MENU_OPEN.load(Relaxed) && tilt_once(delta, true) {
+        tilt().scroll(delta);
+    }
+}
+
 /// Hotwire: an in-world tilt (positive: right).
 pub(crate) fn tilt_scroll(hwnd: HWND, delta: i32) {
     // Whether a tilt reaches the game's window at all (the 26 Dec log had none in the
@@ -310,7 +337,7 @@ pub(crate) fn tilt_scroll(hwnd: HWND, delta: i32) {
     if SAID.fetch_add(1, Relaxed) < 20 {
         tracing::info!(delta, menu_open = MENU_OPEN.load(Relaxed), "hotwire: wheel tilt received");
     }
-    if enabled() && !MENU_OPEN.load(Relaxed) && unsafe { wm::GetForegroundWindow() } == hwnd {
+    if enabled() && !MENU_OPEN.load(Relaxed) && unsafe { wm::GetForegroundWindow() } == hwnd && tilt_once(delta, false) {
         tilt().scroll(delta);
     }
 }

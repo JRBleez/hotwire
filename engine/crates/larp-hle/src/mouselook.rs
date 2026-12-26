@@ -1159,6 +1159,13 @@ fn add_raw_packet(batch: &mut MouseBatch, bytes: &[u8]) -> Option<usize> {
         if mouse.usFlags & MOUSE_MOVE_ABSOLUTE as u16 == 0 {
             batch.add(mouse.lLastX, mouse.lLastY, header.hDevice.is_null());
         }
+        // Hotwire: the wheel's tilt (RI_MOUSE_HWHEEL), for the vehicle menu: WM_MOUSEHWHEEL never
+        // reached the game's window in the 26 Dec tests.
+        // SAFETY: plain integers in a union of plain integers.
+        let (flags, data) = unsafe { (mouse.Anonymous.Anonymous.usButtonFlags, mouse.Anonymous.Anonymous.usButtonData) };
+        if flags & 0x0800 != 0 && !header.hDevice.is_null() {
+            crate::modules::gameinput::mnk::tilt_raw(i32::from(data as i16));
+        }
     }
     Some(len)
 }
