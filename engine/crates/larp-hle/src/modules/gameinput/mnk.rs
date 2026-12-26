@@ -3545,32 +3545,65 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
         now,
     );
     walk_stick(&mut pad, b, foot_gameplay, context, rs_mouse_held, walk_held);
-    // Hotwire: the vehicle menu (hold Q: Radio, Vehicle, On demand) is the weapon wheel's
-    // kind of menu, with the radio's stick context. There the wheel switches the panel (RB,
-    // as Shift does on the weapon wheel) instead of the wear style (the D-pad), and a tilt
-    // steps through the stations and options (LT left, RT right, as the clicks do on the
-    // weapon wheel). Both directions of the wheel go to the next panel: the left one is Q.
+    // Hotwire: the vehicle menu (hold Q, the D-pad left: Radio, Vehicle, On demand). From
+    // the 26 Dec tests: LB / RB (Tab / Shift) step through the stations left / right, and
+    // the D-pad up / down (the wear style) moves nothing. So a tilt steps the stations
+    // (LB left, RB right) and the wheel moves between the panels: by default as the right
+    // stick up / down (the menu is the radio's stick context), with
+    // `HOTWIRE_QMENU_PANEL=ls` the left stick and `=dpad` the D-pad, for trying the others.
     if in_world && radial_wheel && context == StickContext::Radio && is_driving_seat(seat) {
-        if wheel_key.is_some() {
-            pad.buttons = (pad.buttons & !(super::UP | super::DOWN)) | super::RIGHT_SHOULDER;
+        #[derive(Clone, Copy, Debug)]
+        enum Panel {
+            RightStick,
+            LeftStick,
+            Dpad,
+        }
+        static PANEL: OnceLock<Panel> = OnceLock::new();
+        let panel = *PANEL.get_or_init(|| match std::env::var("HOTWIRE_QMENU_PANEL").ok().as_deref().map(str::trim) {
+            Some("ls" | "left") => Panel::LeftStick,
+            Some("dpad") => Panel::Dpad,
+            _ => Panel::RightStick,
+        });
+        if let Some(key) = wheel_key {
+            let up = key == WHEEL_UP;
+            // The wear style's D-pad press off in any case.
+            pad.buttons &= !(super::UP | super::DOWN);
+            let y = if up { 1.0 } else { -1.0 };
+            match panel {
+                Panel::RightStick => {
+                    pad.right_x = 0.0;
+                    pad.right_y = y;
+                }
+                Panel::LeftStick => {
+                    pad.left_x = 0.0;
+                    pad.left_y = y;
+                }
+                Panel::Dpad => pad.buttons |= if up { super::UP } else { super::DOWN },
+            }
         }
         match tilt_key {
-            Some(WHEEL_UP) => pad.right_trigger = 1.0,
-            Some(WHEEL_DOWN) => pad.left_trigger = 1.0,
+            Some(WHEEL_UP) => pad.buttons |= super::RIGHT_SHOULDER,
+            Some(WHEEL_DOWN) => pad.buttons |= super::LEFT_SHOULDER,
             _ => {}
         }
+        static LAST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         if wheel_key.is_some() || tilt_key.is_some() {
             static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-            if SAID.fetch_add(1, Relaxed) < 40 {
+            // One line a press (the pulse lasts several polls), at most 40.
+            let tag = u32::from(wheel_key.unwrap_or(0)) << 8 | u32::from(tilt_key.unwrap_or(0));
+            if LAST.swap(tag, Relaxed) != tag && SAID.fetch_add(1, Relaxed) < 40 {
                 tracing::info!(
+                    ?panel,
                     wheel = ?wheel_key.map(|k| if k == WHEEL_UP { "up" } else { "down" }),
                     tilt = ?tilt_key.map(|k| if k == WHEEL_UP { "right" } else { "left" }),
                     buttons = format_args!("{:#06x}", pad.buttons),
-                    lt = pad.left_trigger,
-                    rt = pad.right_trigger,
-                    "hotwire: vehicle menu: wheel = next panel (RB), tilt = item left / right (LT / RT)"
+                    right_y = pad.right_y,
+                    left_y = pad.left_y,
+                    "hotwire: vehicle menu: wheel = panel up / down, tilt = station left / right (LB / RB)"
                 );
             }
+        } else {
+            LAST.store(0, Relaxed);
         }
     }
     let sample = m.finish_sample(pad, on_foot && !unlocked);
