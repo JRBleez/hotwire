@@ -38,6 +38,18 @@ pub fn hide_to_tray(app: &AppHandle) {
     }
 }
 
+/// The launcher was minimized: while Hotwire waits in the tray (the game is running with
+/// "Minimize to the system tray" on), it goes back to the tray instead of the taskbar.
+pub fn minimized(app: &AppHandle) {
+    if app.tray_by_id(ID).is_none() {
+        return;
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        // Hidden while minimized; clicking the tray icon shows and restores it.
+        let _ = window.hide();
+    }
+}
+
 /// Brings the launcher back to the front (from the tray or the taskbar) and drops the tray icon.
 pub fn bring_back(app: &AppHandle) {
     show(app);

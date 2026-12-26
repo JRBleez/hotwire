@@ -831,6 +831,11 @@ fn main() {
             if matches!(event, WindowEvent::CloseRequested { .. }) {
                 let _ = window.state::<Launcher>().runner.stop();
             }
+            // Hotwire: while the game runs with Hotwire in the system tray, minimizing the
+            // launcher (opened from the tray to check something) sends it back to the tray.
+            if matches!(event, WindowEvent::Resized(_)) && window.is_minimized().unwrap_or(false) {
+                tray::minimized(window.app_handle());
+            }
         })
         .invoke_handler(tauri::generate_handler![
             bootstrap,
