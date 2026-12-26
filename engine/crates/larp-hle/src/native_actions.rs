@@ -504,6 +504,23 @@ pub(crate) fn note_wheel(delta: i32) {
     }
 }
 
+/// Hotwire: wheel tilts (`WM_MOUSEHWHEEL`) as presses, for the vehicle's radio / vehicle /
+/// on-demand menu (hold Q): a tilt either way moves to the menu's next panel.
+fn tilt_pulse() -> std::sync::MutexGuard<'static, WheelPulse> {
+    static PULSE: OnceLock<Mutex<WheelPulse>> = OnceLock::new();
+    PULSE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Hotwire: records an in-world wheel tilt (taken only while the vehicle menu is up).
+pub(crate) fn note_tilt(delta: i32) {
+    if BASE.load(Ordering::Acquire) == 0 || delta == 0 {
+        return;
+    }
+    if right_stick_context(crate::vehicle::seat) == StickContext::Radio {
+        tilt_pulse().scroll(delta);
+    }
+}
+
 /// Clears any pending native wheel pulses (called on UI transition, F10 open, or focus loss).
 pub(crate) fn clear_wheel() {
     if BASE.load(Ordering::Acquire) != 0 {
@@ -2061,6 +2078,13 @@ unsafe fn feed_slots(
     let unlocked = mnk::user_unlocked();
     let radial = in_world && crate::mouselook::radial_wheel_active();
     let cinematic = in_world && crate::vehicle::is_cinematic_camera_active();
+    // Hotwire: the vehicle's radio / vehicle / on-demand menu (hold Q) takes the same HUD
+    // quick-select controls as the open weapon wheel (26 Dec probe: INPUT_HUD_QUICK_SELECT_
+    // NEXT/PREV_ITEM and NEXT_WHEEL go live as it opens): the wheel steps through stations
+    // and options, a tilt moves between Radio, Vehicle and On demand.
+    let vehicle_menu = in_world && !radial && right_stick_context(crate::vehicle::seat) == StickContext::Radio;
+    let hud = radial || vehicle_menu;
+    let tilt = if vehicle_menu && !unlocked { tilt_pulse().poll(now_ms()) } else { tilt_pulse().clear(); None };
 
     let wheel_dir = if in_world && cfg.wheel_weapon_switch && !unlocked {
         wheel_pulse().poll_for(now_ms(), cfg)
@@ -2093,10 +2117,10 @@ unsafe fn feed_slots(
     };
     let yaw_enabled = in_world && aircraft_yaw_bound();
     let desired: [bool; SLOT_COUNT] = [
-        wheel_dir == Some(WheelDir::Down) && !radial, // SLOT_WHEEL_NEXT_FOOT
-        wheel_dir == Some(WheelDir::Up) && !radial,   // SLOT_WHEEL_PREV_FOOT
-        wheel_dir == Some(WheelDir::Down) && radial,  // SLOT_WHEEL_NEXT_HUD
-        wheel_dir == Some(WheelDir::Up) && radial,    // SLOT_WHEEL_PREV_HUD
+        wheel_dir == Some(WheelDir::Down) && !hud,    // SLOT_WHEEL_NEXT_FOOT
+        wheel_dir == Some(WheelDir::Up) && !hud,      // SLOT_WHEEL_PREV_FOOT
+        wheel_dir == Some(WheelDir::Down) && hud,     // SLOT_WHEEL_NEXT_HUD
+        wheel_dir == Some(WheelDir::Up) && hud,       // SLOT_WHEEL_PREV_HUD
         in_world && vk_down(cfg.headlights),          // SLOT_HEADLIGHTS
         in_world && vk_down(cfg.quick_throw),         // SLOT_QUICK_THROW
         in_world && vk_down(cfg.switch_shoulder),     // SLOT_SWITCH_SHOULDER
@@ -2105,7 +2129,7 @@ unsafe fn feed_slots(
         yaw_enabled && (aircraft_pad.yaw_left || vk_down(cfg.aircraft_yaw_left)), // SLOT_AIRCRAFT_YAW_LEFT
         yaw_enabled && (aircraft_pad.yaw_right || vk_down(cfg.aircraft_yaw_right)), // SLOT_AIRCRAFT_YAW_RIGHT
         aircraft_pad.fire && aircraft_fire_ready(), // SLOT_AIRCRAFT_FIRE
-        radial && mnk::wheel_rb_held(),              // SLOT_WHEEL_SWITCH_HUD (Hotwire)
+        (radial && mnk::wheel_rb_held()) || tilt.is_some(), // SLOT_WHEEL_SWITCH_HUD (Hotwire)
     ];
 
     // SAFETY: verified `KBM_SET_SOURCE` prologue and `KBM_DEVICE` address.

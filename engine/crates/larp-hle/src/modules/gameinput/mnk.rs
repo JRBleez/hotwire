@@ -3176,7 +3176,9 @@ fn eval_pad_at(
         // Lean forward (up) / Lean back (down), the left stick's Y, which is what the
         // gas station's services menu (Refuel / Repair) moves on. Left stick Y does
         // nothing else in a car; on a bike a notch is a 70 ms lean.
-        let wheel_lean = driving_buttons && !wheel_bound_while_driving(b);
+        let wheel_lean = driving_buttons
+            && !wheel_bound_while_driving(b)
+            && crate::native_actions::right_stick_context(|| Seat::Driver) != StickContext::Radio;
         let lean_fwd = u8::from(lean_held(&b.lean[0]) || (wheel_lean && held(WHEEL_UP))) as f32;
         let lean_back = u8::from(lean_held(&b.lean[1]) || (wheel_lean && held(WHEEL_DOWN))) as f32;
         let lean = lean_fwd - lean_back;
@@ -4237,6 +4239,12 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: 
         }
         wm::WM_MOUSEWHEEL if !larp_gpu::pipeline::holding_input() => {
             wheel_scroll(hwnd, i32::from((wparam >> 16) as u16 as i16));
+        }
+        // Hotwire: a tilt in the world, for the vehicle menu's panels (hold Q).
+        wm::WM_MOUSEHWHEEL if !larp_gpu::pipeline::holding_input() => {
+            if enabled() && !MENU_OPEN.load(Relaxed) && unsafe { wm::GetForegroundWindow() } == hwnd {
+                crate::native_actions::note_tilt(i32::from((wparam >> 16) as u16 as i16));
+            }
         }
         wm::WM_SETCURSOR if (lparam & 0xFFFF) as u32 == wm::HTCLIENT && hides_cursor() => {
             // SAFETY: a plain Win32 call on the window's thread.
