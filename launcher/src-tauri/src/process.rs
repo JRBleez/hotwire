@@ -132,6 +132,49 @@ pub(crate) fn run_elevated(_exe: &Path, _root: &Path, _args: &str) -> bool {
 /// Warns in the launcher console before Play / Prepare Shaders when foreign
 /// files (such as Victory/ReVictory or LarpCity shader packs) are mixed into
 /// VODKA's `shader-replace/` folder.
+/// The file of test switches beside the game: `KEY=VALUE` lines for the
+/// engine's own switches (`LARP_`, `HOTWIRE_` and `VODKA_` names only),
+/// `#` comments. It is how a test session turns an engine switch on (GPU
+/// timing, an A/B of a change) without a new build. A missing file is none.
+pub const TEST_SWITCHES_FILE: &str = "hotwire-test-switches.ini";
+
+pub fn test_switches(game_dir: &Path) -> Vec<(String, String)> {
+    let Ok(text) = fs::read_to_string(game_dir.join(TEST_SWITCHES_FILE)) else {
+        return Vec::new();
+    };
+    parse_test_switches(&text)
+}
+
+fn parse_test_switches(text: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else { continue };
+        let key = key.trim().to_ascii_uppercase();
+        let value = value.trim().to_owned();
+        let named = ["LARP_", "HOTWIRE_", "VODKA_"].iter().any(|p| key.starts_with(p));
+        let plain = !key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        // The launcher's own paths and the folders it hands the engine stay its own.
+        let managed = MANAGED_LARP_ENV_KEYS.contains(&key.as_str());
+        if named && plain && !managed && value.len() <= 256 {
+            out.retain(|(k, _)| *k != key);
+            out.push((key, value));
+        }
+    }
+    out
+}
+
+fn note_test_switches(config: &Config, output: &mut Output) {
+    let switches = test_switches(&config.paths.game_dir);
+    if !switches.is_empty() {
+        let list: Vec<String> = switches.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        output.note(format!("Test switches from {TEST_SWITCHES_FILE}: {}", list.join(", ")));
+    }
+}
+
 fn warn_foreign_shaders(config: &Config, root: &Path, output: &mut Output) {
     let Some(dir) = crate::pcsetup::resolve_shader_replace_dir(config, root) else {
         return;
@@ -549,6 +592,11 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         child.env("LARP_DSTORAGE_CACHE_GB", cap.to_string());
     }
 
+    // Test switches for A/B runs (`hotwire-test-switches.ini` beside the game).
+    for (key, value) in test_switches(&paths.game_dir) {
+        child.env(key, value);
+    }
+
     child
         .arg("run")
         .arg(paths.game_dir.join(GAME_EXE))
@@ -798,10 +846,12 @@ impl Runner {
         match kind {
             Kind::Play => {
                 warn_foreign_shaders(config, root, output);
+                note_test_switches(config, output);
                 ensure_nvprofile(&config.paths.larp_exe, root, output);
             }
             Kind::Shaders => {
                 warn_foreign_shaders(config, root, output);
+                note_test_switches(config, output);
                 first
                     .arg("prepare-shaders")
                     .arg(&config.paths.game_dir)
@@ -1165,6 +1215,13 @@ enum Hide {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn test_switches_take_engine_names_only() {
+        let text = "# GPU timing\nLARP_CARD_TIMES = 1\nhotwire_shop_pointer=0\nPATH=C:\\evil\nLARP_GAME_DIR=X:\\elsewhere\nLARP_CARD_TIMES=2\nbad line\n";
+        let got = super::parse_test_switches(text);
+        assert_eq!(got, vec![("HOTWIRE_SHOP_POINTER".to_owned(), "0".to_owned()), ("LARP_CARD_TIMES".to_owned(), "2".to_owned())]);
+    }
+
     use super::*;
 
     #[test]
