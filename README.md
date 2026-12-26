@@ -51,14 +51,12 @@
   counter you can place and colour, PC checks with one-click fixes (including the right resolution for your
   monitor, TV or projector), themes, and full controller navigation.
 
-## Always current, then more
+## Its own engine
 
-Hotwire's engine, **hotwire-core**, is built on [VODKA](https://git.gtahub.st/github/git.vodka.build--skuza--vodka). Every VODKA release is
-merged into Hotwire, so you get all of its fixes and speed-ups. On top of that come Hotwire's own improvements:
-better keyboard and mouse play, menus and controls that feel native on PC, and the launcher features above. Bigger
-engine work (performance, loading and stability) is next. Today's engine: hotwire-core on VODKA 0.9.2.
-
-Prefer plain VODKA? Hotwire can download it as a backup engine, keep it updated and switch to it in one click.
+Hotwire's engine, **hotwire-core**, is built on [VODKA](https://git.gtahub.st/github/git.vodka.build--skuza--vodka) 0.9.2 by skuza, with
+fixes taken from other open-source builds (credited in [CREDITS.md](CREDITS.md)) and Hotwire's own work on top:
+keyboard and mouse play that feels native on PC, picture and stability fixes, and the launcher features above. Next:
+more picture fidelity, frame rate and 1% lows, and memory use.
 
 ## Screenshots
 
@@ -77,7 +75,7 @@ Prefer plain VODKA? Hotwire can download it as a backup engine, keep it updated 
   </tr>
   <tr>
     <td align="center">Upscalers, frame generation and mods</td>
-    <td align="center">Hotwire and VODKA updates</td>
+    <td align="center">Updates</td>
   </tr>
   <tr>
     <td><img src="docs/images/tools.png" alt="Tools: PC check and crash reports"></td>
@@ -133,7 +131,7 @@ steadier.
 
 ## Building
 
-The engine is in `engine/` (how to build it and merge new VODKA releases: [ENGINE.md](ENGINE.md); Hotwire's changes
+The engine is in `engine/` (how to build it: [ENGINE.md](ENGINE.md); Hotwire's changes
 to it: [engine-changes.md](engine-changes.md)). The launcher is a [Tauri 2](https://tauri.app) app in `launcher/`
 (Rust backend, TypeScript UI).
 
