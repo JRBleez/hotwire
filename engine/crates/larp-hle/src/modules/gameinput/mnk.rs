@@ -302,19 +302,33 @@ fn tilt() -> MutexGuard<'static, Wheel> {
     TILT.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// One tilt from either source (the window's message or raw input), not both: the second
-/// copy of the same notch, within 40 ms, is dropped.
-fn tilt_once(delta: i32, raw: bool) -> bool {
-    static LAST: std::sync::Mutex<Option<(std::time::Instant, bool, bool)>> = std::sync::Mutex::new(None);
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    let now = std::time::Instant::now();
+/// One step per tilt press. The mouse repeats a held tilt about every 100 ms (the 27 Dec log:
+/// two or three events for one quick click), so events in the same direction less than 180 ms
+/// apart are one press, from either source. A press held past half a second steps again every
+/// 350 ms, like holding a key.
+fn tilt_once(delta: i32, _raw: bool) -> bool {
+    use std::time::{Duration, Instant};
+    struct Press {
+        last: Instant,
+        right: bool,
+        start: Instant,
+        stepped: Instant,
+    }
+    static PRESS: std::sync::Mutex<Option<Press>> = std::sync::Mutex::new(None);
+    let mut press = PRESS.lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
     let right = delta > 0;
-    if let Some((at, was_right, was_raw)) = *last {
-        if was_raw != raw && was_right == right && now.duration_since(at) < std::time::Duration::from_millis(40) {
+    if let Some(p) = press.as_mut() {
+        if p.right == right && now.duration_since(p.last) < Duration::from_millis(180) {
+            p.last = now;
+            if now.duration_since(p.start) >= Duration::from_millis(500) && now.duration_since(p.stepped) >= Duration::from_millis(350) {
+                p.stepped = now;
+                return true;
+            }
             return false;
         }
     }
-    *last = Some((now, right, raw));
+    *press = Some(Press { last: now, right, start: now, stepped: now });
     true
 }
 
