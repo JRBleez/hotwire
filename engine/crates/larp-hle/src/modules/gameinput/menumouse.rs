@@ -527,8 +527,6 @@ struct Ui {
     pointer_side: bool,
     /// Hotwire: the press now is a quick scroll's (the shorter timing).
     wheel_fast: bool,
-    /// Hotwire: the wheel's tilt left (-) / right (+) not yet a whole notch.
-    tilt_rest: i32,
     /// Hotwire: in a shop, steps left (-) / right (+) from moving the mouse sideways
     /// (D-pad left / right, paced like the wheel), and the press now.
     side_steps: i32,
@@ -562,7 +560,6 @@ static UI: Mutex<Ui> = Mutex::new(Ui {
     pointer_steps: false,
     pointer_side: false,
     wheel_fast: false,
-    tilt_rest: 0,
     side_steps: 0,
     side_now: None,
     side_free_at: None,
@@ -719,11 +716,10 @@ pub(super) fn window_message(mode: UiMode, hwnd: *mut std::ffi::c_void, message:
                 ui.wheel_steps = (ui.wheel_steps + notches).clamp(-16, 16);
             }
             wm::WM_MOUSEHWHEEL => {
-                ui.tilt_rest += i32::from((wparam >> 16) as u16 as i16);
-                while ui.tilt_rest.abs() >= 120 {
-                    let right = ui.tilt_rest > 0;
-                    ui.tilt_rest -= if right { 120 } else { -120 };
-                    ui.pulse(if right { RIGHT_SHOULDER } else { LEFT_SHOULDER });
+                // One tab per tilt press (the mouse repeats a held tilt; see `mnk::tilt_once`).
+                let delta = i32::from((wparam >> 16) as u16 as i16);
+                if delta != 0 && super::mnk::tilt_once(delta, false) {
+                    ui.pulse(if delta > 0 { RIGHT_SHOULDER } else { LEFT_SHOULDER });
                 }
             }
             _ => {}
@@ -869,11 +865,10 @@ pub(super) fn window_message(mode: UiMode, hwnd: *mut std::ffi::c_void, message:
         // Hotwire: tilting the wheel left or right moves between a menu's tabs (LB / RB),
         // as Settings' Controls / Gameplay / Display row; a held tilt repeats.
         wm::WM_MOUSEHWHEEL if !map => {
-            ui.tilt_rest += i32::from((wparam >> 16) as u16 as i16);
-            while ui.tilt_rest.abs() >= 120 {
-                let right = ui.tilt_rest > 0;
-                ui.tilt_rest -= if right { 120 } else { -120 };
-                ui.pulse(if right { RIGHT_SHOULDER } else { LEFT_SHOULDER });
+            // One tab per tilt press (the mouse repeats a held tilt; see `mnk::tilt_once`).
+            let delta = i32::from((wparam >> 16) as u16 as i16);
+            if delta != 0 && super::mnk::tilt_once(delta, false) {
+                ui.pulse(if delta > 0 { RIGHT_SHOULDER } else { LEFT_SHOULDER });
             }
         }
         _ => return false,

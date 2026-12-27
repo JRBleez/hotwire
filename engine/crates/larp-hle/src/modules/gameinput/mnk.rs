@@ -302,11 +302,11 @@ fn tilt() -> MutexGuard<'static, Wheel> {
     TILT.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// One step per tilt press. The mouse repeats a held tilt about every 100 ms (the 27 Dec log:
-/// two or three events for one quick click), so events in the same direction less than 180 ms
-/// apart are one press, from either source. A press held past half a second steps again every
-/// 350 ms, like holding a key.
-fn tilt_once(delta: i32, _raw: bool) -> bool {
+/// One step per tilt press, everywhere the tilt steps something (the radio wheel, menu and
+/// shop tabs). The mouse repeats a held tilt every 100 to 150 ms (the 27 Dec log), so events
+/// in the same direction less than 160 ms apart are one press, from either source. A press
+/// held past 0.4 s steps again every 0.25 s, like holding a key.
+pub(super) fn tilt_once(delta: i32, _raw: bool) -> bool {
     use std::time::{Duration, Instant};
     struct Press {
         last: Instant,
@@ -319,9 +319,9 @@ fn tilt_once(delta: i32, _raw: bool) -> bool {
     let now = Instant::now();
     let right = delta > 0;
     if let Some(p) = press.as_mut() {
-        if p.right == right && now.duration_since(p.last) < Duration::from_millis(180) {
+        if p.right == right && now.duration_since(p.last) < Duration::from_millis(160) {
             p.last = now;
-            if now.duration_since(p.start) >= Duration::from_millis(500) && now.duration_since(p.stepped) >= Duration::from_millis(350) {
+            if now.duration_since(p.start) >= Duration::from_millis(400) && now.duration_since(p.stepped) >= Duration::from_millis(250) {
                 p.stepped = now;
                 return true;
             }
