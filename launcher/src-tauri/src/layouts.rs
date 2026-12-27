@@ -1,4 +1,4 @@
-//! Hotwire: key layouts. Stock ones to start from (Hotwire's own, GTA V Classic, G502)
+//! Hotwire: key layouts. Stock ones to start from (Hotwire's own, GTA V Classic, GTA V / FiveM, G502)
 //! and the player's own, saved by name in `hotwire-layouts/` beside `hotwire-controls.ini`.
 //!
 //! A layout is keys only: applying one keeps the mouse settings in `[Settings]`. Nothing
@@ -61,6 +61,24 @@ const CLASSIC: &[(&str, &str)] = &[
     ("shops.trigger_right", "PageUp"),
 ];
 
+/// GTA V's PC keys as FiveM players know them, on top of GTA V Classic: the horn on E (it
+/// takes over Interact while driving, as in V), V's lean keys on the number pad too, V's
+/// aircraft keys (number pad pitch and roll, Space to fire), the phone on the middle mouse
+/// button too, and look behind on C alone. FiveM uses V's PC controls; its own extra keys
+/// open server menus GTA VI doesn't have.
+const FIVEM: &[(&str, &str)] = &[
+    ("driving.horn", "E"),
+    ("driving.lean_forward", "Shift, Num8"),
+    ("driving.lean_back", "Ctrl, Num5"),
+    ("flying.pitch_down", "Num8"),
+    ("flying.pitch_up", "Num5"),
+    ("flying.roll_left", "Num4"),
+    ("flying.roll_right", "Num6"),
+    ("flying.fire", "Space"),
+    ("everywhere.phone", "Up, Mouse3"),
+    ("everywhere.look_behind", "C"),
+];
+
 /// GTA V Classic plus a Logitech G502's extra buttons, set in G Hub to send these keys:
 /// G6 (thumb) 5, G4 (side back) 6, G5 (side front) 7, G7 / G8 (beside left click) 8 / 9,
 /// G9 (behind the wheel) Esc.
@@ -89,6 +107,14 @@ pub const STOCK: &[Stock] = &[
         about: "GTA V's PC keys, with GTA VI's new actions where V had spare keys: Focus on CapsLock, \
                 quick navigation on Z, swap shoulder on X, map on M, Q / E for menu tabs.",
         keys: &[CLASSIC],
+    },
+    Stock {
+        id: "fivem",
+        name: "GTA V / FiveM",
+        about: "GTA V's PC keys, as on FiveM, as closely as GTA VI allows: E for the horn in vehicles (and Interact on foot), \
+                Shift / Ctrl or Num 8 / Num 5 to lean, aircraft on the number pad with Space to fire, Q cover, CapsLock Focus, \
+                the phone on Up or the middle mouse button, map on M, quick navigation on Z.",
+        keys: &[CLASSIC, FIVEM],
     },
     Stock {
         id: "g502",
@@ -317,7 +343,11 @@ mod tests {
     #[test]
     fn no_stock_layout_puts_two_actions_on_one_key() {
         // The one shared key on purpose: crouch and dive (you can't crouch while swimming).
-        let allowed = |s: Section, ids: &[&str]| s == Section::OnFoot && ids == ["crouch", "dive"];
+        // And in GTA V / FiveM, V's horn on E, which takes over Interact (Everywhere) while
+        // driving, as in V.
+        let allowed = |s: Section, ids: &[&str]| {
+            (s == Section::OnFoot && ids == ["crouch", "dive"]) || (s == Section::Driving && ids == ["horn", "interact"])
+        };
         for stock in STOCK {
             let parsed = table::parse(&stock_text(stock).unwrap());
             for section in Section::ALL {
@@ -361,11 +391,18 @@ mod tests {
 
     #[test]
     fn classic_has_v_s_keys_and_the_g502_adds_its_buttons() {
-        let classic = table::parse(&stock_text(&STOCK[1]).unwrap());
+        let stock = |id: &str| table::parse(&stock_text(STOCK.iter().find(|s| s.id == id).unwrap()).unwrap());
+        let classic = stock("gta5");
         assert_eq!(classic.keys(Section::Everywhere, "quick_nav"), ["Z"]);
         assert_eq!(classic.keys(Section::Menus, "tab_left"), ["Q"]);
         assert_eq!(classic.keys(Section::OnFoot, "reload"), ["R"]);
-        let g502 = table::parse(&stock_text(&STOCK[2]).unwrap());
+        let fivem = stock("fivem");
+        assert_eq!(fivem.keys(Section::Driving, "horn"), ["E"]);
+        assert_eq!(fivem.keys(Section::Flying, "roll_left"), ["Num4"]);
+        assert_eq!(fivem.keys(Section::Flying, "fire"), ["Space"]);
+        assert_eq!(fivem.keys(Section::OnFoot, "cover"), ["Q"]);
+        assert_eq!(fivem.keys(Section::Everywhere, "look_behind"), ["C"]);
+        let g502 = stock("g502");
         assert_eq!(g502.keys(Section::OnFoot, "focus"), ["CapsLock", "5"]);
         assert_eq!(g502.keys(Section::Everywhere, "camera"), ["M", "9"]);
         assert_eq!(g502.keys(Section::Driving, "horn"), ["5"]);

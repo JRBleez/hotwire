@@ -821,6 +821,14 @@ pub struct Issue {
 /// Actions that never happen at the same moment, so sharing a key is fine.
 const SHARE_FINE: [(Section, &str); 2] = [(Section::OnFoot, "crouch"), (Section::OnFoot, "dive")];
 
+/// Overlaps a stock layout makes on purpose (the GTA V / FiveM layout): GTA V's horn on E,
+/// which takes over Interact (E on foot) while driving, as in V; and with the wheel open in a
+/// vehicle, E selects (the wheel's own key) rather than honking.
+const INTENDED: [(&str, [(Section, &str); 2]); 2] = [
+    ("E", [(Section::Driving, "horn"), (Section::Everywhere, "interact")]),
+    ("E", [(Section::Wheel, "select"), (Section::Driving, "horn")]),
+];
+
 /// The engine's own hotkeys, which no action can have.
 pub const RESERVED_KEYS: [&str; 6] = ["F5", "F6", "F7", "F8", "F9", "F10"];
 
@@ -837,7 +845,12 @@ impl Controls {
         let same = |a: &Issue, b: &Issue| {
             a.kind == b.kind && a.section == b.section && same_key(&a.key, &b.key) && a.actions == b.actions
         };
-        let mut out: Vec<Issue> = self.raw_interference().into_iter().filter(|i| !designed.iter().any(|d| same(i, d))).collect();
+        let mut out: Vec<Issue> = self
+            .raw_interference()
+            .into_iter()
+            .filter(|i| !designed.iter().any(|d| same(i, d)))
+            .filter(|i| !(i.kind == IssueKind::Shadowed && INTENDED.iter().any(|(k, pair)| same_key(&i.key, k) && i.actions == pair[..])))
+            .collect();
         out.sort_by(|a, b| (a.kind, Section::ALL.iter().position(|s| *s == a.section)).cmp(&(b.kind, Section::ALL.iter().position(|s| *s == b.section))));
         out
     }
@@ -1229,6 +1242,13 @@ mod tests {
                 && i.actions == vec![(Section::Wheel, wheel.id), (Section::Driving, "horn")]),
             "{issues:?}"
         );
+    }
+
+    #[test]
+    fn gta_v_s_horn_on_e_over_interact_is_intended() {
+        let text = set_keys(&default_text(), Section::Driving, "horn", &["E".to_owned()]).unwrap();
+        let issues = parse(&text).interference();
+        assert!(!issues.iter().any(|i| i.actions.contains(&(Section::Driving, "horn"))), "{issues:?}");
     }
 
     #[test]
