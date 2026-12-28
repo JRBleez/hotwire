@@ -25,9 +25,9 @@ use crate::config::Config;
 /// Whether the launcher offers atlas sharing at all.
 pub const ACTIVE: bool = true;
 
-/// Where uploads go. Until it is set, modes wait in the pending file and go with the first
-/// upload after an update sets it, so nothing a player agreed to share is lost.
-pub const ENDPOINT: Option<&str> = None;
+/// Where uploads go (tools/atlas-endpoint). When it can't be reached, modes wait in the pending
+/// file and go with the next upload, so nothing a player agreed to share is lost.
+pub const ENDPOINT: Option<&str> = Some("https://hotwire-atlas.hotwire-launcher.workers.dev/v1/atlas");
 
 const SESSION: &str = "atlas-session.jsonl";
 const PENDING: &str = "atlas-pending.jsonl";
