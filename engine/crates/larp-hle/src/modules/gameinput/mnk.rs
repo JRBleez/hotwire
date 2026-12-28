@@ -28,11 +28,13 @@ use super::{
     A, B, DOWN, KeyState, LEFT, LEFT_SHOULDER, LEFT_STICK, MENU, PadState, RIGHT, RIGHT_SHOULDER, RIGHT_STICK, UP,
     VIEW, X, Y,
 };
-use crate::native_actions::{PadLayout, StickContext, TriggerContext};
+use crate::native_actions::{PadLayout, Special, StickContext, TriggerContext};
 // Hotwire: separate keys per situation from hotwire-controls.ini.
 #[path = "hotwire_mnk.rs"]
 pub(crate) mod hotwire;
 // Hotwire: the native PC cursor (none in gameplay, one on the map, Hotwire's own in menus).
+#[path = "hotwire_glyphs.rs"]
+mod glyphs;
 #[path = "hotwire_cursor.rs"]
 pub(crate) mod hotwire_cursor;
 use crate::settings::pointer;
@@ -843,8 +845,6 @@ struct Bindings {
     /// on boats for boat-to-boat jump and in Cinematic Camera for Auto Drive).
     handbrake: u8,
     /// Buttons needing filtered keys when no driving action claims them.
-    land_literals: Vec<u8>,
-    boat_literals: Vec<u8>,
     horn: u8,
     /// Aircraft yaw left / right keys (`Seat::AircraftPilot` -> `X` / `B`; default Q / E).
     aircraft_yaw_left: u8,
@@ -915,7 +915,6 @@ struct FlightControls {
     gear: u8,
     consumed: Vec<u8>,
     fire_fallback: u8,
-    caps: larp_game::prompts::KeyCapLayout,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1031,16 +1030,6 @@ impl FlightControls {
             && !b.buttons.iter().any(|&(vk, bit)| vk == 0x20 && bit != X);
         if flight.fire == 0 && yaw_stole_rb && space_is_only_x && !yaw.contains(&0x20) {
             flight.fire_fallback = 0x20;
-            // The stock X and RB caps already carry Space and Q. Swap them
-            // only when those exact primary keys trade places in flight.
-            let first = |bit| b.buttons.iter().find(|&&(_, button)| button == bit).map(|&(vk, _)| vk);
-            if first(X) == Some(0x20) && first(RIGHT_SHOULDER) == Some(yaw[0])
-                && flight.remaining(0x20) != 0 && flight.remaining(yaw[0]) != 0
-            {
-                flight.caps = larp_game::prompts::KeyCapLayout::foot(|source| match source {
-                    7 => 11, 11 => 7, other => other,
-                });
-            }
         }
         flight
     }
@@ -1447,8 +1436,6 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool, bool), String> {
         auto_pad_layout: true,
         focus: vec![0x14],
         handbrake: 0x20,
-        land_literals: Vec::new(),
-        boat_literals: Vec::new(),
         horn: b'N',
         aircraft_yaw_left: STOCK_AIRCRAFT_YAW[0],
         aircraft_yaw_right: STOCK_AIRCRAFT_YAW[1],
@@ -1729,24 +1716,6 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool, bool), String> {
         [light_key(0, b'7'), light_key(0, b'8')],
         [light_key(1, b'9'), light_key(1, b'0')],
     ];
-    // Lean and horn consume keys on both seats. Boats keep the land
-    // handbrake key (normally Space for X). Only substitute a filtered
-    // cap on a boat if the usual first key really is taken there.
-    for (bit, source) in [(A, 6), (B, 5), (X, 7)] {
-        let first = b.buttons.iter().find(|&&(_, button)| button == bit).map(|&(vk, _)| vk);
-        let has_literal = literal_keys(&b, bit).next().is_some();
-        let taken_on_both = first.is_some_and(|vk| lean_key(&b, vk) || vk == b.horn);
-        if has_literal && taken_on_both {
-            b.boat_literals.push(source);
-        }
-        if bit == A {
-            if has_literal && (b.handbrake != 0 || taken_on_both) {
-                b.land_literals.push(source);
-            }
-        } else if b.buttons.iter().any(|&(vk, button)| button == bit && reserved_land_key(&b, vk)) {
-            b.land_literals.push(source);
-        }
-    }
     Ok((b, has_actions, explicit_layout))
 }
 
@@ -2139,18 +2108,11 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
     let Some(b) = load_bindings() else {
         return Vec::new();
     };
-    larp_game::prompts::use_driving_keys(driving_keys_of(b.situation(Seat::Driver, false)));
+    // Hotwire: what every situation's prompts name, for the several-key pictures.
+    larp_game::prompts::use_situations(glyphs::at_start(&b));
     let keys = bound_keys_of(&b);
-    // Hotwire: one key per button that works on foot and in menus / the map alike; and the
-    // menus' and the shops' own keys, which their prompts name while they're up.
-    if b.hotwire.is_some() {
-        larp_game::prompts::use_menu_keys(bound_keys_of(b.situation(Seat::None, true)));
-        larp_game::prompts::use_shop_keys(bound_keys_of(b.shop_set()));
-        larp_game::prompts::use_wheel_keys(bound_keys_with(b.wheel_set(), true));
-        hotwire::prompt_keys(keys, &bound_keys_of(b.situation(Seat::None, true)))
-    } else {
-        keys
-    }
+    // Hotwire: one key per button that works on foot and in menus / the map alike.
+    if b.hotwire.is_some() { hotwire::prompt_keys(keys, &bound_keys_of(b.menu_keys(UiMode::Menu))) } else { keys }
 }
 
 fn on_foot_layout(b: &Bindings, layout: PadLayout) -> PadLayout {
@@ -2163,53 +2125,8 @@ fn on_foot_layout(b: &Bindings, layout: PadLayout) -> PadLayout {
     layout
 }
 
-// Invert the snapshot selected for this poll, including any held-key deferral.
-fn foot_caps(layout: PadLayout) -> larp_game::prompts::KeyCapLayout {
-    use larp_game::prompts::KeyCapLayout;
-    if layout == PadLayout::default() {
-        return KeyCapLayout::default();
-    }
-    KeyCapLayout::foot(|source| layout.source(source))
-}
-
-fn driving_caps(b: &Bindings, seat: Seat, layout: PadLayout) -> larp_game::prompts::KeyCapLayout {
-    // Boats free the handbrake binding. If it becomes the first usable fire
-    // key, reuse its prebuilt cap at the actual fire destination.
-    let boat_fire = seat == Seat::BoatDriver && b.handbrake != 0
-        && driving_fire_keys(b, 0).next() == Some(b.handbrake);
-    // The inverse considers these only after reserving all action destinations.
-    let literal = if seat == Seat::Driver { &b.land_literals } else { &b.boat_literals };
-    larp_game::prompts::KeyCapLayout::driving_with_literals(|source| match source {
-        6 if boat_fire => Some(layout.source(11)),
-        11 if boat_fire => None,
-        // Raw stick bindings are not routed through the dedicated Horn action.
-        10 if b.horn == 0 => Some(10),
-        6 if seat == Seat::BoatDriver || b.handbrake == 0 => None,
-        _ => Some(layout.source(source)),
-    }, literal)
-}
-
 fn lean_key(b: &Bindings, vk: u8) -> bool {
     b.lean.iter().flatten().any(|&lean| key_sides(lean).iter().any(|side| key_sides(vk).contains(side)))
-}
-
-// Mouse RT fires while driving. Keyboard RT accelerates instead, with
-// ordinary bumper bindings also available for fire.
-fn driving_fire_keys(b: &Bindings, handbrake: u8) -> impl Iterator<Item = u8> + '_ {
-    b.axes[1].iter().copied().filter(|&vk| is_mouse_button(vk))
-        .chain(b.buttons.iter().filter_map(|&(vk, bit)| (bit == RIGHT_SHOULDER).then_some(vk)))
-        .filter(move |&vk| vk != 0 && vk != b.horn && vk != handbrake && !lean_key(b, vk))
-}
-
-fn reserved_land_key(b: &Bindings, vk: u8) -> bool {
-    vk == b.handbrake || vk == b.horn || lean_key(b, vk)
-}
-
-fn literal_keys(b: &Bindings, bit: u32) -> impl Iterator<Item = u8> + '_ {
-    b.buttons.iter().filter_map(move |&(vk, button)| {
-        (button == bit && vk != 0 && !reserved_land_key(b, vk)
-            && !matches!(vk, WHEEL_UP | WHEEL_DOWN)).then_some(vk)
-    })
 }
 
 /// Hotwire: whether the player gave the wheel a job in a vehicle (any button,
@@ -2221,34 +2138,6 @@ fn wheel_bound_while_driving(b: &Bindings) -> bool {
         || b.lean.iter().flatten().copied().any(wheel)
         || wheel(b.horn)
         || wheel(b.handbrake)
-}
-
-fn driving_keys_of(b: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
-    use larp_core::pad::PadControl as C;
-    let key = |vk| if vk == 0 { Vec::new() } else { vec![vk] };
-    let mut horn = key(b.horn);
-    if horn.is_empty() {
-        horn.extend(b.buttons.iter().filter_map(|&(vk, button)| {
-            (button == LEFT_STICK && !lean_key(b, vk)).then_some(vk)
-        }));
-    }
-    let mut fire = Vec::new();
-    for vk in driving_fire_keys(b, b.handbrake) {
-        if !fire.contains(&vk) {
-            fire.push(vk);
-        }
-    }
-    let literal = |bit| literal_keys(b, bit).collect();
-    vec![
-        (C::LeftStick, horn),
-        (C::A, key(b.handbrake)),
-        (larp_game::prompts::LITERAL_A_SLOT, literal(A)),
-        (C::X, literal(X)),
-        (C::B, literal(B)),
-        (C::LeftTrigger, b.axes[4].clone()),
-        (C::RightTrigger, b.axes[5].clone()),
-        (C::RightShoulder, fire),
-    ]
 }
 
 fn bound_keys_of(b: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
@@ -3490,6 +3379,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     // Shops and the wardrobe have theirs too.
     // Hotwire: the wheel's own keys in every seat (in a vehicle over the Driving or Flying ones).
     let wheel_keys = in_world && radial_wheel && seat != Seat::DronePilot;
+    let special = if in_world && !wheel_keys && actual_seat == seat { crate::native_actions::special(seat) } else { Special::None };
     let sb = if wheel_keys {
         hotwire::note_shops(false);
         b.wheel(seat)
@@ -3499,7 +3389,8 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     } else {
         hotwire::note_wheel(false);
         hotwire::note_shops(false);
-        b.situation(seat, !in_world)
+        // Swimming, falling and rented rides have their own.
+        b.special_keys(special).unwrap_or_else(|| b.situation(seat, !in_world))
     };
     // Hotwire: a key held when the key set changes (a shop or menu closing, the weapon wheel
     // opening, getting in a car) and meaning something else in the new set is ignored there
@@ -3510,6 +3401,8 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
         2
     } else if !in_world {
         if ui == UiMode::Map { 4 } else { 3 }
+    } else if special != Special::None {
+        32 + special as u16
     } else {
         16 + seat as u16
     };
@@ -3540,37 +3433,38 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     let route_driving = routes_driving(seat, in_world, radial_wheel, quick_nav, any_cinematic);
     let selected = if (on_foot && b.auto_pad_layout) || route_driving {
         let detected = crate::native_actions::pad_layout(seat);
-        let next = if on_foot { on_foot_layout(b, detected) } else { detected };
+        // Falling, the game reads the controller's plain buttons.
+        let next = if special == Special::Parachute {
+            PadLayout::default()
+        } else if on_foot {
+            on_foot_layout(b, detected)
+        } else {
+            detected
+        };
         // Hotwire: the keys of this situation (`sb`; on foot it is `b`).
         m.routing.select(sb, seat, next, keys, held)
     } else {
         m.routing = HeldLayout::default();
         PadLayout::default()
     };
-    let caps = if on_foot {
+    if on_foot {
         gameplay_controls.layout = selected;
         gameplay_controls.shoulder_bound = crate::native_actions::shoulder_bound();
         gameplay_controls.sprint_tap_release = sprint_tap_release && !unlocked && !positional_stick;
-        foot_caps(selected)
     } else if route_driving {
         gameplay_controls.layout = selected;
-        // Hotwire: the Driving / Flying key sets (`sb`).
-        driving_caps(sb, seat, gameplay_controls.layout)
-    } else if in_world && seat.is_aircraft() && !quick_nav && !radial_wheel {
-        sb.flight_for(seat, false).caps
-    } else {
-        larp_game::prompts::KeyCapLayout::default()
-    };
-    caps.show();
-    // Hotwire: a menu's, a shop's or the weapon wheel's prompts name its own keys.
-    larp_game::prompts::show_caps_in(if wheel_keys {
-        larp_game::prompts::CapsIn::Wheel
-    } else if in_world {
-        larp_game::prompts::CapsIn::World
-    } else if super::menumouse::in_shop() {
-        larp_game::prompts::CapsIn::Shop
-    } else {
-        larp_game::prompts::CapsIn::Menu
+    }
+    // Hotwire: the prompts name the keys that work now.
+    glyphs::show(b, glyphs::Now {
+        seat,
+        ui,
+        menus: !in_world,
+        shop: !in_world && super::menumouse::in_shop(),
+        wheel: radial_wheel && in_world,
+        quick_nav: quick_nav && in_world,
+        cinematic,
+        special,
+        layout: gameplay_controls.layout,
     });
     if gameplay && !mode.paired() {
         gameplay_controls.blocked_triggers = m.triggers.held_over;
@@ -3585,7 +3479,8 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
         radial_wheel,
         ui,
         ui_pad,
-        sprint_buttons,
+        // A run off a roof doesn't open the parachute.
+        if special == Special::Parachute { 0 } else { sprint_buttons },
         m.stick,
         gameplay_controls,
         &mut m.gas,
@@ -4762,8 +4657,8 @@ pub(crate) mod tests {
         };
         assert_eq!(press(0xa0), LEFT_STICK); // Shift still sprints.
         assert_eq!(press(0x20), A); // Space still jumps.
-        assert_eq!(foot_caps(layout).foot_label(10), Some(6));
-        assert_eq!(foot_caps(layout).foot_label(6), Some(7));
+        assert_eq!(cap(&b, Seat::None, layout, 10), 0x10);
+        assert_eq!(cap(&b, Seat::None, layout, 6), 0x20);
         assert!(parse(&std::fs::read_to_string(path).unwrap()).unwrap().auto_pad_layout);
 
         // Resetting the last custom key must not turn automatic routing back on.
@@ -5711,7 +5606,6 @@ pub(crate) mod tests {
 
     #[test]
     fn npc_dialogue_keys_press_exactly_the_displayed_button_across_layouts() {
-        use larp_core::pad::PadControl as C;
         let standard = PadLayout::with_routes(&[(6, 10), (10, 5), (5, 7), (7, 6)]);
         let classic = PadLayout::default();
         let custom = PadLayout::with_routes(&[(6, 7), (7, 5), (5, 4), (4, 6)]);
@@ -5722,16 +5616,7 @@ pub(crate) mod tests {
             ("Custom", rebound, custom, [b'J', b'H', b'K', 0x20]),
         ] {
             let layout = on_foot_layout(&b, detected);
-            let caps = foot_caps(layout);
-            let bound = bound_keys_of(&b);
-            let displayed = [6, 7, 5, 4].map(|button| {
-                let source = caps.foot_label(button).unwrap_or(button);
-                let control = match source {
-                    6 => C::A, 7 => C::X, 5 => C::B, 4 => C::Y, 10 => C::LeftStick,
-                    _ => panic!("unexpected dialogue source {source}"),
-                };
-                bound.iter().find(|(c, _)| *c == control).unwrap().1[0]
-            });
+            let displayed = [6, 7, 5, 4].map(|button| cap(&b, Seat::None, layout, button));
             assert_eq!(displayed, expected, "{name}");
             assert_eq!(displayed.iter().filter(|&&vk| vk == 0x20).count(), 1, "{name}");
             for (vk, button) in displayed.into_iter().zip([A, X, B, Y]) {
@@ -5766,7 +5651,6 @@ pub(crate) mod tests {
         for (setting, auto) in [("", false), ("AutoPadLayout = 1", true), ("AutoPadLayout = 0", false)] {
             let b = parse(&format!("{keys}{setting}")).unwrap();
             let layout = on_foot_layout(&b, detected);
-            let caps = foot_caps(layout);
             let controls = GameplayControls { layout, ..Default::default() };
             let press = |vk, ui, radial| {
                 let keys = [ks(vk)];
@@ -5782,12 +5666,8 @@ pub(crate) mod tests {
                 assert_eq!(press(vk, UiMode::Menu, false), literal);
                 assert_eq!(press(vk, UiMode::None, true), literal);
             }
-            if auto {
-                assert_eq!(caps.foot_label(10), Some(6));
-                assert_eq!(caps.foot_label(6), Some(7));
-            } else {
-                assert_eq!(caps, larp_game::prompts::KeyCapLayout::default());
-            }
+            let shown = [6, 10].map(|button| cap(&b, Seat::None, layout, button));
+            assert_eq!(shown, if auto { [b'R', 0x20] } else { [0x20, 0x10] });
         }
     }
 
@@ -5797,7 +5677,8 @@ pub(crate) mod tests {
         let standard = PadLayout::with_routes(&[(6, 10), (10, 5), (7, 6), (5, 7)]);
         let layout = on_foot_layout(&b, standard);
         assert_eq!(layout, PadLayout::default());
-        assert_eq!(foot_caps(layout), larp_game::prompts::KeyCapLayout::default());
+        assert_eq!(cap(&b, Seat::None, layout, 7), 0x20);
+        assert_eq!(cap(&b, Seat::None, layout, 5), 0, "no key: the controller's picture");
         assert_eq!(route_bits(layout, X), X);
     }
 
@@ -5806,18 +5687,18 @@ pub(crate) mod tests {
         let b = parse(DEFAULT_BINDINGS_INI).unwrap();
         let classic = PadLayout::default();
         let standard = PadLayout::with_routes(&[(6, 10), (10, 5), (7, 6), (5, 7)]);
-        for (vk, from, to) in [(b'R', 5, 7), (0xa2, 10, 5), (0xa0, 6, 10), (0x20, 7, 6)] {
+        for (vk, from, to) in [(b'R', 5u8, 7u8), (0xa2, 10, 5), (0xa0, 6, 10), (0x20, 7, 6)] {
             let mut state = HeldLayout::default();
             let mut sample = |next, down: &[u8]| {
                 let keys = down.iter().copied().map(ks).collect::<Vec<_>>();
                 let held = |vk| key_held(&keys, vk);
                 let layout = state.select(&b, Seat::None, on_foot_layout(&b, next), &keys, held);
-                let caps = foot_caps(layout);
                 let pad = eval_pad(
                     &b, held, &keys, Seat::None, false, false, UiMode::None, PadState::default(),
                     0, [0.0; 2], GameplayControls { layout, ..Default::default() },
                 );
-                (pad.buttons, caps.foot_label(to))
+                let named = cap(&b, Seat::None, layout, to);
+                (pad.buttons, (key_sides(named)[0] == vk).then_some(from))
             };
             let routed = (PAD_SOURCES[usize::from(to)], Some(from));
             let literal = (PAD_SOURCES[usize::from(from)], None);
@@ -5855,10 +5736,14 @@ pub(crate) mod tests {
         assert_eq!(select(Seat::Driver, classic, b"W"), classic);
     }
 
+    /// The key the prompts name for a button (by its source number) in the world.
+    fn cap(b: &Bindings, seat: Seat, layout: PadLayout, button: u8) -> u8 {
+        glyphs::shown(b, &glyphs::Now { seat, layout, ..glyphs::Now::FOOT }, &[]).get(glyphs::SOURCES[usize::from(button)])
+    }
+
     pub(crate) fn assert_foot_keys_and_caps(layout: PadLayout) {
         let b = stock_bindings();
         let controls = GameplayControls { layout, ..Default::default() };
-        let caps = foot_caps(layout);
         for (vk, from) in [(0xa0, 6), (0x20, 7), (b'R', 5), (0xa2, 10)] {
             let keys = [ks(vk)];
             let pad = eval_pad(
@@ -5867,8 +5752,7 @@ pub(crate) mod tests {
             );
             let to = layout.source(from);
             assert_eq!(pad.buttons, PAD_SOURCES[usize::from(to)]);
-            // Classic uses the original labels without an override.
-            assert_eq!(caps.foot_label(to), (layout != PadLayout::default()).then_some(from));
+            assert_eq!(key_sides(cap(&b, Seat::None, layout, to))[0], vk);
         }
     }
 
@@ -5927,13 +5811,15 @@ pub(crate) mod tests {
     fn keyboard_labels_and_input_agree_for_swapped_triggers_and_bumpers() {
         let layout = PadLayout::with_routes(&[(12, 11), (11, 12), (9, 8)]);
         let controls = GameplayControls { layout, ..Default::default() };
-        let caps = larp_game::prompts::KeyCapLayout::foot(|source| layout.source(source));
+        let b = parse(DEFAULT_BINDINGS_INI).unwrap();
+        let own = |button| cap(&b, Seat::None, PadLayout::default(), button);
+        let named = |button| cap(&b, Seat::None, layout, button);
         assert_eq!(controls.route(0, 0.0, 1.0), (RIGHT_SHOULDER, 0.0, 0.0));
-        assert_eq!(caps.foot_label(11), Some(12));
+        assert_eq!(named(11), own(12));
         assert_eq!(controls.route(RIGHT_SHOULDER, 0.0, 0.0), (0, 0.0, 1.0));
-        assert_eq!(caps.foot_label(12), Some(11));
+        assert_eq!(named(12), own(11));
         assert_eq!(controls.route(0, 1.0, 0.0), (LEFT_SHOULDER, 0.0, 0.0));
-        assert_eq!(caps.foot_label(8), Some(9));
+        assert_eq!(named(8), own(9));
     }
 
     #[test]
@@ -5943,12 +5829,8 @@ pub(crate) mod tests {
             layout: PadLayout::with_routes(&[(10, 6), (6, 10), (12, 7), (11, 12)]),
             ..Default::default()
         };
-        let caps = driving_caps(&b, Seat::Driver, controls.layout);
-        assert_eq!(caps.driving_label(6), Some(10)); // A shows H (horn)
-        assert_eq!(caps.driving_label(10), Some(6)); // L3 shows J (handbrake)
-        assert_eq!(caps.driving_label(7), Some(12)); // X shows W (gas)
-        assert_eq!(caps.driving_label(12), Some(11)); // RT shows Mouse1
-        assert_eq!(caps.driving_label(11), None);
+        // A: the horn, X: the gas, RT: the fire click, L3: the handbrake.
+        assert_eq!([6, 7, 12, 10].map(|button| cap(&b, Seat::Driver, controls.layout, button)), [b'H', b'W', 1, b'J']);
         let drive = |keys: &[u8]| {
             eval_pad(&b, |key| keys.contains(&key), &[], Seat::Driver, false, false,
                 UiMode::None, PadState::default(), 0, [0.0; 2], controls)
@@ -5963,26 +5845,13 @@ pub(crate) mod tests {
 
     #[test]
     fn driving_partner_prompts_send_distinct_dpad_right_chords() {
-        use larp_core::pad::PadControl as C;
         let b = parse(DEFAULT_BINDINGS_INI).unwrap();
-        let normal = bound_keys_of(&b);
-        let driving = driving_keys_of(&b);
         for (seat, a_key, x_key) in [(Seat::Driver, 0x20, b'X'), (Seat::Passenger, 0x10, 0x20)] {
-            let caps = if seat == Seat::Driver {
-                driving_caps(&b, seat, PadLayout::default())
-            } else {
-                larp_game::prompts::KeyCapLayout::default()
-            };
-            let prompt = |source, control| {
-                let keys = if caps.driving_label(source) == Some(source) { &driving } else { &normal };
-                keys.iter().find(|(c, _)| *c == control).unwrap().1[0]
-            };
-            let right = prompt(1, C::Right);
+            let prompt = |button| cap(&b, seat, PadLayout::default(), button);
+            let right = prompt(1);
             assert_eq!(right, b'E');
-            for (source, control, expected, button) in [
-                (6, C::A, a_key, A), (7, C::X, x_key, X), (5, C::B, b'R', B),
-            ] {
-                let shown = prompt(source, control);
+            for (source, expected, button) in [(6, a_key, A), (7, x_key, X), (5, b'R', B)] {
+                let shown = prompt(source);
                 assert_eq!(shown, expected, "{seat:?}");
                 let keys = [ks(right), ks(key_sides(shown)[0])];
                 let press = |keys: &[KeyState]| {
@@ -6039,7 +5908,6 @@ pub(crate) mod tests {
 
     #[test]
     fn motorcycle_x_prompt_holds_through_throttle_and_releases_independently() {
-        use larp_core::pad::PadControl as C;
         // Motorcycles use the land driver seat. The hold ring doesn't
         // change the button, and W must keep driving throughout the hold.
         for (text, expected) in [
@@ -6049,10 +5917,7 @@ pub(crate) mod tests {
             ("MoveUp = W\nHandbrake = none\nX = LCtrl, Shift, WheelUp, P", b'P'),
         ] {
             let b = parse(text).unwrap();
-            let caps = driving_caps(&b, Seat::Driver, PadLayout::default());
-            assert_eq!(caps.driving_label(7), Some(7));
-            let keys = driving_keys_of(&b);
-            let shown = keys.iter().find(|(control, _)| *control == C::X).unwrap().1[0];
+            let shown = cap(&b, Seat::Driver, PadLayout::default(), 7);
             assert_eq!(shown, expected);
             for held in [false, true, true, true, false] {
                 let mut keys = vec![ks(b'W')];
@@ -6086,8 +5951,7 @@ pub(crate) mod tests {
                 assert_eq!((pad.right_trigger, pad.left_y), (0.0, 1.0));
             } else {
                 assert_eq!(pad.right_trigger, 1.0);
-                let caps = driving_caps(&b, seat, layout);
-                assert_eq!(caps.driving_label(layout.source(6)), Some(6));
+                assert_eq!(cap(&b, seat, layout, layout.source(6)), 0x20);
             }
         }
     }
@@ -6095,7 +5959,6 @@ pub(crate) mod tests {
     #[test]
     fn moving_the_handbrake_frees_a_for_its_literal_key() {
         use larp_core::pad::{PadControl as C, VK_RETURN};
-        use larp_game::prompts::LITERAL_A_SLOT;
         let b = parse(DEFAULT_BINDINGS_INI).unwrap();
         let layout = PadLayout::with_routes(&[(6, 7)]);
         let drive = |b: &Bindings, seat, ui, vk| {
@@ -6105,15 +5968,7 @@ pub(crate) mod tests {
                 0, [0.0; 2], GameplayControls { layout, ..Default::default() },
             )
         };
-        let keys = driving_keys_of(&b);
-        assert!(keys.contains(&(C::A, vec![0x20])));
-        assert!(keys.contains(&(LITERAL_A_SLOT, vec![VK_RETURN])));
-        let caps = driving_caps(&b, Seat::Driver, layout);
-        assert_eq!(caps.driving_label(7), Some(6));
-        assert_eq!(caps.driving_label(6), Some(6));
-        assert_eq!(caps, larp_game::prompts::KeyCapLayout::driving_with_literals(
-            |from| Some(layout.source(from)), &[6],
-        ));
+        assert_eq!([7, 6].map(|button| cap(&b, Seat::Driver, layout, button)), [0x20, VK_RETURN]);
         assert_eq!(drive(&b, Seat::Driver, UiMode::None, 0x20).buttons, X);
         assert_eq!(drive(&b, Seat::Driver, UiMode::None, VK_RETURN).buttons, A);
         let shift = drive(&b, Seat::Driver, UiMode::None, 0xA0);
@@ -6125,39 +5980,29 @@ pub(crate) mod tests {
             assert_eq!(drive(&b, seat, ui, 0xA0).buttons, A);
             assert_eq!(drive(&b, seat, ui, 0x20).buttons, X);
         }
-        assert_eq!(driving_caps(&b, Seat::BoatDriver, layout).driving_label(6), Some(6));
+        assert_eq!(cap(&b, Seat::BoatDriver, layout, 6), VK_RETURN);
         assert_eq!(drive(&b, Seat::BoatDriver, UiMode::None, 0x20).buttons, X);
 
         let b = parse("Handbrake = J\nHorn = H\nSprint = P\nA = Shift, J, H, Ctrl, WheelDown, K, L").unwrap();
-        assert!(driving_keys_of(&b).contains(&(LITERAL_A_SLOT, vec![b'K', b'L'])));
-        assert_eq!(driving_caps(&b, Seat::Driver, layout), caps);
+        assert_eq!([7, 6].map(|button| cap(&b, Seat::Driver, layout, button)), [b'J', b'K']);
         assert_eq!(drive(&b, Seat::Driver, UiMode::None, b'K').buttons, A);
         assert_eq!(drive(&b, Seat::Driver, UiMode::None, b'J').buttons, X);
-        for action in [4, 10, 9, 11, 12] {
-            let claimed = PadLayout::with_routes(&[(6, 7), (action, 6)]);
-            assert_eq!(driving_caps(&b, Seat::Driver, claimed).driving_label(6), Some(action));
-        }
-        let ambiguous = PadLayout::with_routes(&[(6, 7), (10, 6), (12, 6)]);
-        assert_eq!(driving_caps(&b, Seat::Driver, ambiguous).driving_label(6), None);
-        for text in ["Handbrake = none\nA = Enter", "A = none", "A = Ctrl, Space, WheelUp"] {
-            let b = parse(text).unwrap();
-            assert_eq!(driving_caps(&b, Seat::Driver, layout).driving_label(6), None);
+        // Nothing left but the wheel: its notch does press it.
+        for (text, key) in [("A = none", 0), ("A = Ctrl, Space, WheelUp", WHEEL_UP)] {
+            assert_eq!(cap(&parse(text).unwrap(), Seat::Driver, layout, 6), key);
         }
     }
 
     #[test]
     fn literal_driving_prompts_skip_lean_and_horn_even_without_a_handbrake() {
-        use larp_core::pad::{PadControl as C, VK_RETURN};
+        use larp_core::pad::VK_RETURN;
         for (seat, text) in [
             (Seat::BoatDriver, DEFAULT_BINDINGS_INI),
             (Seat::Driver, "Handbrake = none\nA = Shift, Enter\nX = Space, X"),
         ] {
             let b = parse(text).unwrap();
-            let caps = driving_caps(&b, seat, PadLayout::default());
-            assert_eq!(caps.driving_label(6), Some(6));
-            assert_eq!(caps.driving_label(7), None); // Space remains usable
-            let keys = driving_keys_of(&b);
-            let shown = keys.iter().find(|(c, _)| *c == larp_game::prompts::LITERAL_A_SLOT).unwrap().1[0];
+            assert_eq!(cap(&b, seat, PadLayout::default(), 7), 0x20);
+            let shown = cap(&b, seat, PadLayout::default(), 6);
             assert_eq!(shown, VK_RETURN);
             for (vk, buttons, lean) in [(0xA0, 0, 1.0), (shown, A, 0.0), (0x20, X, 0.0)] {
                 let pad = flight_pad(&b, &[vk], seat, UiMode::None);
@@ -6166,96 +6011,30 @@ pub(crate) mod tests {
             assert_eq!(flight_pad(&b, &[], seat, UiMode::None), PadState::default());
         }
         let b = parse("Horn = H\nB = H, R\nX = Ctrl, K").unwrap();
-        let keys = driving_keys_of(&b);
-        assert!(keys.contains(&(C::B, vec![b'R'])));
-        assert!(keys.contains(&(C::X, vec![b'K'])));
         for seat in [Seat::Driver, Seat::BoatDriver] {
-            let caps = driving_caps(&b, seat, PadLayout::default());
-            assert_eq!(caps.driving_label(5), Some(5));
-            assert_eq!(caps.driving_label(7), Some(7));
+            assert_eq!([5, 7].map(|button| cap(&b, seat, PadLayout::default(), button)), [b'R', b'K']);
             assert_eq!(flight_pad(&b, b"HRK", seat, UiMode::None).buttons, LEFT_STICK | B | X);
         }
     }
 
     #[test]
-    fn land_handbrake_fallbacks_respect_custom_bindings_and_explicit_routes() {
-        use larp_core::pad::PadControl as C;
-        let b = parse("Handbrake = J\nHorn = H\nX = J, Shift, H, WheelUp, K, L\nB = J, R\n").unwrap();
-        let keys = driving_keys_of(&b);
-        assert!(keys.contains(&(C::X, vec![b'K', b'L'])));
-        assert!(keys.contains(&(C::B, vec![b'R'])));
-        let caps = driving_caps(&b, Seat::Driver, PadLayout::default());
-        assert_eq!(caps.driving_label(7), Some(7));
-        assert_eq!(caps.driving_label(5), Some(5));
-        let boat = driving_caps(&b, Seat::BoatDriver, PadLayout::default());
-        assert_eq!(boat.driving_label(7), None);
-        assert_eq!(boat.driving_label(5), None);
-        for action in [6, 10, 4, 11, 9, 12] {
-            let layout = PadLayout::with_routes(&[(action, 7)]);
-            assert_eq!(driving_caps(&b, Seat::Driver, layout).driving_label(7), Some(action));
+    fn driving_prompts_come_from_the_players_bindings() {
+        let of = |text: &str, seat, button| cap(&parse(text).unwrap(), seat, PadLayout::default(), button);
+        let land = |text: &str, button| of(text, Seat::Driver, button);
+        // Keys the handbrake, horn or leaning take aren't named for the button they'd press on foot.
+        let text = "Handbrake = J\nHorn = H\nX = J, Shift, H, WheelUp, K, L\nB = J, R\n";
+        assert_eq!([7, 5].map(|button| land(text, button)), [b'K', b'R']);
+        assert_eq!([7, 5].map(|button| of(text, Seat::BoatDriver, button)), [b'J', b'J'], "no handbrake on boats");
+        for (text, key) in [("X = none", 0), ("X = Space", 0), ("X = Space, Ctrl, WheelUp", WHEEL_UP)] {
+            assert_eq!(land(text, 7), key, "{text}");
         }
-        for text in ["X = none", "X = Space", "X = Space, Ctrl, WheelUp"] {
-            let b = parse(text).unwrap();
-            assert!(driving_keys_of(&b).contains(&(C::X, Vec::new())));
-        }
-        for text in ["X = none", "X = Space, X\nHandbrake = none", "X = Space, X\nHandbrake = J"] {
-            let b = parse(text).unwrap();
-            assert_eq!(driving_caps(&b, Seat::Driver, PadLayout::default()).driving_label(7), None);
-        }
-    }
-
-    #[test]
-    fn driving_caps_are_sourced_from_the_players_bindings() {
-        use larp_core::pad::PadControl as C;
-        let b = parse("Horn = none\nLS = Ctrl, Num2\nHandbrake = Z\nMoveUp = I\nMoveDown = K\nRT = P, Mouse5\n").unwrap();
-        let caps = driving_keys_of(&b);
-        let keys = |control| caps.iter().find(|(c, _)| *c == control).unwrap().1.clone();
-        assert_eq!(keys(C::LeftStick), [0x62]);
-        assert_eq!(keys(C::A), [b'Z']);
-        assert_eq!(keys(C::LeftTrigger), [b'K']);
-        assert_eq!(keys(C::RightTrigger), [b'I']);
-        assert_eq!(keys(C::RightShoulder), [6]);
-
-        let bumper = |text| {
-            let b = parse(text).unwrap();
-            let pad = eval_pad(
-                &b, |vk| vk == b'Q', &[], Seat::Driver, false, false,
-                UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls::default(),
-            );
-            assert_eq!(pad.buttons, RIGHT_SHOULDER);
-            driving_keys_of(&b).into_iter().find(|(c, _)| *c == C::RightShoulder).unwrap().1
-        };
-        assert_eq!(bumper("RT = P\nRB = Q\nMoveUp = W"), [b'Q']);
-        assert_eq!(bumper("RT = Mouse5\nRB = Q, Mouse5, Ctrl"), [6, b'Q']);
-    }
-
-    #[test]
-    fn boat_fire_can_use_the_land_handbrake_key_and_its_cap() {
-        use larp_core::pad::PadControl as C;
-        let b = parse("RT = P\nRB = Space\nHandbrake = Space\n").unwrap();
-        let drive = |seat, layout| {
-            let pad = eval_pad(
-                &b, |vk| vk == 0x20, &[], seat, false, false,
-                UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls { layout, ..Default::default() },
-            );
-            (pad.buttons, driving_caps(&b, seat, layout))
-        };
-        assert!(driving_keys_of(&b).contains(&(C::A, vec![0x20])));
-        let (buttons, caps) = drive(Seat::Driver, PadLayout::default());
-        assert_eq!(buttons, A);
-        assert_eq!(caps.driving_label(6), Some(6));
-        let (buttons, caps) = drive(Seat::BoatDriver, PadLayout::default());
-        assert_eq!(buttons, RIGHT_SHOULDER);
-        assert_eq!(caps.driving_label(11), Some(6));
-        assert_eq!(caps.driving_label(6), None);
-        let (buttons, caps) = drive(Seat::BoatDriver, PadLayout::with_routes(&[(11, 7)]));
-        assert_eq!(buttons, X);
-        assert_eq!(caps.driving_label(7), Some(6));
-        assert_eq!(caps.driving_label(11), None);
-
-        let b = parse("RT = Mouse1\nRB = Space\nHandbrake = Space\n").unwrap();
-        let caps = driving_caps(&b, Seat::BoatDriver, PadLayout::default());
-        assert_eq!(caps.driving_label(11), Some(11)); // mouse still takes priority
+        let text = "Horn = none\nLS = Ctrl, Num2\nHandbrake = Z\nMoveUp = I\nMoveDown = K\nRT = P, Mouse5\n";
+        assert_eq!([10, 6, 9, 12, 11].map(|button| land(text, button)), [0x62, b'Z', b'K', b'I', 6]);
+        assert_eq!(land("RT = P\nRB = Q\nMoveUp = W", 11), b'Q');
+        // A boat has no handbrake, so its key can fire.
+        let text = "RT = P\nRB = Space\nHandbrake = Space\n";
+        assert_eq!(land(text, 6), 0x20);
+        assert_eq!(of(text, Seat::BoatDriver, 11), 0x20);
     }
 
     #[test]
@@ -6811,7 +6590,6 @@ pub(crate) mod tests {
         }
         let throttle_and_roll = flight_pad(&custom, b"WD", drone, UiMode::None);
         assert_eq!((throttle_and_roll.right_trigger, throttle_and_roll.left_x), (1.0, 1.0));
-        assert_eq!(custom.flight_for(drone, false).caps, stock.flight_for(drone, false).caps);
         let yaw = |seat| {
             let cfg = pilot_native_settings(&custom, custom.native_actions, seat, |_| false);
             [cfg.aircraft_yaw_left, cfg.aircraft_yaw_right]
@@ -7151,9 +6929,9 @@ pub(crate) mod tests {
         let b = parse(DEFAULT_BINDINGS_INI).unwrap();
         let normal = bound_keys_of(&b);
         let key = |control| normal.iter().find(|(c, _)| *c == control).unwrap().1[0];
-        assert_eq!(b.flight.caps.foot_label(7), Some(11));
-        assert_eq!(b.flight.caps.foot_label(11), Some(7));
         let (yaw, fire) = (key(C::RightShoulder), key(C::X));
+        assert_eq!(cap(&b, Seat::AircraftPilot, PadLayout::default(), 7), yaw);
+        assert_eq!(cap(&b, Seat::AircraftPilot, PadLayout::default(), 11), fire);
         assert_eq!((yaw, fire), (b'Q', 0x20));
         let fly = |vks: &[u8]| flight_pad(&b, vks, Seat::AircraftPilot, UiMode::None);
         for (vk, button) in [(yaw, X), (fire, RIGHT_SHOULDER)] {
@@ -7163,10 +6941,6 @@ pub(crate) mod tests {
             }
             assert_eq!(fly(b"W").buttons, 0);
             assert_eq!(fly(&[]), PadState::default());
-        }
-        for text in ["X = J, Space\nRB = Q", "X = Space\nRB = P", "X = Space\nRB = Q\nY = Space"] {
-            let custom = parse(text).unwrap();
-            assert_eq!(custom.flight.caps, larp_game::prompts::KeyCapLayout::default());
         }
     }
 

@@ -29,6 +29,9 @@ pub(super) struct Situations {
     wheel_flying: Bindings,
     /// Shops and the wardrobe.
     shops: Bindings,
+    swimming: Bindings,
+    parachute: Bindings,
+    rental: Bindings,
 }
 
 pub(super) fn is_hotwire(text: &str) -> bool {
@@ -74,6 +77,9 @@ pub(super) fn parse(file: &str, live: bool) -> Result<Bindings, String> {
             .map(|(b, ..)| b)
             .map_err(|e| format!("Weapon wheel in an aircraft: {e}"))?,
         shops: read(Section::Shops)?,
+        swimming: read(Section::Swimming)?,
+        parachute: read(Section::Parachute)?,
+        rental: read(Section::Rental)?,
     }));
     Ok(foot)
 }
@@ -84,17 +90,30 @@ impl Bindings {
     pub(super) fn situation(&self, seat: Seat, menus: bool) -> &Bindings {
         let Some(h) = &self.hotwire else { return self };
         if menus {
-            // Hotwire: the map has its own (no jump key on its marker button).
-            if crate::mouselook::ui_mode() == super::UiMode::Map {
-                return &h.map;
-            }
-            return &h.menus;
+            return self.menu_keys(crate::mouselook::ui_mode());
         }
         match seat {
             Seat::Driver | Seat::BoatDriver => &h.driving,
             Seat::AircraftPilot => &h.flying,
             // A drone keeps VODKA's drone keys (the On foot set carries them).
             Seat::None | Seat::Passenger | Seat::DronePilot => self,
+        }
+    }
+
+    /// The menus' key set; the map has its own (no jump key on its marker button).
+    pub(super) fn menu_keys(&self, ui: super::UiMode) -> &Bindings {
+        self.hotwire.as_ref().map_or(self, |h| if ui == super::UiMode::Map { &h.map } else { &h.menus })
+    }
+
+    /// The key set of a situation with a section of its own (`None`: the seat's keys).
+    pub(super) fn special_keys(&self, special: crate::native_actions::Special) -> Option<&Bindings> {
+        use crate::native_actions::Special as S;
+        let h = self.hotwire.as_ref()?;
+        match special {
+            S::None => None,
+            S::Swimming => Some(&h.swimming),
+            S::Parachute => Some(&h.parachute),
+            S::Rental => Some(&h.rental),
         }
     }
 
@@ -114,17 +133,17 @@ impl Bindings {
     /// pilot's seat over the Driving or Flying ones.
     pub(super) fn wheel(&self, seat: Seat) -> &Bindings {
         note_wheel(true);
+        self.wheel_keys(seat)
+    }
+
+    /// The same, without noting that it's in use (for the prompts).
+    pub(super) fn wheel_keys(&self, seat: Seat) -> &Bindings {
         let Some(h) = &self.hotwire else { return self };
         match seat {
             Seat::Driver | Seat::BoatDriver => &h.wheel_driving,
             Seat::AircraftPilot => &h.wheel_flying,
             Seat::None | Seat::Passenger | Seat::DronePilot => &h.wheel,
         }
-    }
-
-    /// The same, without noting that it's in use (for the prompts' key caps).
-    pub(super) fn wheel_set(&self) -> &Bindings {
-        self.hotwire.as_ref().map_or(self, |h| &h.wheel)
     }
 }
 

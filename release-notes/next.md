@@ -11,6 +11,8 @@
 **Controls**
 
 - **A key editor.** Controls → Editor lists every action by situation, with two key slots, search, and mouse and wheel binds. Picking a key that's already used asks whether to swap, take it or keep both, and Hotwire points out binds that get in each other's way.
+- **Prompts show your keys.** Every button prompt names the key that works there, from your own layout, and changes as soon as you rebind.
+- **Swimming, the parachute and rental scooters** have keys of their own.
 - **A GTA V / FiveM layout.** GTA V's PC keys wherever GTA VI has the same action, such as E for the horn in a car and Q for cover. Your own keys are saved before you switch.
 - **Shops by mouse.** Point at an item to select it and click to buy, in shops, mod shops and respray colours.
 - **Radio and vehicle menu.** Hold Q in a car: scroll to move between Radio, Vehicle and On demand, and tilt the wheel to change station. Radios in houses work the same way.
@@ -36,11 +38,11 @@
 
 **Help finish the controls**
 
-- Hotwire is still learning GTA VI's rarer control situations, and asks once whether you want to help. If you say yes, it sends control codes, where you were, your Hotwire version and a random ID, and never names or files. Change your answer any time in Tools → Controls atlas. This will be removed or switched off once every situation is covered.
+- Hotwire is still learning GTA VI's rarer control situations, and asks once whether you want to help. If you say yes, it sends control codes, button prompts that had no key to show, where you were, your Hotwire version and a random ID, and never names or files. Change your answer any time in Tools → Controls atlas. This will be removed or switched off once every situation is covered.
 
 **Known issues**
 
-- Swimming, the parachute and rental scooters don't have keys of their own yet.
+- Prompts that show several keys in one picture (such as W A S D) follow a change to those keys after a restart.
 - Sliders in the game's Settings don't take the mouse yet.
 - Some pop-up tips keep keyboard icons while you use a controller.
 

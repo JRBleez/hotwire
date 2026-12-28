@@ -23,7 +23,7 @@ use larp_formats::gfx;
 use larp_loader::{LoadedImage, SlotError};
 
 use super::{
-    Exported, HookOffsets, ICON_CLASS, LIVE_PLATFORM, LOOK_MARKERS, LOOK_PROBE, Refusal, Style,
+    Exported, HookOffsets, ICON_CLASS, LIVE_PLATFORM, Refusal, Style,
     font::Fonts, icon_class, icon_number, with_alternates,
 };
 
@@ -541,8 +541,7 @@ fn combined(
     base: Option<Style>,
     base_movie: &'static [u8],
     looks: &[(Option<Style>, &[u8])],
-    driving: &OnceCell<Option<Vec<u8>>>,
-    situations: &[OnceCell<Option<Vec<u8>>>; 3],
+    library: &OnceCell<Vec<super::CapPage>>,
     fonts: &OnceCell<Fonts>,
 ) -> &'static [u8] {
     let made_before = |kept: &Kept| {
@@ -560,36 +559,16 @@ fn combined(
             return base_movie;
         }
     }
-    // Prepare the five extra driving caps once, shared by the combined
-    // movies. On a cache hit no font is opened and no movie is redrawn.
-    let driving = driving.get_or_init(|| {
-        let bound = super::DRIVING_KEYS.get()?;
+    // Hotwire: the key library, drawn once and shared by the combined movies. On a cache hit
+    // no font is opened and no movie is redrawn.
+    let library = library.get_or_init(|| {
         if !looks.iter().any(|(style, _)| *style == Some(Style::KeyCaps)) {
-            return None;
+            return Vec::new();
         }
         let glyph = |character| fonts.get_or_init(Fonts::open).glyph(character);
-        super::draw_key_caps(original, &glyph, &|controls| {
-            super::labels_for(Some(bound), controls)
-        }).ok()
+        super::cap_library(original, &glyph)
     });
-    // Hotwire: the menus', the shops' and the weapon wheel's key caps, drawn once the same way.
-    let keys_of = [super::menu_keys(), super::shop_keys(), super::wheel_keys()];
-    let situation: Vec<Option<&[u8]>> = situations
-        .iter()
-        .zip(keys_of)
-        .map(|(cell, bound)| {
-            cell.get_or_init(|| {
-                let bound = bound?;
-                if !looks.iter().any(|(style, _)| *style == Some(Style::KeyCaps)) {
-                    return None;
-                }
-                let glyph = |character| fonts.get_or_init(Fonts::open).glyph(character);
-                super::draw_key_caps(original, &glyph, &|controls| super::labels_for(Some(bound), controls)).ok()
-            })
-            .as_deref()
-        })
-        .collect();
-    let (movie, exported) = match with_alternates(base_movie, looks, driving.as_deref(), [situation[0], situation[1], situation[2]]) {
+    let (movie, exported) = match with_alternates(base_movie, looks, library) {
         Ok(made) => made,
         Err(_) => {
             warn_once(Warning::NoAlternates);
@@ -655,10 +634,9 @@ unsafe fn keep(memory: &InMemory) {
             let own: &'static [u8] = own_movie(original);
             let mut looks: Vec<(Option<Style>, &'static [u8])> = vec![(None, own)];
             looks.extend(redrawn.iter().map(|&(style, movie)| (Some(style), movie)));
-            let driving = OnceCell::new();
-            let situations = [OnceCell::new(), OnceCell::new(), OnceCell::new()];
+            let library = OnceCell::new();
             for &(base, base_movie) in &looks {
-                served.push((base, combined(original, base, base_movie, &looks, &driving, &situations, &fonts)));
+                served.push((base, combined(original, base, base_movie, &looks, &library, &fonts)));
             }
         }
     }
@@ -773,6 +751,11 @@ extern "system" fn movie_address(this: *mut c_void, out: *mut UiString, location
 /// icon movie served, as bits; none until one is made.
 static EXPORTED: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
 
+/// The icon numbers of each look, in the order of `LOOKS`.
+fn exported_looks() -> [u64; 3] {
+    EXPORTED.each_ref().map(|look| look.load(Ordering::Relaxed))
+}
+
 fn look_index(style: Option<Style>) -> usize {
     match style {
         None => 0,
@@ -798,29 +781,17 @@ fn live_names() -> &'static [Box<[u8]>] {
 }
 
 /// The class to look up in place of `name`: an icon class of the title's
-/// becomes that icon's live class, which shows every look, when every icon
-/// movie served exports it; the live icons' probe becomes the marker of the
-/// look picked now.
+/// becomes that icon's live class, when every icon movie served exports it;
+/// a live icon's probe becomes the class of the picture it shows now.
 fn redirected(name: &[u8]) -> Option<&'static [u8]> {
-    if name == LOOK_PROBE {
-        let picked = pick();
-        note_live_probe(picked);
-        return Some(LOOK_MARKERS[look_index(picked)]);
-    }
     if let Some(number) = super::cap_number(name) {
         let picked = pick();
         note_live_probe(picked);
-        let marker = match picked {
-            // Hotwire: in a menu or a shop, the keys of its own key set.
-            Some(Style::KeyCaps) => super::situation_look()
-                .unwrap_or_else(|| super::KeyCapLayout(super::KEY_CAPS.load(Ordering::Relaxed)).marker(number)),
-            controller => look_index(controller),
-        };
-        return Some(LOOK_MARKERS[marker]);
+        return super::shown_class(number, picked, exported_looks());
     }
     name.strip_prefix(ICON_CLASS)?;
     let number = icon_number(name).filter(|&number| number < u64::BITS)?;
-    let exported = EXPORTED.iter().fold(0, |all, look| all | look.load(Ordering::Relaxed));
+    let exported = exported_looks().into_iter().fold(0, |all, look| all | look);
     if exported & (1 << number) == 0 {
         return None;
     }
@@ -909,7 +880,7 @@ mod tests {
     use std::sync::atomic::{AtomicU8, Ordering};
 
     use super::super::playstation::tests::title_like;
-    use super::super::{ICON_CLASS, LIVE_PLATFORM, LOOK_MARKERS, LOOK_PROBE, Style, icon_class};
+    use super::super::{ICON_CLASS, LIVE_PLATFORM, Style, alternate_platform, icon_class};
     use super::{
         CLASS_LOOKUP, EXPORTED, VALUE_OBJECT, VALUE_OBJECT_OFFSET_WORDS, class_lookup, holds_object,
         redirected,
@@ -1165,11 +1136,11 @@ mod tests {
         let live = icon_class(LIVE_PLATFORM, number);
         assert_eq!(redirected(&class).map(<[u8]>::to_vec), Some(live));
         want(Some(Style::PlayStation));
-        assert_eq!(redirected(LOOK_PROBE), Some(LOOK_MARKERS[2]));
+        assert_eq!(redirected(b"larp_look.Cap30"), Some(&*icon_class(alternate_platform(Some(Style::PlayStation)), 30)));
         want(Some(Style::KeyCaps));
-        assert_eq!(redirected(LOOK_PROBE), Some(LOOK_MARKERS[1]));
+        assert_eq!(redirected(b"larp_look.Cap30"), Some(&*icon_class(alternate_platform(Some(Style::KeyCaps)), 30)));
         want(None);
-        assert_eq!(redirected(LOOK_PROBE), Some(LOOK_MARKERS[0]));
+        assert_eq!(redirected(b"larp_look.Cap30"), Some(&*icon_class(alternate_platform(None), 30)));
         // Other classes, and icons no copy exports, are looked up as asked.
         assert_eq!(redirected(b"platform_xbsx.input_icons.Main"), None);
         assert_eq!(redirected(b"rockstar.input_icons.InputIconV2"), None);
@@ -1205,7 +1176,7 @@ mod tests {
     unsafe extern "system" fn stand_in(_vm: usize, _domain: usize, out: *mut u32, name: *const u8, len: u32) {
         // SAFETY: the name the hook passes, `len` bytes long.
         let name = unsafe { std::slice::from_raw_parts(name, len as usize) }.to_vec();
-        let ours = LOOK_MARKERS.contains(&&*name);
+        let ours = !name.starts_with(ICON_CLASS);
         ASKED.lock().unwrap().push(name);
         let answer = match (ours, ALTERNATE_ANSWER.load(Ordering::Relaxed)) {
             (false, _) => value(VALUE_OBJECT, TITLES_CLASS),
@@ -1221,7 +1192,8 @@ mod tests {
     fn a_lookup_of_ours_that_finds_no_class_falls_back_to_the_titles_name() {
         CLASS_LOOKUP.store(stand_in as *const () as usize, Ordering::Release);
         // The live icons' probe is always looked up as a name of ours.
-        let asked = LOOK_PROBE;
+        EXPORTED[0].fetch_or(1 << 30, Ordering::Relaxed);
+        let asked = &*[ICON_CLASS, b"30"].concat();
         let object = |out: &[u32; 8]| {
             let mut pointer = [0u8; 8];
             for (bytes, word) in pointer.chunks_mut(4).zip(&out[VALUE_OBJECT_OFFSET_WORDS..]) {
@@ -1237,7 +1209,7 @@ mod tests {
             unsafe { class_lookup(0, 0, out.as_mut_ptr(), asked.as_ptr(), asked.len() as u32) };
             let names = ASKED.lock().unwrap().clone();
             assert_eq!(names.len(), calls, "answer {answer}: {names:?}");
-            assert!(LOOK_MARKERS.contains(&&*names[0]), "ours is asked first");
+            assert!(names[0].starts_with(LIVE_PLATFORM), "ours is asked first");
             if calls == 2 {
                 assert_eq!(names[1], asked, "then the title's own name");
             }

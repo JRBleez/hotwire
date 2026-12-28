@@ -112,7 +112,8 @@ const PAD_AT_THE_WHEEL: Record<string, string> = {
 /** The kind of action each Hotwire action is, for the picture's colours. */
 function hwCategory(key: string): Category {
   const [section, id] = key.split('.')
-  if (section === 'menus' || section === 'shops') return 'menus'
+  if (section === 'menus' || section === 'shops' || section === 'rental') return 'menus'
+  if (section === 'swimming' || section === 'parachute') return 'move'
   if (section === 'wheel') return id.startsWith('dpad_') ? 'menus' : 'combat'
   if (section === 'everywhere') return id === 'look_behind' ? 'combat' : id === 'interact' ? 'vehicle' : id === 'mouse_stick' ? 'special' : 'menus'
   if (/^(walk_|sprint|jump|crouch|dive|auto_sprint|gas|brake|steer_|handbrake|lean_|throttle_|yaw_|pitch_|roll_)/.test(id)) return 'move'

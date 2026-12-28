@@ -33,24 +33,39 @@ pub enum Section {
     Wheel,
     /// Shops and the wardrobe (the title's `shop_menu` screen).
     Shops,
+    /// In the water (the title reads its dive input).
+    Swimming,
+    /// Falling and under a parachute (the title reads its parachute inputs).
+    Parachute,
+    /// A rented scooter and the like: a driver's seat whose face buttons are plain script ones.
+    Rental,
 }
 
 impl Section {
     /// File and Controls page order.
-    pub const ALL: [Section; 7] = [
+    pub const ALL: [Section; 10] = [
         Section::OnFoot,
         Section::Wheel,
+        Section::Swimming,
+        Section::Parachute,
         Section::Driving,
+        Section::Rental,
         Section::Flying,
         Section::Menus,
         Section::Shops,
         Section::Everywhere,
     ];
 
-    /// The On foot keys work here too, and a key set here takes over (the game's prompts
-    /// show one key per button, so the On foot one has to work as well).
-    pub fn takes_foot_keys(self) -> bool {
-        matches!(self, Section::Menus | Section::Wheel | Section::Shops)
+    /// The section whose keys (with its Everywhere keys) work here too; a key set here takes
+    /// over. `None`: this section stands on its own.
+    pub fn base(self) -> Option<Section> {
+        match self {
+            Section::Menus | Section::Wheel | Section::Shops | Section::Swimming | Section::Parachute => {
+                Some(Section::OnFoot)
+            }
+            Section::Rental => Some(Section::Driving),
+            Section::OnFoot | Section::Driving | Section::Flying | Section::Everywhere => None,
+        }
     }
 
     /// The id the launcher uses.
@@ -63,6 +78,9 @@ impl Section {
             Section::Everywhere => "everywhere",
             Section::Wheel => "wheel",
             Section::Shops => "shops",
+            Section::Swimming => "swimming",
+            Section::Parachute => "parachute",
+            Section::Rental => "rental",
         }
     }
 
@@ -76,18 +94,24 @@ impl Section {
             Section::Everywhere => "Everywhere",
             Section::Wheel => "Weapon wheel",
             Section::Shops => "Shops & wardrobe",
+            Section::Swimming => "Swimming",
+            Section::Parachute => "Parachute",
+            Section::Rental => "Rental rides",
         }
     }
 
     pub fn about(self) -> &'static str {
         match self {
-            Section::OnFoot => "Walking, running, swimming and fighting. Also used in the passenger seat.",
+            Section::OnFoot => "Walking, running and fighting. Also used in the passenger seat.",
             Section::Driving => "In the driver's seat of cars, bikes and boats.",
             Section::Flying => "In the pilot's seat of planes and helicopters.",
             Section::Menus => "The pause menu, Settings and the map. Your On foot keys work here too (so the game's prompts stay right); a key set here takes over.",
             Section::Everywhere => "These work in every situation. A situation that uses the same key for something else wins.",
             Section::Wheel => "While the weapon wheel is open, on every panel (weapons, outfits, masks...). On foot your On foot keys work here too, in a vehicle your Driving or Flying keys; a key set here takes over.",
             Section::Shops => "Gun stores, clothing stores and your wardrobe. Your On foot keys work here too; a key set here takes over.",
+            Section::Swimming => "In the water. Your On foot keys work here too; a key set here takes over. Your jump key still climbs out of the water.",
+            Section::Parachute => "Falling and under a parachute. Your On foot keys work here too (except sprint, so running off a roof doesn't open it); a key set here takes over.",
+            Section::Rental => "Rented scooters, and any ride where the game shows its own buttons in place of the handbrake. Your Driving keys work here too; a key set here takes over.",
         }
     }
 
@@ -106,6 +130,9 @@ impl Section {
             "everywhere" | "always" | "global" => Some(Section::Everywhere),
             "weaponwheel" | "wheel" | "wheels" | "itemwheel" | "outfitwheel" => Some(Section::Wheel),
             "shopswardrobe" | "shopsandwardrobe" | "shops" | "shop" | "stores" | "wardrobe" => Some(Section::Shops),
+            "swimming" | "swim" | "water" => Some(Section::Swimming),
+            "parachute" | "skydiving" | "skydive" => Some(Section::Parachute),
+            "rentalrides" | "rental" | "rentals" | "rentedrides" => Some(Section::Rental),
             _ => None,
         }
     }
@@ -159,7 +186,10 @@ const fn one(
     Action { section, id, label, short, about, out: Out::Pad(out), default, single: true }
 }
 
-use Section::{Driving as D, Everywhere as E, Flying as F, Menus as M, OnFoot as O, Shops as SH, Wheel as W};
+use Section::{
+    Driving as D, Everywhere as E, Flying as F, Menus as M, OnFoot as O, Parachute as P, Rental as R, Shops as SH,
+    Swimming as S, Wheel as W,
+};
 
 /// Every action, with LarpCity's Classic PC feel as the defaults (Shift sprints,
 /// Ctrl crouches, Tab opens the weapon wheel).
@@ -188,6 +218,15 @@ pub const ACTIONS: &[Action] = &[
     act(O, "stick_down", "Right stick down (keyboard)", "Stick down", "Optional.", "LookDown", "none"),
     act(O, "stick_left", "Right stick left (keyboard)", "Stick left", "Optional.", "LookLeft", "none"),
     act(O, "stick_right", "Right stick right (keyboard)", "Stick right", "Optional.", "LookRight", "none"),
+    // In the water: the left stick steers, LT swims up, RT down, RB dives (the input atlas).
+    act(S, "up", "Swim up", "Swim up", "Hold to rise towards the surface.", "LT", "Space"),
+    act(S, "down", "Swim down", "Swim down", "Hold to go deeper. Your On foot dive key goes under from the surface.", "RT", "Ctrl"),
+    // Falling and under a parachute (the input atlas): A opens it and trails smoke, LT / RT
+    // brake, Y cuts it away.
+    act(P, "open", "Open parachute / smoke", "Open", "Opens the parachute while falling, then trails smoke if yours has it.", "A", "Space"),
+    act(P, "brake_left", "Brake left", "Brake left", "Turns tighter to the left. With Brake right, slows you for the landing.", "LT", "Q"),
+    act(P, "brake_right", "Brake right", "Brake right", "Turns tighter to the right. With Brake left, slows you for the landing.", "RT", "E"),
+    act(P, "cut_away", "Cut the parachute away", "Cut away", "Lets go of the parachute.", "Y", "F"),
     // Driving
     act(D, "gas", "Gas", "Gas", "", "MoveUp", "W"),
     act(D, "brake", "Brake / reverse", "Brake", "", "MoveDown", "S"),
@@ -215,6 +254,13 @@ pub const ACTIONS: &[Action] = &[
     one(D, "aim", "Aim (drive-by)", "Aim", "Aims out of the window without braking.", "VehicleAim", "Mouse2"),
     act(D, "wheel", "Weapon / radio wheel", "Wheel", "", "LB", "Tab"),
     act(D, "vehicle_menu", "Radio / vehicle menu", "Radio", "Radio, indicators and the vehicle menu.", "DpadLeft", "Q"),
+    // Rented scooters: the game's plain script buttons in place of the driving ones.
+    act(R, "select", "Select (A)", "Select", "Whatever the ride's prompt with the A button asks.", "A", "E"),
+    act(R, "back", "Back (B)", "Back", "The ride's B button action.", "B", "Backspace"),
+    act(R, "option_x", "Option (X)", "Option X", "The ride's X button action.", "X", "X"),
+    act(R, "option_y", "Option (Y)", "Option Y", "The ride's Y button action.", "Y", "F"),
+    act(R, "left", "Left button (LB)", "LB", "The ride's LB action.", "LB", "Tab"),
+    act(R, "right", "Right button (RB)", "RB", "The ride's RB action.", "RB", "Q"),
     // Flying
     act(F, "throttle_up", "Throttle up / climb", "Throttle", "", "MoveUp", "W"),
     act(F, "throttle_down", "Throttle down / descend", "Throttle down", "", "MoveDown", "S"),
@@ -537,7 +583,7 @@ pub fn parse(text: &str) -> Controls {
         let taken = |section: Section, key: &str| {
             seen.iter()
                 .filter(|(s, _)| {
-                    *s == section || (!section.takes_foot_keys() && (*s == Section::Everywhere || section == Section::Everywhere))
+                    *s == section || (section.base().is_none() && (*s == Section::Everywhere || section == Section::Everywhere))
                 })
                 .any(|id| c.binds[id].iter().any(|k| same_key(k, key)))
         };
@@ -656,7 +702,7 @@ impl Controls {
                     add(k, &mut keys);
                 }
                 // (Menus and the wheel take their Everywhere keys through the On foot keys below.)
-                if situation != Section::Everywhere && !situation.takes_foot_keys() {
+                if situation != Section::Everywhere && situation.base().is_none() {
                     for k in self.pressing(Section::Everywhere, name) {
                         if !used.iter().any(|u| same_key(u, &k)) {
                             add(k, &mut keys);
@@ -671,24 +717,33 @@ impl Controls {
                 let own_tabs = situation == Section::Shops
                     && matches!(name, "LB" | "RB")
                     && !self.pressing(Section::Shops, name).is_empty();
-                if situation.takes_foot_keys() && !own_tabs {
-                    let foot_used = self.used_in(Section::OnFoot);
-                    let foot = self.pressing(Section::OnFoot, name).into_iter().chain(
+                if let Some(base) = situation.base().filter(|_| !own_tabs) {
+                    let base_used = self.used_in(base);
+                    let below = self.pressing(base, name).into_iter().chain(
                         self.pressing(Section::Everywhere, name)
                             .into_iter()
-                            .filter(|k| !foot_used.iter().any(|u| same_key(u, k))),
+                            .filter(|k| !base_used.iter().any(|u| same_key(u, k))),
                     );
-                    for k in foot.collect::<Vec<_>>() {
-                        if !used.iter().any(|u| same_key(u, &k)) {
+                    // The jump key climbs out of the water whatever else it does there (the game
+                    // reads jump as the button it has on foot), and sprinting off a roof doesn't
+                    // open the parachute.
+                    let jump = self.keys(Section::OnFoot, "jump");
+                    let sprint = self.keys(Section::OnFoot, "sprint");
+                    for k in below.collect::<Vec<_>>() {
+                        let climbs = situation == Section::Swimming && name == "X" && jump.iter().any(|j| same_key(j, &k));
+                        let runs = situation == Section::Parachute && name == "A" && sprint.iter().any(|j| same_key(j, &k));
+                        if !runs && (climbs || !used.iter().any(|u| same_key(u, &k))) {
                             add(k, &mut keys);
                         }
                     }
                 }
                 // VODKA's boats and cinematic camera turn the handbrake key into X
                 // (boat jump, Auto Drive) when it presses X too.
-                if situation == Section::Driving && name == "X" {
+                if matches!(situation, Section::Driving | Section::Rental) && name == "X" {
                     for k in self.keys(Section::Driving, "handbrake").to_vec() {
-                        add(k, &mut keys);
+                        if situation == Section::Driving || !used.iter().any(|u| same_key(u, &k)) {
+                            add(k, &mut keys);
+                        }
                     }
                 }
             }

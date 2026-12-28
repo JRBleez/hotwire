@@ -278,7 +278,8 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let payload = load(&temp.path().join(FILE_NAME)).unwrap();
         assert!(!payload.exists);
-        assert_eq!(payload.sections.len(), 7);
+        assert_eq!(payload.sections.len(), Section::ALL.len());
+        assert_eq!(payload.keys["swimming.up"], ["Space"]);
         assert_eq!(payload.keys["wheel.select"], ["E"]);
         assert_eq!(payload.keys["foot.sprint"], ["Shift"]);
         assert_eq!(payload.keys["driving.gas"], ["W"]);

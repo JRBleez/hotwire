@@ -108,7 +108,7 @@ are recommended.
 
 GTA VI switches between dozens of control situations, and Hotwire is still learning the rare ones. It asks once whether
 you want to help. If you say yes, it sends the situations your game used that Hotwire hadn't sent from your PC before:
-control codes, where you were (such as "driving, radio wheel open"), your Hotwire version and a random ID. It never sends
+control codes, button prompts that had no key to show, where you were (such as "driving, radio wheel open"), your Hotwire version and a random ID. It never sends
 names, files or folders, and Hotwire's server doesn't store your IP address. You can change your answer in
 **Tools → Controls atlas**. Once every situation is covered, this will be removed or switched off by default.
 

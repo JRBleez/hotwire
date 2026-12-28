@@ -656,7 +656,7 @@ async function askAtlasSharing(): Promise<void> {
   const yes = await confirmDialog(
     'Help finish the controls atlas?',
     'Hotwire is still learning every control situation in GTA VI: vehicles, swimming, shops, minigames and more, so the keyboard and mouse feel right everywhere.\n\n'
-      + 'If you say yes, after each session Hotwire sends the situations your game used that it doesn\'t know yet. That is only control codes and where you were (for example "driving, radio wheel open"). No names, no files, and no IP address is kept.\n\n'
+      + 'If you say yes, after each session Hotwire sends the situations your game used that it doesn\'t know yet, and any button prompt that had no key to show. That is only control codes and where you were (for example "driving, radio wheel open"), never your own keys. No names, no files, and no IP address is kept.\n\n'
       + 'This is only for improving the launcher. Once every situation\'s controls are built into Hotwire, this feature will be removed, or switched off by default in an update in case it is needed again later.\n\n'
       + 'You can change this any time in Tools → Controls atlas.',
     'Yes, share',
@@ -824,7 +824,7 @@ function renderTools(): string {
     ${row('Wanted lights', 'Red and blue police lights flash softly around the edge of Hotwire. Turn off for a still window.', toggle('lights', S.config.policeLights !== false))}
     ${S.boot?.atlasSharingActive ? `
     <div class="section-h">Controls atlas</div>
-    ${row('Help finish the controls atlas', 'After each session, send the control situations your game used that Hotwire doesn\'t know yet: control codes and where you were, nothing personal. Only to improve the launcher; removed or switched off once the atlas is complete.', toggle('atlas', S.config.atlasSharing === true))}` : ''}
+    ${row('Help finish the controls atlas', 'After each session, send the control situations your game used that Hotwire doesn\'t know yet, and button prompts that had no key to show: control codes and where you were, nothing personal. Only to improve the launcher; removed or switched off once the atlas is complete.', toggle('atlas', S.config.atlasSharing === true))}` : ''}
 
     <div class="section-h">Folders</div>
     ${paths.map(([key, title, hint]) => row(title, S.config.paths[key] || hint, `${S.paths[key] && !S.paths[key]!.ok && S.config.paths[key] ? '<span class="chip warn">Problem</span>' : ''}<button class="btn sm" data-action="pick" data-key="${key}">${icons.folder} Change</button>${key === 'bindings' && S.config.paths[key] ? `<button class="btn sm ghost" data-action="clear-path" data-key="bindings">Auto</button>` : ''}`)).join('')}

@@ -136,6 +136,11 @@ const HASH_DETONATE: u32 = 0x7384_6677;
 const HASH_SCOPED_DETONATE: u32 = 0xf2b5_002a;
 const HASH_SWITCH_SHOULDER: u32 = 0x827e_9ee8;
 const HASH_DIVE: u32 = 0x0605_2d11;
+// Hotwire: the inputs that tell the situations with keys of their own apart (`Special`).
+const HASH_PARACHUTE_DETACH: u32 = 0xffbf_f139;
+const HASH_SCRIPT_RDOWN: u32 = 0x3793_3367;
+const HASH_VEH_ACCELERATE: u32 = 0x5b9f_d4e2;
+const HASH_VEH_HANDBRAKE: u32 = 0x65d2_4c98;
 const HASH_VEH_CAR_AIM: u32 = 0x6777_b840;
 const HASH_VEH_BOAT_AIM: u32 = 0x92f5_f01e;
 
@@ -618,6 +623,65 @@ impl StickContext {
     }
 }
 
+/// Hotwire: a situation the title gives control sets of its own, told by its live inputs
+/// (from the input atlas, 26-28 Dec): each has a key section.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum Special {
+    #[default]
+    None,
+    /// In the water: the dive input on RB is live.
+    Swimming,
+    /// Falling or under a parachute: cutting it away on Y is live.
+    Parachute,
+    /// A rented scooter: the gas is live, the handbrake isn't, and A is a script button.
+    Rental,
+}
+
+static SPECIAL: AtomicU8 = AtomicU8::new(0);
+
+impl Special {
+    /// From the live `(source, control hash)` pairs of the controller's buttons.
+    fn of(live: &[(u32, u32)]) -> Self {
+        let on = |source: u32, hash: u32| live.contains(&(source, hash));
+        if on(0x3004, HASH_PARACHUTE_DETACH) {
+            Self::Parachute
+        } else if on(0x300b, HASH_DIVE) {
+            Self::Swimming
+        } else if on(0x300c, HASH_VEH_ACCELERATE) && on(0x3006, HASH_SCRIPT_RDOWN) && !on(0x3006, HASH_VEH_HANDBRAKE) {
+            Self::Rental
+        } else {
+            Self::None
+        }
+    }
+
+    /// Whether it goes with the seat (a stale reading of either changes no keys).
+    fn fits(self, seat: Seat) -> bool {
+        match self {
+            Self::None => false,
+            Self::Swimming | Self::Parachute => seat == Seat::None,
+            Self::Rental => seat == Seat::Driver,
+        }
+    }
+}
+
+/// The situation with a key section of its own the player is in, in this seat.
+pub(crate) fn special(seat: Seat) -> Special {
+    let now = match SPECIAL.load(Ordering::Acquire) {
+        1 => Special::Swimming,
+        2 => Special::Parachute,
+        3 => Special::Rental,
+        _ => Special::None,
+    };
+    if now.fits(seat) { now } else { Special::None }
+}
+
+fn note_special(now: Special) {
+    if SPECIAL.swap(now as u8, Ordering::AcqRel) != now as u8 {
+        tracing::info!(?now, "hotwire: a situation with its own keys");
+    }
+}
+
 pub(crate) fn right_stick_context(seat: impl FnOnce() -> crate::vehicle::Seat) -> StickContext {
     StickContext::resolve(STICK_CONTEXT.load(Ordering::Acquire), seat)
 }
@@ -647,6 +711,9 @@ pub(crate) fn trigger_context() -> TriggerContext {
 pub(crate) struct PadLayout(u64);
 
 impl PadLayout {
+    /// Every button where the pad has it.
+    pub(crate) const NONE: Self = Self(0);
+
     fn tag(seat: Seat) -> u64 {
         (seat as u64 + 1) << 56
     }
@@ -819,6 +886,10 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
             // Hotwire: the input atlas (26 Dec): every set of live controls the title switches
             // to, with where the player is, logged once each session (on by default,
             // `HOTWIRE_INPUT_ATLAS=0` off). It replaces the driver's seat probe of 25 Dec.
+            // Swimming, parachute and rental keys: every 5 frames (about a tenth of a second).
+            if frame % 5 == 0 {
+                note_special(if world { Special::of(&live_inputs(base as u64, header, 0x3000..0x3010)) } else { Special::None });
+            }
             if frame % 15 == 0 && atlas_on() {
                 let situation = AtlasSituation {
                     world,
@@ -827,6 +898,7 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
                     wheel: in_world && crate::mouselook::radial_wheel_active(),
                     stick: context,
                     cinematic: in_world && crate::vehicle::is_cinematic_camera_active(),
+                    special: if in_world { special(world_seat) } else { Special::None },
                 };
                 hotwire_input_atlas(base as u64, header, &situation);
             }
@@ -1242,6 +1314,7 @@ struct AtlasSituation {
     wheel: bool,
     stick: StickContext,
     cinematic: bool,
+    special: Special,
 }
 
 impl AtlasSituation {
@@ -1261,6 +1334,9 @@ impl AtlasSituation {
         }
         if self.cinematic {
             parts.push("cinematic=on".to_owned());
+        }
+        if self.special != Special::None {
+            parts.push(format!("doing={:?}", self.special).to_lowercase());
         }
         parts.join(" ")
     }
@@ -1306,6 +1382,60 @@ fn atlas_control(hash: u32) -> String {
     format!("{hash:#010x}")
 }
 
+/// Hotwire: the live (active, enabled) controls on these sources, as `(source, control hash)`,
+/// sorted. Read-only, under the control system's lock.
+fn live_inputs(base: u64, header: Option<(usize, u64)>, sources: std::ops::Range<u32>) -> Vec<(u32, u32)> {
+    let Some((count, cptr)) = header else { return Vec::new() };
+    if count == 0 || !ptr_ok(cptr) {
+        return Vec::new();
+    }
+    let mut live: Vec<(u32, u32)> = Vec::new();
+    // SAFETY: the same table walk as `scan_minigame_active`, under the same lock.
+    unsafe {
+        let hdr = (base as usize + SOURCES_CAP) as *const u8;
+        let groups = (hdr.cast::<u32>().read_unaligned() & 0x0fff_ffff) as usize;
+        let gptr = hdr.add(8).cast::<u64>().read_unaligned();
+        if groups == 0 || groups >= 4096 || !ptr_ok(gptr) {
+            return live;
+        }
+        for g in 0..groups {
+            let blk = gptr + (g * 0x790) as u64;
+            for j in 0..16u64 {
+                if ((blk + j) as *const u8).read() >= 0x80 {
+                    continue;
+                }
+                let rec = blk + 0x10 + j * 0x78;
+                let key = (rec as *const u32).read_unaligned();
+                if !sources.contains(&key) {
+                    continue;
+                }
+                for (cnt_off, ptr_off) in [(0x0cu64, 0x10u64), (0x1cu64, 0x20u64)] {
+                    let n = ((rec + cnt_off) as *const u32).read_unaligned() as usize;
+                    let p = ((rec + ptr_off) as *const u64).read_unaligned();
+                    if n == 0 || n > 256 || !ptr_ok(p) {
+                        continue;
+                    }
+                    for q in 0..n {
+                        let m = ((p + (q * 8) as u64) as *const u64).read_unaligned();
+                        if !ptr_ok(m) || ((m + 0x41) as *const u8).read() != 1 {
+                            continue;
+                        }
+                        let ctl = ((m + 0x18) as *const u16).read_unaligned();
+                        if usize::from(ctl) >= count || !control_enabled(cptr, count, ctl) {
+                            continue;
+                        }
+                        let hash = control_hash(cptr, usize::from(ctl));
+                        live.push((key, hash));
+                    }
+                }
+            }
+        }
+    }
+    live.sort_unstable();
+    live.dedup();
+    live
+}
+
 /// Hotwire: the input atlas. Each time the set of live (active, enabled) controls changes,
 /// a new set is logged once with the situation and every `source:control` in it; a set seen
 /// before logs one short line. Read under the control system's lock, read-only. At most
@@ -1331,51 +1461,10 @@ fn hotwire_input_atlas(base: u64, header: Option<(usize, u64)>, situation: &Atla
         lines: 0,
         checks: 0,
     });
-    let Some((count, cptr)) = header else { return };
-    if count == 0 || !ptr_ok(cptr) {
+    let live = live_inputs(base, header, 0..u32::MAX);
+    if live.is_empty() {
         return;
     }
-    let mut live: Vec<(u32, u32)> = Vec::new();
-    // SAFETY: the same table walk as `scan_minigame_active`, under the same lock.
-    unsafe {
-        let hdr = (base as usize + SOURCES_CAP) as *const u8;
-        let groups = (hdr.cast::<u32>().read_unaligned() & 0x0fff_ffff) as usize;
-        let gptr = hdr.add(8).cast::<u64>().read_unaligned();
-        if groups == 0 || groups >= 4096 || !ptr_ok(gptr) {
-            return;
-        }
-        for g in 0..groups {
-            let blk = gptr + (g * 0x790) as u64;
-            for j in 0..16u64 {
-                if ((blk + j) as *const u8).read() >= 0x80 {
-                    continue;
-                }
-                let rec = blk + 0x10 + j * 0x78;
-                let key = (rec as *const u32).read_unaligned();
-                for (cnt_off, ptr_off) in [(0x0cu64, 0x10u64), (0x1cu64, 0x20u64)] {
-                    let n = ((rec + cnt_off) as *const u32).read_unaligned() as usize;
-                    let p = ((rec + ptr_off) as *const u64).read_unaligned();
-                    if n == 0 || n > 256 || !ptr_ok(p) {
-                        continue;
-                    }
-                    for q in 0..n {
-                        let m = ((p + (q * 8) as u64) as *const u64).read_unaligned();
-                        if !ptr_ok(m) || ((m + 0x41) as *const u8).read() != 1 {
-                            continue;
-                        }
-                        let ctl = ((m + 0x18) as *const u16).read_unaligned();
-                        if usize::from(ctl) >= count || !control_enabled(cptr, count, ctl) {
-                            continue;
-                        }
-                        let hash = control_hash(cptr, usize::from(ctl));
-                        live.push((key, hash));
-                    }
-                }
-            }
-        }
-    }
-    live.sort_unstable();
-    live.dedup();
     // The set's fingerprint (FNV-1a over the pairs).
     let mut fp: u64 = 0xcbf2_9ce4_8422_2325;
     for &(k, h) in &live {
@@ -1456,11 +1545,26 @@ fn hotwire_input_atlas(base: u64, header: Option<(usize, u64)>, situation: &Atla
 /// set only when the player agreed to share atlas data), for the launcher to upload after the
 /// session: the fingerprint, the situation and each `source:control` (raw hashes).
 fn atlas_share(fp: u64, place: &str, live: &[(u32, u32)]) {
+    let controls: Vec<String> = live.iter().map(|&(k, h)| format!("\"{}:{h:#010x}\"", atlas_source(k))).collect();
+    atlas_line(fp, place, &controls);
+}
+
+/// Hotwire: a prompt that had no key to name (the buttons it was for and the situation, never
+/// the player's keys), shared the same way as a mode.
+pub(crate) fn atlas_share_glyph(place: &str, buttons: &[String]) {
+    let mut fp: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in place.bytes().chain(buttons.iter().flat_map(|b| b.bytes().chain([b'+']))) {
+        fp = (fp ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+    }
+    let controls: Vec<String> = buttons.iter().map(|b| format!("\"prompt:{b}\"")).collect();
+    atlas_line(fp, place, &controls);
+}
+
+fn atlas_line(fp: u64, place: &str, controls: &[String]) {
     static FILE: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
     let Some(path) = FILE.get_or_init(|| std::env::var_os("HOTWIRE_ATLAS_FILE").filter(|v| !v.is_empty()).map(Into::into)) else {
         return;
     };
-    let controls: Vec<String> = live.iter().map(|&(k, h)| format!("\"{}:{h:#010x}\"", atlas_source(k))).collect();
     let situation: String = place.chars().filter(|c| c.is_ascii_alphanumeric() || "_=. -".contains(*c)).take(160).collect();
     let line = format!("{{\"fp\":\"{fp:016x}\",\"situation\":\"{situation}\",\"controls\":[{}]}}\n", controls.join(","));
     use std::io::Write as _;
@@ -2367,10 +2471,7 @@ mod tests {
     fn standard_interaction_keeps_reload_and_crouch_distinct_when_reload_is_absent() {
         let layout = standard_without_reload().resolve(Some(Seat::None));
         assert_eq!([7, 5, 10, 6].map(|from| layout.source(from)), [6, 7, 5, 10]);
-        let caps = larp_game::prompts::KeyCapLayout::foot(|from| layout.source(from));
-        assert_eq!(caps.foot_label(7), Some(5), "X shows the reload key");
-        assert_eq!(caps.foot_label(5), Some(10), "B shows the crouch key");
-        assert_eq!(caps.foot_label(6), Some(7), "A shows the jump key");
+        mnk::tests::assert_foot_keys_and_caps(layout);
     }
 
     #[test]
@@ -2625,19 +2726,7 @@ mod tests {
     #[test]
     fn kept_standard_layout_labels_prompts_with_distinct_keys() {
         let kept = LayoutMasks::default().resolve_from(Some(Seat::None), standard_routes());
-        let caps = larp_game::prompts::KeyCapLayout::foot(|from| kept.source(from));
-        assert_eq!(caps.foot_label(6), Some(7), "A shows the jump key (Space)");
-        assert_eq!(caps.foot_label(7), Some(5), "X shows the reload key (R)");
-        assert_eq!(
-            caps.foot_label(5),
-            Some(10),
-            "B shows the crouch key (Ctrl)"
-        );
-        assert_eq!(
-            caps.foot_label(10),
-            Some(6),
-            "LS shows the sprint key (Shift)"
-        );
+        mnk::tests::assert_foot_keys_and_caps(kept);
     }
 
     #[test]
