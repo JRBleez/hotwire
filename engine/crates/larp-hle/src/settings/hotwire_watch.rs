@@ -31,11 +31,7 @@ pub(super) fn start(path: PathBuf) {
                 continue;
             }
             last = now;
-            match read_settings(&path) {
-                Ok(Some(text)) => apply_text(&text),
-                Ok(None) => {}
-                Err(e) => tracing::debug!(path = %path.display(), %e, "settings: changed file not readable yet"),
-            }
+            apply_file(&path);
         }
     });
     if let Err(e) = spawned {
@@ -47,11 +43,21 @@ fn stamp(path: &Path) -> Option<(Option<SystemTime>, u64)> {
     std::fs::metadata(path).ok().map(|m| (m.modified().ok(), m.len()))
 }
 
-/// Gives the title every option whose value in `text` differs from the running one's.
-fn apply_text(text: &str) {
-    let parsed = file::File::parse(text);
+/// Gives the title every option whose value in the file differs from the running one's.
+/// The file is read with the settings locked, as F10 saves it: read before, a choice
+/// F10 saves meanwhile would be put back to what the file said earlier.
+fn apply_file(path: &Path) {
     let mut guard = state();
     let Some(s) = guard.as_mut() else { return };
+    let text = match read_settings(path) {
+        Ok(Some(text)) => text,
+        Ok(None) => return,
+        Err(e) => {
+            tracing::debug!(path = %path.display(), %e, "settings: changed file not readable yet");
+            return;
+        }
+    };
+    let parsed = file::File::parse(&text);
     let mut changed = 0;
     for o in 0..s.opts.len() {
         let def = s.opts[o].def;
