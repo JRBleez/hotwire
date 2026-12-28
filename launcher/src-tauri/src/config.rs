@@ -512,7 +512,7 @@ pub fn ensure_vodka_bindings_target(uses_hotwire_controls: bool, target: &Path) 
         !target.file_name().is_some_and(|n| {
             n.eq_ignore_ascii_case("controls.ini") || n.eq_ignore_ascii_case(crate::controls::FILE_NAME)
         }),
-        "That is another engine's key file. VODKA's keys go in a bindings.ini of their own: choose or clear the Key file path in Game & Paths."
+        "That is another engine's key file. Choose or clear the Key file path in Tools → Folders."
     );
     Ok(())
 }

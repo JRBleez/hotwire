@@ -52,13 +52,15 @@
 
 ## Screenshots
 
+Hotwire's own pages, shown with sample data.
+
 <table>
   <tr>
-    <td><img src="docs/images/controls.png" alt="Controls: separate keys for each situation"></td>
+    <td><img src="docs/images/controls.png" alt="Controls: a key editor for every situation"></td>
     <td><img src="docs/images/game-settings.png" alt="Game settings"></td>
   </tr>
   <tr>
-    <td align="center">Controls: separate keys for each situation</td>
+    <td align="center">Controls: a key editor for every situation</td>
     <td align="center">Game settings with quick presets</td>
   </tr>
   <tr>
@@ -70,11 +72,11 @@
     <td align="center">Updates</td>
   </tr>
   <tr>
-    <td><img src="docs/images/tools.png" alt="Tools: PC check and crash reports"></td>
+    <td><img src="docs/images/tools.png" alt="Tools: PC check and screens"></td>
     <td><img src="docs/images/play.png" alt="Play"></td>
   </tr>
   <tr>
-    <td align="center">PC check and crash reports</td>
+    <td align="center">PC check and screens</td>
     <td align="center">Play, quick options and Steam</td>
   </tr>
 </table>

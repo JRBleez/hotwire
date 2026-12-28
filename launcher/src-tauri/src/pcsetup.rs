@@ -405,7 +405,7 @@ fn check_gpu(facts: &Facts) -> Check {
             "gpu",
             title,
             Status::Warn,
-            format!("{vram}. Radeon support is experimental (added in VODKA 0.7.0): some effects can be missing, and shader preparation may hit AMD compiler crashes."),
+            format!("{vram}. Radeon support is experimental: some effects can be missing, and shader preparation may hit AMD compiler crashes."),
         ),
         _ => Check::new("gpu", title, Status::Warn, format!("{vram}. The engines are tuned and tested on NVIDIA first.")),
     }
@@ -628,7 +628,7 @@ fn check_shader_replace(config: &Config, root: &Path) -> Check {
             "shaders",
             title,
             Status::Bad,
-            "Missing shader-replace folder next to the engine program. Reinstall the engine with its shader-replace folder (Hotwire's zip, or the full vodka-win64.zip).",
+            "Missing shader-replace folder next to the engine program. Reinstall the engine with its shader-replace folder (extract the whole Hotwire zip again).",
         );
     };
     // Hotwire builds without VODKA's shader sources, so it has no list of the
@@ -656,7 +656,7 @@ fn check_shader_replace(config: &Config, root: &Path) -> Check {
             )
         } else {
             format!(
-                "Found {n} unrecognized extra file(s) in shader-replace. Clean them so only VODKA's shipped shaders remain."
+                "Found {n} unrecognized extra file(s) in shader-replace. Clean them so only the engine's own shaders remain."
             )
         };
         let status = if audit.has_victory_marker || audit.foreign_dxil > 0 {
@@ -671,14 +671,14 @@ fn check_shader_replace(config: &Config, root: &Path) -> Check {
             "shaders",
             title,
             Status::Bad,
-            "The shader-replace folder has no VODKA shader files. Re-extract shader-replace from vodka-win64.zip.",
+            "The shader-replace folder has none of the engine's shader files. Extract the whole Hotwire zip again.",
         );
     }
     Check::new(
         "shaders",
         title,
         Status::Ok,
-        format!("Clean ({} VODKA shader files, no foreign shader packs).", audit.vodka_files),
+        format!("Clean ({} shader files, no foreign shader packs).", audit.vodka_files),
     )
 }
 
@@ -709,7 +709,7 @@ fn check_controllers(procs: &[String]) -> Check {
             "remappers",
             title,
             Status::Ok,
-            "None running. If buttons still feel swapped, turn off Steam Input for VODKA (when added to Steam) and the controller's own remap app (e.g. SCUF).",
+            "None running. If buttons still feel swapped, turn off Steam Input for Hotwire (when added to Steam) and the controller's own remap app (e.g. SCUF).",
         )
     } else {
         Check::new(
@@ -717,7 +717,7 @@ fn check_controllers(procs: &[String]) -> Check {
             title,
             Status::Warn,
             format!(
-                "{} running: it can swap triggers and bumpers or send each button twice. Close it while playing (VODKA reads Xbox, PlayStation and most pads directly).",
+                "{} running: it can swap triggers and bumpers or send each button twice. Close it while playing (Hotwire reads Xbox, PlayStation and most pads directly).",
                 found.join(", ")
             ),
         )
@@ -996,7 +996,7 @@ pub fn import_saves(source: &Path, data_dir: &Path) -> Result<String> {
         let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let backup = title.join(format!("saves-backup-{stamp}"));
         fs::rename(&to, &backup).with_context(|| format!("Backing up {}", to.display()))?;
-        note = format!(" Your previous VODKA saves were kept in {}.", backup.display());
+        note = format!(" Your previous saves were kept in {}.", backup.display());
     }
     let copied = copy_tree(&from, &to).context("Copying the saves")?;
     Ok(format!("Imported {copied} save files.{note}"))
