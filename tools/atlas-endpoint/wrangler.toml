@@ -1,0 +1,11 @@
+# Hotwire's controls atlas endpoint: the launcher uploads control modes the atlas doesn't
+# know yet, only from players who said yes. It stores no IP addresses or personal data.
+name = "hotwire-atlas"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "hotwire-atlas"
+database_id = "63cb6827-e26b-4150-8d26-c1bf43085c0b"

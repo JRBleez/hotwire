@@ -729,7 +729,12 @@ impl Runner {
         ensure!(active.kind.is_none(), "An operation is already running");
         config.validate()?;
         let root = runtime_dir(&config.paths.larp_exe)?;
-        let first = prepare_command(&config, &root, kind)?;
+        let mut first = prepare_command(&config, &root, kind)?;
+        // Hotwire: atlas sharing, for players who said yes (atlas_share.rs).
+        let atlas = if kind == Kind::Play { crate::atlas_share::session_file(base, &config) } else { None };
+        if let Some(file) = &atlas {
+            first.env("HOTWIRE_ATLAS_FILE", file);
+        }
         if kind == Kind::Play {
             settings::save(&config.paths.data_dir, &changes)?;
         }
@@ -777,6 +782,13 @@ impl Runner {
             // the launcher comes back to the front, minimized or not.
             if kind == Kind::Play {
                 crate::tray::bring_back(&output.app);
+                // Hotwire: the session's new control modes, sent in the background.
+                if atlas.is_some() {
+                    let (base, config) = (base.clone(), config.clone());
+                    thread::spawn(move || {
+                        let _ = crate::atlas_share::after_session(&base, &config);
+                    });
+                }
             }
             let active = runner.active.lock().unwrap();
             output.status.active = false;

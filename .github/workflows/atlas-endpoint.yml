@@ -1,0 +1,28 @@
+# Deploys Hotwire's controls atlas endpoint (tools/atlas-endpoint) to Cloudflare Workers.
+# Needs the repository secret CLOUDFLARE_API_TOKEN (a token with "Edit Cloudflare Workers"
+# and D1 edit rights on the account). Without it, this does nothing.
+name: atlas endpoint
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["tools/atlas-endpoint/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip without a Cloudflare token
+        if: env.CLOUDFLARE_API_TOKEN == ''
+        run: echo "No CLOUDFLARE_API_TOKEN secret; nothing deployed."
+      - name: Deploy
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        working-directory: tools/atlas-endpoint
+        run: npx --yes wrangler@4 deploy

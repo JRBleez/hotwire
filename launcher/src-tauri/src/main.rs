@@ -3,6 +3,7 @@
 mod tray;
 mod nvheap;
 mod discord;
+mod atlas_share;
 mod bindings;
 mod config;
 mod bugreport;
@@ -59,6 +60,8 @@ fn reply<T>(result: Result<T>) -> Reply<T> {
 #[serde(rename_all = "camelCase")]
 struct Bootstrap {
     app_version: String,
+    /// Hotwire: whether this build offers atlas sharing (the question and the Tools switch).
+    atlas_sharing_active: bool,
     config: Config,
     config_path: PathBuf,
     default_launch: LaunchOptions,
@@ -75,6 +78,7 @@ fn bootstrap(state: State<'_, Launcher>) -> Bootstrap {
     let notice = notice.or_else(|| state.steam_notice.lock().unwrap().take());
     Bootstrap {
         app_version: updater::CURRENT_VERSION.to_owned(),
+        atlas_sharing_active: atlas_share::ACTIVE,
         config,
         config_path: state.base.join("launcher-config.json"),
         default_launch: LaunchOptions::default(),
@@ -815,6 +819,9 @@ fn main() {
             } else {
                 app.path().app_config_dir()?
             };
+            // Hotwire: atlas data that still waits to be sent (atlas_share.rs).
+            let base_for_atlas = base.clone();
+            std::thread::spawn(move || atlas_share::retry(&base_for_atlas));
             let webview_data = base.join("webview");
             let base_for_steam = base.clone();
             fs::create_dir_all(&webview_data)?;

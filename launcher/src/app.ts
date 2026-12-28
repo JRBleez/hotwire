@@ -649,6 +649,23 @@ function renderTuning(): string {
 
 /** Settings tuned on another card (copied from a friend's PC) or never tuned: offer the
  * recommendations once for this card. */
+/** Hotwire: asks once whether the player will share atlas data (atlas_share.rs). */
+async function askAtlasSharing(): Promise<void> {
+  if (!S.boot?.atlasSharingActive || S.config.atlasSharing !== undefined) return
+  const yes = await confirmDialog(
+    'Help finish the controls atlas?',
+    'Hotwire is still learning every control situation in GTA VI: vehicles, swimming, shops, minigames and more, so the keyboard and mouse feel right everywhere.\n\n'
+      + 'If you say yes, after each session Hotwire sends the situations your game used that it doesn\'t know yet. That is only control codes and where you were (for example "driving, radio wheel open"). No names, no files, and no IP address is kept.\n\n'
+      + 'This is only for improving the launcher. Once every situation\'s controls are built into Hotwire, this feature will be removed, or switched off by default in an update in case it is needed again later.\n\n'
+      + 'You can change this any time in Tools → Controls atlas.',
+    'Yes, share',
+    'No thanks',
+  )
+  S.config.atlasSharing = yes
+  await saveConfig().catch(() => undefined)
+  if (S.page === 'tools') render()
+}
+
 async function offerTuning(): Promise<void> {
   const t = await loadTuning()
   const gpu = t?.machine.gpu
@@ -804,6 +821,9 @@ function renderTools(): string {
     ${row('Theme', 'Colours for Hotwire and the in-game overlays.', `<div class="hstack">${themes}</div>`)}
     ${row('In-game menu colour', 'The highlight on the chosen row in the game\'s F10 menu. Takes effect the next time the game starts.', `<div class="seg">${MENU_ACCENTS.map(([id, name, hex]) => `<button data-seg="menuaccent" data-value="${id}" aria-pressed="${(S.config.menuAccent ?? 'pink') === id}"><span class="swatch" style="background:${hex}"></span>${name}</button>`).join('')}</div>`)}
     ${row('Wanted lights', 'Red and blue police lights flash softly around the edge of Hotwire. Turn off for a still window.', toggle('lights', S.config.policeLights !== false))}
+    ${S.boot?.atlasSharingActive ? `
+    <div class="section-h">Controls atlas</div>
+    ${row('Help finish the controls atlas', 'After each session, send the control situations your game used that Hotwire doesn\'t know yet: control codes and where you were, nothing personal. Only to improve the launcher; removed or switched off once the atlas is complete.', toggle('atlas', S.config.atlasSharing === true))}` : ''}
 
     <div class="section-h">Folders</div>
     ${paths.map(([key, title, hint]) => row(title, S.config.paths[key] || hint, `${S.paths[key] && !S.paths[key]!.ok && S.config.paths[key] ? '<span class="chip warn">Problem</span>' : ''}<button class="btn sm" data-action="pick" data-key="${key}">${icons.folder} Change</button>${key === 'bindings' && S.config.paths[key] ? `<button class="btn sm ghost" data-action="clear-path" data-key="bindings">Auto</button>` : ''}`)).join('')}
@@ -883,6 +903,7 @@ on.action['credits-continue'] = async () => {
   if (layer) { layer.classList.add('is-leaving'); window.setTimeout(() => layer.remove(), 260) }
   S.config.creditsSeen = true
   await saveConfig()
+  void askAtlasSharing()
 }
 on.action['credits-again'] = () => showWelcomeCredits()
 on.action.checks = () => runChecks()
@@ -954,6 +975,7 @@ on.action.theme = async t => {
   redraw()
 }
 on.seg.menuaccent = async (_t, value) => { S.config.menuAccent = value; await saveConfig(); redraw() }
+on.toggle.atlas = async t => { S.config.atlasSharing = (t as HTMLInputElement).checked; await saveConfig() }
 on.toggle.lights = async t => { S.config.policeLights = (t as HTMLInputElement).checked; applyLights(); await saveConfig() }
 on.toggle.launch = async (t, _v, key) => {
   ;(S.config.launch as unknown as Record<string, unknown>)[key] = (t as HTMLInputElement).checked
@@ -1209,7 +1231,7 @@ async function main(): Promise<void> {
   await refreshReady()
   render()
   if (!S.config.creditsSeen) showWelcomeCredits()
-  else void whatsNew()
+  else void whatsNew().finally(() => { void askAtlasSharing() })
   window.addEventListener('hotwire:paths-changed', () => { void refreshReady().then(() => render()) })
   invoke<Hardware>('hardware_info')
     .then(h => { S.hardware = h; if (S.page === 'play') render() })

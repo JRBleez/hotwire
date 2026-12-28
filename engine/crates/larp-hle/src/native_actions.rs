@@ -1448,7 +1448,25 @@ fn hotwire_input_atlas(base: u64, header: Option<(usize, u64)>, situation: &Atla
             "hotwire: input atlas: new mode ({place}): {part}"
         );
     }
+    atlas_share(fp, &place, &live);
     atlas.seen.push((fp, n, place, live, 1));
+}
+
+/// Hotwire: a new mode, one JSON line in the file the launcher names (`HOTWIRE_ATLAS_FILE`,
+/// set only when the player agreed to share atlas data), for the launcher to upload after the
+/// session: the fingerprint, the situation and each `source:control` (raw hashes).
+fn atlas_share(fp: u64, place: &str, live: &[(u32, u32)]) {
+    static FILE: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
+    let Some(path) = FILE.get_or_init(|| std::env::var_os("HOTWIRE_ATLAS_FILE").filter(|v| !v.is_empty()).map(Into::into)) else {
+        return;
+    };
+    let controls: Vec<String> = live.iter().map(|&(k, h)| format!("\"{}:{h:#010x}\"", atlas_source(k))).collect();
+    let situation: String = place.chars().filter(|c| c.is_ascii_alphanumeric() || "_=. -".contains(*c)).take(160).collect();
+    let line = format!("{{\"fp\":\"{fp:016x}\",\"situation\":\"{situation}\",\"controls\":[{}]}}\n", controls.join(","));
+    use std::io::Write as _;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = f.write_all(line.as_bytes());
+    }
 }
 
 unsafe fn scan_minigame_active(

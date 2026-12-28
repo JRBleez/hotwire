@@ -155,6 +155,9 @@ pub struct Config {
     /// Hotwire: the first-start credits screen was acknowledged.
     #[serde(default, rename = "creditsSeen")]
     pub credits_seen: bool,
+    /// Hotwire: the player's answer to sharing atlas data (`None`: not asked yet).
+    #[serde(default, rename = "atlasSharing", skip_serializing_if = "Option::is_none")]
+    pub atlas_sharing: Option<bool>,
     /// Hotwire: red and blue "wanted" lights around the window border.
     #[serde(default = "default_true", rename = "policeLights")]
     pub police_lights: bool,
@@ -236,6 +239,7 @@ impl Default for Config {
             theme: Theme::default(),
             language: default_language(),
             credits_seen: false,
+            atlas_sharing: None,
             police_lights: true,
             menu_accent: default_menu_accent(),
             engine: default_engine(),

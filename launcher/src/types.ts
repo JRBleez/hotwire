@@ -78,6 +78,8 @@ export interface Config {
   language: Language
   /** Hotwire: the first-start credits screen has been shown and acknowledged. */
   creditsSeen?: boolean
+  /** Hotwire: the player's answer to sharing atlas data (left out: not asked yet). */
+  atlasSharing?: boolean
   /** Hotwire: red and blue "wanted" lights around the window border (on unless turned off). */
   policeLights?: boolean
   /** Hotwire: the colour of the engine's in-game menus (F10). */
@@ -112,6 +114,8 @@ export interface Definition {
 
 export interface Bootstrap {
   appVersion: string
+  /** Hotwire: this build offers atlas sharing. */
+  atlasSharingActive?: boolean
   config: Config
   configPath: string
   defaultLaunch: LaunchOptions
