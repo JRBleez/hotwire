@@ -8,21 +8,23 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::LazyLock;
 
-/// The instances of Archivo the overlays use (weight, width).
+/// The instances of Exo 2 the overlays use, and Hotwire's own lettering.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Face {
-    /// 500, 100%: running text.
+    /// 500: running text.
     Regular,
-    /// 600, 100%: values.
+    /// 600: values.
     SemiBold,
-    /// 700, 100%: group titles.
+    /// 700: group titles.
     Bold,
-    /// 800, 108%: headings.
+    /// 800: headings.
     Heading,
-    /// Italic 800, 112%: tabs and units.
+    /// Italic 800: units.
     ItalicBold,
-    /// Italic 900, 118%: the mark and the large figures.
+    /// Italic 900: the large figures.
     ItalicBlack,
+    /// The launcher's HOTWIRE. It has only those letters.
+    Wordmark,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -40,18 +42,19 @@ impl TextStyle {
 
 // Verified against every instance by make-fonts.py.
 const EM: f32 = 1000.0;
-const CAP_HEIGHT: f32 = 686.0;
+const CAP_HEIGHT: f32 = 690.0;
 
 impl Face {
     fn font(self) -> &'static FontRef<'static> {
-        static FONTS: LazyLock<[FontRef<'static>; 6]> = LazyLock::new(|| {
-            let files: [&[u8]; 6] = [
+        static FONTS: LazyLock<[FontRef<'static>; 7]> = LazyLock::new(|| {
+            let files: [&[u8]; 7] = [
                 include_bytes!("../assets/Regular.ttf"),
                 include_bytes!("../assets/SemiBold.ttf"),
                 include_bytes!("../assets/Bold.ttf"),
                 include_bytes!("../assets/Heading.ttf"),
                 include_bytes!("../assets/ItalicBold.ttf"),
                 include_bytes!("../assets/ItalicBlack.ttf"),
+                include_bytes!("../assets/Wordmark.ttf"),
             ];
             files.map(|bytes| FontRef::try_from_slice(bytes).expect("embedded overlay font"))
         });
@@ -80,7 +83,12 @@ impl Pen {
         Self {
             font: style.face.font(),
             unit: style.size.max(0.0) / EM,
-            tracking: if style.face == Face::ItalicBlack { -0.01 * EM } else { 0.0 },
+            tracking: match style.face {
+                Face::ItalicBlack => -0.01 * EM,
+                // As the launcher spaces it.
+                Face::Wordmark => 0.06 * EM,
+                _ => 0.0,
+            },
             previous: None,
             advance: 0.0,
         }
@@ -335,7 +343,7 @@ mod tests {
                 assert_eq!(measure(&format!("1{digit}.7 ms"), style), measure("10.7 ms", style));
             }
             assert!(measure("To", style) < measure("T", style) + measure("o", style));
-            for c in "×°…’“”–↑↓".chars() {
+            for c in "×°…’“”–".chars() {
                 assert_ne!(face.font().glyph_id(c).0, 0);
             }
         }
@@ -343,7 +351,7 @@ mod tests {
 
     #[test]
     fn draw_keeps_design_advances_at_every_scale() {
-        let sample = "AV 61 FPS ↑↓←→ 1280×720 65° café…";
+        let sample = "AV 61 FPS ←→ 1280×720 65° café…";
         for scale in [0.82, 1.0, 1.375, 3.0] {
             let mut canvas = Canvas::new(Size::new(320.0, 64.0), scale, Rgb::default());
             for face in FACES {

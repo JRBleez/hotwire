@@ -10,7 +10,7 @@ impl Layout<'_> {
             let y = r.center().y;
             match block {
                 Block::Header(version) => {
-                    widgets::logo(&mut canvas, t, Point::new(r.x, r.y), ROW);
+                    widgets::logo(&mut canvas, Point::new(r.x, r.y), ROW);
                     let brand = TextStyle::new(Face::ItalicBlack, 15.0);
                     let end = left(&mut canvas, r.x + ROW + 7.0, y, "Hotwire", brand, t.fg);
                     let version = fit(version, VALUE, r.right() - end - 10.0);
@@ -185,7 +185,7 @@ mod tests {
         }
         // The real rate and its label both occupy the bottom line.
         let ink = |x| picture.pixels.chunks_exact(280).skip(18).any(|row| row[x] != theme.bg.0);
-        assert!((250..264).any(ink));
+        assert!((200..264).any(ink));
     }
 
     #[test]

@@ -3,15 +3,14 @@
 //! A theme may also be a full launcher theme string. The same scale applies to every view.
 
 use larp_overlay::perf::{Cpu, FrameGeneration, FrameWarp, Full, Lows, Pipelines};
-use larp_overlay::settings::{Control, Info, Row, Setting, Status, Tag};
+use larp_overlay::settings::{Control::{self, *}, Info, PadLook, Row, Setting, Status, Tag, Tip};
 use larp_overlay::{KeyHint, Limiter, Notice, PerfView, Picture, Pool, SettingsView, Theme, Vram};
 use std::error::Error;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::Path;
 
-const VERSION: &str = "0.7.8-beta.4";
-const TABS: [&str; 5] = ["Graphics", "Display", "Controls", "Key bindings", "Advanced"];
+const VERSION: &str = "0.8.3.97";
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -123,9 +122,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     perf.full = Some(Box::new(full));
     save("f9-everything", perf.draw(&theme, scale))?;
 
-    for (tab, name) in TABS.iter().enumerate() {
+    for page in pages() {
+        let name = if page.side == 3 { INNER[page.inner] } else { SIDE[page.side] };
         let file = format!("f10-{}", name.to_lowercase().replace(' ', "-"));
-        save(&file, settings(tab).draw(&theme, scale))?;
+        save(&file, view(page).draw(&theme, scale))?;
     }
     save("f10-graphics-blocked", blocked_frame_generation().draw(&theme, scale))?;
     Ok(())
@@ -134,17 +134,18 @@ fn main() -> Result<(), Box<dyn Error>> {
 /// DLSS frame generation picked in a session that did not load it, with the
 /// longest advice F10 gives.
 fn blocked_frame_generation() -> SettingsView {
-    let mut view = settings(0);
+    let mut view = view(pages().into_iter().find(|p| p.side == 1).unwrap());
     let selected = view.rows.iter()
         .position(|row| matches!(row, Row::Setting(s) if s.label == "Frame generation")).unwrap();
-    view.rows.insert(selected + 1, step("Frame generation type", "DLSS", 1, 4));
+    view.rows.insert(selected + 1, st("Frame generation type", "DLSS", 1, 4));
     for (row, value) in [(selected, "4x"), (selected + 1, "DLSS")] {
         let Row::Setting(setting) = &mut view.rows[row] else { unreachable!() };
-        setting.control = Control::Stepper { value: value.into(), index: 1, count: 4 };
+        setting.control = Stepper { value: value.into(), index: 1, count: 4 };
         setting.changed = true;
         setting.tag = Some(Tag { text: "Restart required".into(), warn: true });
     }
     view.selected = selected + 1;
+    view.tip = None;
     view.info = Info {
         title: "Frame generation type".into(),
         notice: Some("DLSS was not loaded when the game started. On RTX 20 and 30, turn on Unlock frame generation \
@@ -155,6 +156,7 @@ fn blocked_frame_generation() -> SettingsView {
             .map(|(name, value)| (name.into(), value.into())).into(),
         reset: true,
     };
+    view.waiting = 2;
     view.status = Some(Status { text: "Frame generation is not running.".into(), problem: true });
     view
 }
@@ -219,169 +221,84 @@ fn full() -> Full {
     }
 }
 
-fn group(title: &str) -> Row {
-    Row::Heading { title: title.into(), note: None, major: false }
-}
+fn h(t: &str) -> Row { Row::Heading { title: t.into(), note: None, major: false } }
+fn s(l: &str, c: Control) -> Row { Row::Setting(Setting { label: l.into(), control: c, changed: false, tag: None, help: false }) }
+fn st(l: &str, v: &str, i: usize, n: usize) -> Row { s(l, Stepper { value: v.into(), index: i, count: n }) }
+fn sl(l: &str, v: &str, f: f32) -> Row { s(l, Slider { value: v.into(), fraction: f }) }
+fn sw(l: &str, on: bool) -> Row { s(l, Switch(on)) }
+fn b(l: &str, t: &str) -> Row { s(l, Button(t.into())) }
+fn pad(l: &str, n: u8) -> Row { s(l, Pad { buttons: vec![n], look: PadLook::Xbox, listening: false }) }
+fn ch(mut r: Row) -> Row { if let Row::Setting(s) = &mut r { s.changed = true } r }
+fn re(mut r: Row, warn: bool) -> Row { if let Row::Setting(s) = &mut r { s.tag = Some(Tag { text: "After restart".into(), warn }) } r }
+struct Page { side: usize, inner: usize, lead: &'static str, rows: Vec<Row>, sel: usize, about: &'static str,
+    facts: Vec<(&'static str, &'static str)>, reset: bool, help: Vec<&'static str>, tip: Option<(&'static str, &'static str, Vec<(&'static str, &'static str)>)>, pad: bool, waiting: usize }
+const SIDE: [&str; 5] = ["Game", "Graphics", "Display", "Controls", "Advanced"];
+const INNER: [&str; 3] = ["Mouse and keyboard", "Controller", "DualSense"];
 
-fn setting(label: &str, control: Control) -> Row {
-    Row::Setting(Setting { label: label.into(), control, changed: false, tag: None })
-}
+fn pages() -> Vec<Page> { vec![
+ Page { side: 0, inner: 0, lead: "Back to the game, saves, restarting and leaving.", rows: vec![
+   b("Back to the game", "Resume"),
+   h("Saves"), b("Back up saves now", "Back up"), s("Last backup", Fixed("Today, 11:16 PM".into())),
+   h("Restart"), b("Restart the game", "Restart"),
+   h("Leave"), b("Quit to the launcher", "Quit"), b("Quit to the desktop", "Quit")],
+   sel: 0, about: "Closes this menu. F10 or Esc does the same.", facts: vec![], reset: false, help: vec![], tip: None, pad: false, waiting: 0 },
+ Page { side: 1, inner: 0, lead: "How the game looks and how much your graphics card does.", rows: vec![
+   h("Picture"), st("Picture level", "Sharp", 1, 3), ch(st("Upscaling", "DLSS", 1, 4)), ch(st("Upscaling mode", "Quality", 3, 6)),
+   ch(sl("Sharpness", "0.5", 0.5)), sw("Ray Reconstruction", false),
+   h("Smoothness"), st("Frame generation", "Off", 0, 4), st("NVIDIA Reflex", "On", 1, 3), sw("Smooth frame pacing", false),
+   h("Detail"), st("Texture quality", "Full", 2, 3), re(sw("16x anisotropic filtering", true), false), sl("Draw distance", "100%", 0.8)],
+   sel: 3, about: "Lower modes draw fewer pixels for a higher frame rate. Native draws at full resolution.",
+   facts: vec![("Applies", "Now"), ("Default", "Balanced")], reset: true,
+   help: vec!["Picture level", "Upscaling", "Upscaling mode", "Ray Reconstruction", "Frame generation", "NVIDIA Reflex", "Smooth frame pacing", "16x anisotropic filtering"],
+   tip: Some(("Ray Reconstruction", "Ray-traced reflections and shadows start out grainy. This uses AI to clean them up, so reflections look sharper and shimmer less.",
+     vec![("Needs", "An RTX card and DLSS"), ("Costs", "More video memory")])), pad: false, waiting: 0 },
+ Page { side: 3, inner: 0, lead: "Your keys are set in the launcher, on its Controls page.", rows: vec![
+   h("Mouse"), ch(sl("Aim sensitivity", "0.0022", 0.55)), sl("Weapon wheel sensitivity", "0.135", 0.43), sw("Invert Y axis", false), sw("Scroll wheel switches weapons", true),
+   h("Keyboard"), st("Sprint", "Hold", 3, 4), st("Button icons", "Auto", 0, 4),
+   h("Driving"), st("Camera auto-center", "Auto", 1, 3), st("Gas ramp", "500 ms", 2, 6),
+   h("Aircraft"), sw("Bumper yaw", false)],
+   sel: 1, about: "How far the view turns as you move the mouse. The [ and ] keys also change it while you play.", facts: vec![("Applies", "Now"), ("Default", "0.0015")], reset: true,
+   help: vec!["Button icons", "Camera auto-center", "Gas ramp", "Bumper yaw"],
+   tip: Some(("Gas ramp", "A key is either up or down, so W would floor the gas at once. This eases it in over the time you pick, for fewer burnouts.", vec![("Off", "Full gas at once")])), pad: false, waiting: 0 },
+ Page { side: 3, inner: 2, lead: "For PlayStation controllers.", rows: vec![
+   h("Triggers and vibration"), sl("Vibration strength", "100%", 0.8), sl("Trigger strength", "100%", 0.8), sw("Aim trigger", true), sw("Shoot trigger", true), sw("Gas and brake triggers", true),
+   h("Sound and light"), sw("Controller speaker", true), sl("Speaker volume", "80%", 0.8), sw("Phone calls on the speaker", true), sw("Light bar", true),
+   h("Touchpad"), sl("Touchpad sensitivity", "100%", 0.5)],
+   sel: 2, about: "How strongly the triggers push back when you aim, shoot and drive.", facts: vec![("Applies", "Now"), ("Default", "100%")], reset: false,
+   help: vec!["Trigger strength", "Aim trigger", "Shoot trigger", "Light bar"], tip: None, pad: true, waiting: 0 },
+ Page { side: 4, inner: 0, lead: "Console settings nobody tuned for PC. Change one at a time.", rows: vec![
+   h("Rendering"), st("Temporal anti-aliasing", "1", 1, 3), st("Motion blur strength", "1", 3, 6),
+   h("Shadows and ray tracing"), ch(st("Sun shadows", "3", 3, 4)), st("Local light shadows", "2", 2, 4), re(st("Ray-traced sun shadows", "1", 1, 3), false), re(st("Ray-tracing detail", "2", 2, 4), true),
+   h("Lighting and fog"), st("Global illumination", "2", 2, 4), st("Fog and light shafts", "2", 2, 4),
+   h("Water and reflections"), st("Water", "2", 2, 4), st("Reflections", "2", 2, 4)],
+   sel: 9, about: "Quality of light that bounces off surfaces.", facts: vec![("Applies", "Now"), ("Default", "2")], reset: false,
+   help: vec!["Temporal anti-aliasing", "Local light shadows", "Ray-traced sun shadows", "Ray-tracing detail", "Global illumination", "Fog and light shafts"],
+   tip: Some(("Global illumination", "Sunlight bounces off roads and walls and brightens the shade around them. Higher makes shaded streets and rooms look more natural.", vec![])), pad: true, waiting: 1 },
+]}
 
-fn step(label: &str, value: &str, index: usize, count: usize) -> Row {
-    setting(label, Control::Stepper { value: value.into(), index, count })
-}
-
-fn slider(label: &str, value: &str, fraction: f32) -> Row {
-    setting(label, Control::Slider { value: value.into(), fraction })
-}
-
-fn key(label: &str, text: &str) -> Row {
-    setting(label, Control::Key { text: text.into(), listening: false })
-}
-
-fn settings(tab: usize) -> SettingsView {
-    use Control::{Fixed, Switch};
-    let (rows, about, applies, default) = match TABS[tab] {
-        "Graphics" => (
-            vec![
-                group("Image quality"),
-                step("Upscaling", "DLSS", 1, 4),
-                step("Upscaling mode", "Quality", 3, 6),
-                Row::Setting(Setting {
-                    label: "Sharpness".into(),
-                    control: Control::Slider { value: "0.2".into(), fraction: 0.2 },
-                    changed: true,
-                    tag: None,
-                }),
-                step("Sharpening filter", "RCAS", 0, 3),
-                setting("Ray Reconstruction", Switch(false)),
-                group("Smoothness and response"),
-                step("Frame generation", "Off", 0, 4),
-                step("NVIDIA Reflex", "On", 1, 3),
-                setting("Reflex Frame Warp", Switch(false)),
-                group("Detail"),
-                step("Texture quality", "Full", 2, 3),
-                slider("Draw distance", "100%", 0.8),
-                slider("Pedestrian density", "100%", 0.8),
-                slider("Traffic density", "100%", 0.8),
-            ],
-            "Renders below your screen's resolution and rebuilds a sharp picture from it. \
-             TAAU is the game's own upscaler. DLSS needs an RTX GPU.",
-            "Now, the picture resets once", "DLSS",
-        ),
-        "Display" => (
-            vec![
-                group("Screen"),
-                step("Display mode", "Borderless", 1, 2),
-                setting("Resolution", Fixed("1920×1080".into())),
-                step("Frame rate limit", "120", 4, 5),
-                group("Brightness and HDR"),
-                slider("Gamma", "15", 0.5),
-                setting("HDR", Switch(false)),
-                group("Camera"),
-                setting("First-person view", Switch(false)),
-                group("Overlays"),
-                step("Performance overlay size", "100%", 1, 5),
-                step("Performance alerts", "Auto", 1, 3),
-            ],
-            "Alt+Enter switches between them while you play.", "Now", "Borderless",
-        ),
-        "Controls" => (
-            vec![
-                group("Mouse"),
-                slider("Aim sensitivity", "0.0020", 0.5),
-                slider("Weapon wheel sensitivity", "0.135", 3.0 / 7.0),
-                setting("Invert Y axis", Switch(false)),
-                setting("Scroll wheel switches weapons", Switch(true)),
-                group("Keyboard"),
-                step("Sprint input", "Tap", 0, 4),
-                setting("Extra PC keys", Switch(true)),
-                setting("Match controller layout", Switch(true)),
-                step("Button icons", "Auto", 0, 4),
-                group("Driving"),
-                setting("Keyboard vehicle controls", Switch(true)),
-                step("Camera auto-center", "Auto", 1, 3),
-                group("Controller"),
-                slider("Left stick sensitivity", "100%", 6.0 / 11.0),
-                step("Left stick response", "Linear", 0, 2),
-            ],
-            "The [ and ] keys also change this while you play.", "Now", "0.0020",
-        ),
-        "Key bindings" => (
-            vec![
-                group("On foot"),
-                key("Move forward", "W"),
-                key("Move backward", "S"),
-                key("Move left", "A"),
-                key("Move right", "D"),
-                key("Sprint / Confirm", "Shift, Enter"),
-                key("Jump / Climb", "Space, X"),
-                key("Crouch", "Ctrl"),
-                key("Look behind", "C, Mouse3"),
-                key("Dive underwater", "Ctrl"),
-                group("Combat"),
-                key("Fire", "Mouse1"),
-                key("Aim", "Mouse2"),
-                key("Reload / Cancel", "R, Backspace"),
-                key("Weapon wheel", "Tab"),
-                key("Take cover", "Q, Mouse5"),
-                group("Defaults"),
-                setting("Reset mouse and keyboard", Control::Button("Reset".into())),
-            ],
-            "Also accelerates. Click the key, then press the new one. Esc cancels.", "Now", "W",
-        ),
-        "Advanced" => (
-            vec![
-                group("Rendering"),
-                step("Temporal anti-aliasing", "1", 1, 3),
-                step("Motion blur strength", "1", 3, 6),
-                Row::Heading {
-                    title: "Engine overrides".into(),
-                    note: Some("Console settings that were never tested on PC. Some do nothing, \
-                                and some can break the picture.".into()),
-                    major: true,
-                },
-                group("Shadows and ray tracing"),
-                step("Sun shadows", "2", 2, 4),
-                step("Local light shadows", "2", 2, 4),
-                setting("Ray-traced sun shadows", Switch(true)),
-                group("Lighting and fog"),
-                step("Global illumination", "2", 2, 4),
-                step("Fog and light shafts", "2", 2, 4),
-                group("Water and reflections"),
-                step("Water", "2", 2, 4),
-                step("Reflections", "2", 2, 4),
-                step("Mirrors", "2", 2, 4),
-            ],
-            "Smooths jagged edges by blending several frames.", "Now", "1",
-        ),
-        _ => unreachable!(),
-    };
-    let Row::Setting(first) = &rows[1] else { unreachable!() };
-    let info = Info {
-        title: first.label.clone(),
-        notice: None,
-        about: about.into(),
-        facts: vec![("Applies".into(), applies.into()), ("Default".into(), default.into())],
-        reset: false,
-    };
+fn view(mut p: Page) -> SettingsView {
+    let find = |name: &str| p.rows.iter().position(|r| matches!(r, Row::Setting(s) if s.label == name)).expect(name);
+    let Row::Setting(on) = &p.rows[p.sel] else { panic!() };
+    let info = Info { title: on.label.clone(), notice: None, about: p.about.into(), facts: p.facts.iter().map(|(a, b)| ((*a).into(), (*b).into())).collect(), reset: p.reset };
+    let press = matches!(on.control, Button(_) | Pad { .. });
+    let k = |a: &'static str, b: &'static str| if p.pad { a } else { b };
+    let mut hints = vec![if p.pad { hint(&["LB", "RB"], "Section") } else { hint(&["Tab"], "Section") }];
+    if p.side == 3 { hints.push(if p.pad { hint(&["LT", "RT"], "Tab") } else { hint(&["Q", "E"], "Tab") }); }
+    hints.push(if press { hint(&[k("A", "Enter")], "Choose") } else if p.pad { hint(&["D-pad"], "Change") } else { hint(&["Left", "Right"], "Change") });
+    if !p.help.is_empty() { hints.push(hint(&[k("X", "H")], "What's this?")); }
+    if p.reset { hints.push(hint(&[k("Y", "R")], "Reset")); }
+    let tip = p.tip.as_ref().map(|(n, w, f)| Tip {
+        row: find(n), text: (*w).into(), facts: f.iter().map(|(a, b)| ((*a).into(), (*b).into())).collect(),
+    });
+    for row in &mut p.rows {
+        if let Row::Setting(s) = row { s.help = p.help.contains(&s.label.as_str()) }
+    }
     SettingsView {
-        version: VERSION.into(),
-        tabs: TABS.map(String::from).into(),
-        tab,
-        limiter: Some(limiter()),
-        fps: Some(62.0),
-        vram: Some(vram()),
-        rows,
-        selected: 1,
-        scroll: 0.0,
-        info,
-        status: None,
-        hints: vec![
-            hint(&["↑", "↓"], "Move"), hint(&["←", "→"], "Change"),
-            hint(&["Tab"], "Next tab"), hint(&["F10"], "Hide"),
-        ],
-        hover: None,
+        version: VERSION.into(), tabs: SIDE.map(String::from).into(), tab: p.side,
+        inner: if p.side == 3 { INNER.map(String::from).into() } else { vec![] }, inner_tab: p.inner,
+        lead: p.lead.into(), waiting: p.waiting, close: k("B", "Esc").into(),
+        limiter: Some(limiter()), fps: Some(62.0), vram: Some(vram()),
+        rows: p.rows, selected: p.sel, info, tip, hints, ..Default::default()
     }
 }
 

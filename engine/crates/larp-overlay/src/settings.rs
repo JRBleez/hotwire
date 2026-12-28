@@ -14,13 +14,23 @@ mod layout;
 mod tests;
 
 /// The panel's size; it is always the same.
-pub const SIZE: Size = Size::new(1060.0, 630.0);
+pub const SIZE: Size = Size::new(1200.0, 664.0);
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct SettingsView {
     pub version: String,
+    /// The pages in the sidebar, and the open one.
     pub tabs: Vec<String>,
     pub tab: usize,
+    /// Tabs inside the open page, if it has any, and the open one.
+    pub inner: Vec<String>,
+    pub inner_tab: usize,
+    /// What the page is for, under its title.
+    pub lead: String,
+    /// How many saved changes wait for a restart.
+    pub waiting: usize,
+    /// The key or button that closes the menu.
+    pub close: String,
     pub limiter: Option<Limiter>,
     pub fps: Option<f32>,
     pub vram: Option<Vram>,
@@ -30,6 +40,8 @@ pub struct SettingsView {
     /// How far the list is scrolled, in design units.
     pub scroll: f32,
     pub info: Info,
+    /// What a row's "?" says, while it is open.
+    pub tip: Option<Tip>,
     /// What just happened: "Upscaling mode: Balanced".
     pub status: Option<Status>,
     pub hints: Vec<KeyHint>,
@@ -50,8 +62,20 @@ pub struct Setting {
     pub control: Control,
     /// Differs from its default.
     pub changed: bool,
-    /// "Next start", "Environment".
+    /// "After restart", "Environment".
     pub tag: Option<Tag>,
+    /// Has a "?" that explains it.
+    pub help: bool,
+}
+
+/// The bubble beside a row's "?".
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Tip {
+    /// The index in [`SettingsView::rows`].
+    pub row: usize,
+    pub text: String,
+    /// "Needs" "An RTX card".
+    pub facts: Vec<(String, String)>,
 }
 
 /// A short note beside a setting's label.
@@ -105,7 +129,13 @@ pub struct Status {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Target {
     Tab(usize),
+    /// A tab inside the page.
+    Inner(usize),
     Close,
+    /// Restart now, in the footer.
+    Restart,
+    /// A setting's "?".
+    Help(usize),
     /// A setting's row, beside its control.
     Row(usize),
     Previous(usize),

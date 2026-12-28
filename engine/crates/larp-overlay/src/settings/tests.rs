@@ -3,7 +3,7 @@ use super::*;
 use crate::{text::{fit, measure}, widgets, Rect};
 
 fn setting(label: &str, control: Control) -> Row {
-    Row::Setting(Setting { label: label.into(), control, changed: false, tag: None })
+    Row::Setting(Setting { label: label.into(), control, changed: false, tag: None, help: false })
 }
 
 fn page() -> SettingsView {
@@ -25,10 +25,8 @@ fn page() -> SettingsView {
     rows.extend(vec![setting("Sun shadows", Control::Switch(true)); 12]);
     SettingsView {
         version: "0.7.8".into(),
-        tabs: ["Graphics", "Display", "Controls", "Key bindings", "Controller", "Advanced"].map(String::from).into(),
-        tab: 0,
-        limiter: None,
-        fps: None,
+        tabs: ["Game", "Graphics", "Display", "Controls", "Advanced"].map(String::from).into(),
+        tab: 1,
         vram: Some(Vram::default()),
         rows,
         selected: 1,
@@ -40,9 +38,7 @@ fn page() -> SettingsView {
             facts: vec![("Applies".into(), "Next start".into()), ("Default".into(), "On".into())],
             reset: true,
         },
-        status: None,
-        hints: vec![],
-        hover: None,
+        ..Default::default()
     }
 }
 
@@ -53,23 +49,74 @@ fn control(view: &SettingsView, index: usize) -> Rect {
     control_rect(&setting.control, row.center().y)
 }
 
-/// The menu has no tab bar that scrolls: every tab, so also the open one, is
-/// whole in it, at every size of the menu, as the whole panel is scaled.
+/// Every page's name is whole in the sidebar, above the live numbers, and the tabs inside a page
+/// are whole left of the card.
 #[test]
-fn every_tab_is_whole_beside_the_others() {
+fn every_page_and_tab_is_whole() {
     let mut view = page();
-    for count in [5, view.tabs.len()] {
-        view.tabs.truncate(count.max(5));
-        for (i, rect) in tabs(&view) {
-            let name = measure(&view.tabs[i], TAB);
-            assert!(rect.width >= name + 20.0, "{}: {} of {name}", view.tabs[i], rect.width);
-            assert!(rect.right() <= CLOSE.x);
-            // The name is not shortened, and its slab goes around it.
-            assert_eq!(fit(&view.tabs[i], TAB, rect.inset(5.0).width), view.tabs[i]);
-            assert!(slab(rect).width >= name + 12.0);
-        }
-        view = page();
+    let mut top = LOGO.bottom();
+    for (i, rect) in tabs(&view) {
+        let room = rect.width - 52.0;
+        assert_eq!(fit(&view.tabs[i], NAV, room), view.tabs[i]);
+        assert!(rect.y >= top && rect.bottom() < STATS.y && rect.right() < SIDEBAR.right());
+        assert_eq!(view.target(rect.center()), Some(Target::Tab(i)));
+        top = rect.bottom();
     }
+    assert!(inner_bar(&view).is_none());
+    let plain = list_rect(&view);
+    view.inner = ["Mouse and keyboard", "Controller", "DualSense"].map(String::from).into();
+    let bar = inner_bar(&view).unwrap();
+    assert!(list_rect(&view).y > bar.bottom() && list_rect(&view).y > plain.y);
+    for (i, rect) in inner(&view) {
+        assert!(rect.width >= measure(&view.inner[i], INNER_TAB) + 20.0);
+        assert!(bar.contains(rect.center()) && rect.right() <= list_rect(&view).right());
+        assert_eq!(view.target(rect.center()), Some(Target::Inner(i)));
+    }
+}
+
+/// A "?" is its own target, its bubble stays in the panel wherever the row is, and what the
+/// bubble covers can't be pressed through it.
+#[test]
+fn a_tooltip_stands_by_its_row_and_covers_what_is_under_it() {
+    let mut view = page();
+    for row in &mut view.rows {
+        if let Row::Setting(s) = row { s.help = true }
+    }
+    let text = "What the setting does, in plain words, for someone who has not met it before. ".repeat(3);
+    for row in 0..view.rows.len() {
+        let Row::Setting(s) = &view.rows[row] else { continue };
+        let s = s.clone();
+        view.tip = None;
+        view.scroll = view.scroll_to(row);
+        let bounds = control(&view, row);
+        let mark = label(&s, bounds).help.unwrap();
+        assert_eq!(view.target(mark.center()), Some(Target::Help(row)));
+        assert!(mark.right() < bounds.x);
+        view.tip = Some(Tip { row, text: text.clone(), facts: vec![("Needs".into(), "An RTX card".into())] });
+        let bubble = Bubble::new(&view).unwrap();
+        assert!(bubble.rect.y > 0.0 && bubble.rect.bottom() < FOOT.y && bubble.rect.right() < SIZE.width);
+        assert_eq!(bubble.lines.join(" "), text.trim());
+        assert!(!bubble.rect.contains(mark.center()));
+        assert_eq!(view.target(bubble.rect.center()), None);
+        assert_eq!(view.target(mark.center()), Some(Target::Help(row)));
+    }
+    // Scrolled away, it is gone.
+    view.tip = Some(Tip { row: 1, text, facts: vec![] });
+    view.scroll = view.scroll_most();
+    assert!(Bubble::new(&view).is_none());
+}
+
+#[test]
+fn restart_now_is_there_only_while_changes_wait() {
+    let mut view = page();
+    assert!(restart(&view).is_none());
+    for waiting in [1, 12] {
+        view.waiting = waiting;
+        let button = restart(&view).unwrap();
+        assert!(FOOT.contains(button.center()) && button.right() < SIZE.width / 2.0);
+        assert_eq!(view.target(button.center()), Some(Target::Restart));
+    }
+    assert_eq!(view.target(Point::new(SIZE.width - 30.0, FOOT.center().y)), None);
 }
 
 /// A row of controller buttons is as wide as its pictures, says so when it has
@@ -92,18 +139,12 @@ fn a_pad_row_shows_its_buttons_and_is_pressed_like_a_key() {
 #[test]
 fn pointer_hits_controls_before_their_rows() {
     let view = page();
-    let mut right = LOGO.right();
-    for (i, rect) in tabs(&view) {
-        assert!(rect.x >= right && rect.right() <= CLOSE.x);
-        assert!(measure(&view.tabs[i], TAB) <= rect.inset(5.0).width);
-        assert_eq!(view.target(rect.center()), Some(Target::Tab(i)));
-        right = rect.right();
-    }
+    let list = list_rect(&view);
     let step = widgets::stepper_parts(control(&view, 1));
     let card = InfoCard::new(&view);
     assert_eq!(card.about.len(), 8);
     assert_eq!(card.fact_count, view.info.facts.len());
-    assert!(card.rect.y > VRAM.bottom());
+    assert!(card.rect.x > track(&view).right());
     assert!(card.rect.bottom() < FOOT.y);
     assert!(card.rect.contains(card.reset.unwrap().center()));
     for (bounds, expected) in [
@@ -122,8 +163,8 @@ fn pointer_hits_controls_before_their_rows() {
         assert!(bounds.height >= 24.0);
         assert_eq!(view.target(bounds.center()), Some(expected));
     }
-    assert_eq!(view.target(Point::new(-1.0, LIST.y)), None);
-    assert_eq!(view.target(Point::new(LABEL_X, LIST.y + 16.0)), None);
+    assert_eq!(view.target(Point::new(-1.0, list.y)), None);
+    assert_eq!(view.target(Point::new(LABEL_X, list.y + 16.0)), None);
 }
 
 #[test]
@@ -133,14 +174,16 @@ fn long_values_leave_room_for_the_label_tag_and_dot() {
         control: Control::Fixed("1920×1080".into()),
         changed: true,
         tag: Some("Environment".into()),
+        help: true,
     };
     let bounds = control_rect(&setting.control, 0.0);
     assert_eq!(label(&setting, bounds).text, setting.label);
     setting.label = setting.label.repeat(4);
     let shortened = label(&setting, bounds);
     assert!(shortened.text.ends_with('…'));
-    assert!(shortened.tag.unwrap().right() < shortened.dot.unwrap().x);
-    assert!(shortened.dot.unwrap().x + DOT_RADIUS < bounds.x);
+    assert!(shortened.help.unwrap().right() < shortened.dot.unwrap().x - DOT_RADIUS);
+    assert!(shortened.dot.unwrap().x + DOT_RADIUS < shortened.tag.unwrap().x);
+    assert!(shortened.tag.unwrap().right() < bounds.x);
     let mut view = page();
     let track = control(&view, 3);
     if let Row::Setting(s) = &mut view.rows[3] {
@@ -157,7 +200,7 @@ fn a_notice_stays_whole_and_never_pushes_the_facts_or_reset_out() {
     view.info.title = "Frame generation type".into();
     view.info.notice = Some(notice.into());
     view.info.facts = ["Applies", "Generating now", "Ready now", "Default"].map(|f| (f.into(), "FSR".into())).into();
-    for (about, shown) in [("Short.".to_owned(), true), ("A long description. ".repeat(12), false)] {
+    for (about, shown) in [("Short.".to_owned(), true), ("A long description. ".repeat(60), false)] {
         view.info.about = about;
         let card = InfoCard::new(&view);
         assert_eq!(card.notice.join(" "), notice);
@@ -186,19 +229,21 @@ fn a_notice_stays_whole_and_never_pushes_the_facts_or_reset_out() {
 #[test]
 fn partial_rows_only_receive_hits_inside_the_clip() {
     let mut view = page();
+    let list_area = list_rect(&view);
     let switch = control(&view, 2).center();
-    view.scroll = switch.y - LIST.y;
-    assert_eq!(view.target(Point::new(switch.x, LIST.y - 1.0)), None);
-    assert_eq!(view.target(Point::new(switch.x, LIST.y + 1.0)), Some(Target::Switch(2)));
+    view.scroll = switch.y - list_area.y;
+    assert_eq!(view.target(Point::new(switch.x, list_area.y - 1.0)), None);
+    assert_eq!(view.target(Point::new(switch.x, list_area.y + 1.0)), Some(Target::Switch(2)));
     let bottom = control(&view, 12).center();
-    view.scroll += bottom.y - LIST.bottom();
-    assert_eq!(view.target(Point::new(bottom.x, LIST.bottom() - 1.0)), Some(Target::Switch(12)));
-    assert_eq!(view.target(Point::new(bottom.x, LIST.bottom())), None);
+    view.scroll += bottom.y - list_area.bottom();
+    assert_eq!(view.target(Point::new(bottom.x, list_area.bottom() - 1.0)), Some(Target::Switch(12)));
+    assert_eq!(view.target(Point::new(bottom.x, list_area.bottom())), None);
 }
 
 #[test]
 fn drag_continues_outside_the_control_and_clamps_at_either_end() {
     let mut view = page();
+    let track = track(&view);
     let x = control(&view, 3).center().x;
     let before = Point::new(-100.0, -100.0);
     let after = Point::new(SIZE.width + 100.0, SIZE.height + 100.0);
@@ -211,12 +256,13 @@ fn drag_continues_outside_the_control_and_clamps_at_either_end() {
     view.scroll *= 0.4;
     let thumb = List::new(&view).thumb().unwrap();
     assert!((view.scroll_at(thumb.center()) - view.scroll).abs() < 0.001);
-    assert!(matches!(view.target(Point::new(TRACK.x + 0.5, thumb.y)), Some(Target::Scrollbar(_))));
+    assert!(matches!(view.target(Point::new(track.x + 0.5, thumb.y)), Some(Target::Scrollbar(_))));
 }
 
 #[test]
 fn navigation_keeps_each_row_and_its_heading_visible() {
     let mut view = page();
+    let list_area = list_rect(&view);
     let most = view.scroll_most();
     for start in [0.0, most * 0.5, most] {
         for i in 0..view.rows.len() {
@@ -224,10 +270,10 @@ fn navigation_keeps_each_row_and_its_heading_visible() {
             view.scroll = view.scroll_to(i);
             let list = List::new(&view);
             let (_, rect, _) = list.visible_rows().find(|(n, _, _)| *n == i).unwrap();
-            assert!(rect.y >= LIST.y && rect.bottom() <= LIST.bottom());
+            assert!(rect.y >= list_area.y && rect.bottom() <= list_area.bottom());
             if i > 0 && matches!(view.rows[i - 1], Row::Heading { .. }) {
                 let (_, heading, _) = list.visible_rows().find(|(n, _, _)| *n == i - 1).unwrap();
-                assert!(heading.y >= LIST.y);
+                assert!(heading.y >= list_area.y);
             }
             assert_eq!(view.scroll_to(i), view.scroll);
         }
@@ -240,17 +286,18 @@ fn navigation_keeps_each_row_and_its_heading_visible() {
 #[test]
 fn empty_page_has_no_scroll_or_row_targets() {
     let mut view = page();
+    let track = track(&view);
     view.rows.clear();
     view.tabs.clear();
     view.info = Info::default();
     view.vram = None;
     view.scroll = 100.0;
     assert_eq!(view.scroll_most(), 0.0);
-    assert_eq!(view.scroll_at(TRACK.center()), 0.0);
+    assert_eq!(view.scroll_at(track.center()), 0.0);
     assert_eq!(view.scroll_to(0), 0.0);
-    assert_eq!(view.slider_fraction(0, LIST.center()), 0.0);
-    assert_eq!(view.target(LIST.center()), None);
-    assert_eq!(view.target(TRACK.center()), None);
+    assert_eq!(view.slider_fraction(0, list_rect(&view).center()), 0.0);
+    assert_eq!(view.target(list_rect(&view).center()), None);
+    assert_eq!(view.target(track.center()), None);
     assert_eq!(view.target(LOGO.center()), None);
     let picture = view.draw(&Theme::EMBER, 1.0);
     assert_eq!(picture.width, SIZE.width as u32);

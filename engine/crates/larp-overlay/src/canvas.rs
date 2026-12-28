@@ -113,6 +113,68 @@ impl Canvas {
         }
     }
 
+    /// Hotwire: a soft light, strongest at `at`, fading out over `reach` (across, down).
+    pub fn glow(&mut self, at: Point, reach: Size, colour: Rgb, strength: f32) {
+        let s = self.scale;
+        for y in self.rows.clone() {
+            for x in self.columns.clone() {
+                let dx = ((x as f32 + 0.5) / s - at.x) / reach.width;
+                let dy = ((y as f32 + 0.5) / s - at.y) / reach.height;
+                let d = dx * dx + dy * dy;
+                if d < 1.0 {
+                    let i = y as usize * self.width as usize + x as usize;
+                    let a = f32::from(self.alpha[i]) / 255.0;
+                    let k = (1.0 - d) * (1.0 - d) * strength;
+                    // A little noise keeps dark gradients from banding.
+                    let n = ((x.wrapping_mul(1973) ^ y.wrapping_mul(9277)).wrapping_mul(26699) >> 8 & 255) as f32 / 255.0 - 0.5;
+                    for c in 0..3 {
+                        let from = f32::from(self.pixels[i][c]);
+                        let to = f32::from(colour.0[c]) * a;
+                        self.pixels[i][c] = (from + (to - from) * k + n).round().clamp(0.0, 255.0) as u8;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Hotwire: a square picture of straight RGBA pixels, `side` pixels a side, drawn into `rect`.
+    pub fn image(&mut self, rect: Rect, rgba: &[u8], side: usize) {
+        if side == 0 || rgba.len() != side * side * 4 || rect.width <= 0.0 || rect.height <= 0.0 {
+            return;
+        }
+        let s = self.scale;
+        let (left, top) = (rect.x * s, rect.y * s);
+        let step = (side as f32 / (rect.width * s), side as f32 / (rect.height * s));
+        for y in self.rows.start.max(top.floor() as i32)..self.rows.end.min((rect.bottom() * s).ceil() as i32) {
+            for x in self.columns.start.max(left.floor() as i32)..self.columns.end.min((rect.right() * s).ceil() as i32) {
+                // The mean of the picture's pixels this one covers.
+                let span = |at: f32, step: f32| {
+                    let from = (at * step).max(0.0);
+                    let to = ((at + 1.0) * step).min(side as f32);
+                    (from, to.max(from))
+                };
+                let (x0, x1) = span(x as f32 - left, step.0);
+                let (y0, y1) = span(y as f32 - top, step.1);
+                let (mut sum, mut cover) = ([0.0_f32; 3], 0.0_f32);
+                for v in y0 as usize..(y1.ceil() as usize).min(side) {
+                    for u in x0 as usize..(x1.ceil() as usize).min(side) {
+                        let area = overlap(x0, x1, u as f32) * overlap(y0, y1, v as f32);
+                        let p = &rgba[(v * side + u) * 4..][..4];
+                        let a = area * f32::from(p[3]) / 255.0;
+                        cover += a;
+                        for c in 0..3 {
+                            sum[c] += f32::from(p[c]) * a;
+                        }
+                    }
+                }
+                if cover > 0.0 {
+                    let colour = Rgb(sum.map(|v| (v / cover).round().clamp(0.0, 255.0) as u8));
+                    self.blend(x, y, colour, (cover / (step.0 * step.1)).min(1.0));
+                }
+            }
+        }
+    }
+
     pub fn scale(&self) -> f32 {
         self.scale
     }
