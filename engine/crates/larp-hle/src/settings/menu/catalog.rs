@@ -125,9 +125,8 @@ const HOTWIRE_PICTURE: Group = group("Picture", &[Item::Control(Id::Picture)]);
 /// Hotwire: launch options of the launcher's (`hotwire_game`), under Screen.
 const HOTWIRE_SYNC: Group = group("", &[Item::Control(Id::VSync), Item::Control(Id::Tearing)]);
 
-/// What the DualSense tab says at its top while no PlayStation controller is
-/// connected.
-pub(super) const FOR_PLAYSTATION: &str = "For PlayStation controllers.";
+/// Under the DualSense tab's title while no PlayStation controller is connected.
+pub(super) const FOR_PLAYSTATION: &str = "For PlayStation controllers. None is connected right now.";
 
 /// What only PlayStation controllers have. The text of what a PS4 controller
 /// can use too says so; the rest needs a DualSense.
@@ -540,7 +539,7 @@ options! {
     EXPERIMENTAL("Experimental") {
         "neural_rendering" => row("Neural Rendering",
             "DLSS 5 lighting for RTX GPUs. Needs Windows and an upscaler. Uses a lot of GPU power and VRAM. \
-             Download the runtimes on the launcher's System page first."),
+             Download its files on the launcher's Mods & DLLs page first."),
         "neural_rendering_scale" => row("Neural Rendering resolution",
             "Lower values reduce GPU work and soften fine detail. Your display resolution stays the same.")
             .slider().when(|v| v("neural_rendering") > 0.0),
@@ -853,7 +852,7 @@ pub(super) fn choice(key: &str, text: &'static str) -> Cow<'static, str> {
         (_, "medium") => "Medium",
         (_, "high") => "High",
         (_, "ultra") => "Ultra",
-        (key, _) if key.starts_with("controller_") => return capital(text).into(),
+        (key, _) if key.starts_with("controller_") || key.starts_with("counter_") => return capital(text).into(),
         _ => text,
     })
 }

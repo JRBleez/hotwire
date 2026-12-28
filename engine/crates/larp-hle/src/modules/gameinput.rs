@@ -1124,7 +1124,7 @@ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32, chord: bool) -> u32 {
 
 #[test]
 fn menu_page_and_reset_shortcuts() {
-    use crate::settings::{NEXT_PAGE, PREV_PAGE, RESET};
+    use crate::settings::{HELP, NEXT_INNER, NEXT_PAGE, PREV_INNER, PREV_PAGE, RESET};
     let held = |buttons, vks: &[u8]| {
         let keys: Vec<_> = vks.iter().map(|&virtual_key| KeyState { virtual_key, ..Default::default() }).collect();
         menu_held(&PadState { buttons, ..Default::default() }, &keys, 0, false)
@@ -1149,8 +1149,14 @@ fn menu_page_and_reset_shortcuts() {
         assert_eq!(held(0, &[]), 0);
         assert_eq!(held(0, &[0x09]), NEXT_PAGE);
     }
-    assert_eq!(held(0, &[0x2E]), RESET);
-    assert_eq!(held(X, &[]), RESET);
+    // Hotwire: R and Y reset, H and X explain, Q / E and the triggers turn the tabs inside a page.
+    assert_eq!([held(0, &[0x2E]), held(0, &[0x52]), held(Y, &[])], [RESET; 3]);
+    assert_eq!([held(0, &[0x48]), held(X, &[])], [HELP; 2]);
+    assert_eq!([held(0, &[0x51]), held(0, &[0x45])], [PREV_INNER, NEXT_INNER]);
+    let pad = PadState { left_trigger: 1.0, ..Default::default() };
+    assert_eq!(menu_held(&pad, &[], 0, false), PREV_INNER);
+    let pad = PadState { right_trigger: 1.0, ..Default::default() };
+    assert_eq!(menu_held(&pad, &[], 0, false), NEXT_INNER);
 }
 
 #[test]

@@ -1,4 +1,12 @@
-## What's new in 0.8.3.97
+## What's new in VERSION
+
+**A new in-game menu (F10)**
+
+- **Our own design.** Pages in a sidebar like the launcher's, with your frame rate, video memory and what holds the game back always in sight.
+- **Game page first.** Resume, back up your saves, restart, quit to the launcher or quit to the desktop.
+- **Tooltips.** Settings whose name doesn't explain itself have a **?** in plain words. Rest the mouse on it, or press H (X on a controller).
+- **Controls in one place.** Mouse and keyboard, Controller and DualSense are tabs of one page.
+- **V-Sync and tearing** are in the menu now, and it tells you when a change waits for a restart, with a Restart now button.
 
 **Controls**
 
@@ -17,14 +25,14 @@
 **The launcher**
 
 - **A cleaner change log.** After an update, Hotwire shows only what's new, and whether you're on a stable release or a test build.
-- **Updates page.** Hotwire, its launcher and its engine each show the installed and newest version.
+- **Updates page.** One card shows your version and the newest.
 - **Test builds.** Turn on Get test builds on the Updates page (Advanced) to try changes early.
 - **Frame rate limits** of 144, 165 and 240.
 - While you play, minimizing Hotwire sends it back to the system tray.
 
 **Fixes**
 
-- A setting changed in the F10 menu could, very rarely, jump back to its old value.
+- A setting changed in the F10 menu could now and then jump back or not be saved.
 
 **Help finish the controls**
 

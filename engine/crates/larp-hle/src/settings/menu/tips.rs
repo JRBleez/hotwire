@@ -113,7 +113,7 @@ fn option(key: &str) -> Option<Tip> {
             &[("Needs", "DLSS, FSR or XeSS"), ("Costs", "A little input delay")],
         ),
         "frame_generator" => with(
-            "Whose technology draws the extra frames. Auto picks the best one your card can run.",
+            "Whose technology draws the extra frames. DLSS looks best where the card can run it.",
             &[("DLSS", "RTX 40 and 50"), ("FSR and XeSS", "Any card")],
         ),
         "reflex" => with(
@@ -202,10 +202,12 @@ fn option(key: &str) -> Option<Tip> {
         ),
         // DualSense
         "controller_connection" => say(
-            "How Hotwire talks to the controller. Auto takes the cable when one is plugged in, which gives it every feature.",
+            "Auto uses the cable while it is plugged in and Bluetooth otherwise. Set to USB, there are no fine vibrations or \
+             speaker sounds without the cable.",
         ),
         "controller_haptics_boost" => say(
-            "Haptics are the DualSense's fine vibrations: rain, engines, footsteps. This makes them stronger.",
+            "Haptics are the DualSense's fine vibrations. This makes them stronger than on PS5, up to about an Xbox pad's \
+             rumble at Max.",
         ),
         "controller_trigger_strength" => say(
             "The DualSense's triggers can push back at your fingers, as a real trigger or pedal does. This sets how hard, \
@@ -214,15 +216,15 @@ fn option(key: &str) -> Option<Tip> {
         "controller_trigger_aim" | "controller_trigger_shoot" | "controller_trigger_brake" | "controller_trigger_gas" => {
             say("The push-back for this one action. Left alone, it goes with Trigger strength.")
         }
-        "controller_trigger_stiffness" => say("How far into the pull the push-back starts to feel hard."),
-        "controller_speaker" => say("Plays some sounds, such as phone calls, from the little speaker in the controller."),
+        "controller_trigger_stiffness" => say("A steady push-back on both triggers all the time, on top of what the game does. Uses more battery."),
+        "controller_speaker" => say("Plays the phone, GPS and police radio from the little speaker in the controller, your normal speakers, or both."),
         "controller_cop_scanner" => say("Police radio chatter from the controller's speaker while you are wanted."),
         "controller_light_bar" => say(
-            "The glowing strips beside the touchpad. They can follow the game, such as police lights while you are wanted, \
-             or keep one colour.",
+            "The glowing strips beside the touchpad flash red and blue while the police chase you. Off keeps your own \
+             colour on all the time.",
         ),
         "controller_wanted_stars" => say("Shows your wanted level on the controller's small player lights."),
-        "controller_touchpad" => say("What the touchpad does: move a pointer like a laptop's, swipe for actions, or nothing."),
+        "controller_touchpad" => say("On the map, one finger moves it and two zoom it. While you play, a swipe can press a button of your choice, below."),
         // Advanced
         "scaling_mode" => say(
             "How much of the full picture the game draws before its own upscaler fills in the rest. 1/1 is all of it.",

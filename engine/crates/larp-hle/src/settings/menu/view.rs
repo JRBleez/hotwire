@@ -49,10 +49,6 @@ pub(super) fn build(s: &mut State) -> SettingsView {
     let page = s.menu.page;
     let mut rows = Vec::new();
     let mut items = Vec::new();
-    if Tab::ALL[page] == Tab::DualSense && !s.menu.playstation {
-        rows.push(Row::Heading { title: catalog::FOR_PLAYSTATION.into(), note: None, major: false });
-        items.push(None);
-    }
     for group in catalog::groups(Tab::ALL[page]) {
         let mut entries = group.items.iter().copied().filter(|&item| visible(s, item)).peekable();
         if entries.peek().is_none() && !group.major {
@@ -91,7 +87,10 @@ pub(super) fn build(s: &mut State) -> SettingsView {
         tab: section,
         inner: if tabs.len() > 1 { tabs.iter().map(|t| t.inner_name().to_owned()).collect() } else { Vec::new() },
         inner_tab: catalog::inner(page),
-        lead: Tab::ALL[page].lead().into(),
+        lead: match Tab::ALL[page] {
+            Tab::DualSense if !s.menu.playstation => catalog::FOR_PLAYSTATION,
+            tab => tab.lead(),
+        }.into(),
         waiting: waiting(s),
         close: if s.menu.pad { pad_name(s, "B", "Circle") } else { "Esc" }.into(),
         tip,
