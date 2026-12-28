@@ -244,10 +244,10 @@ fn option(key: &str) -> Option<Tip> {
             &[("Costs", "Frame rate")],
         ),
         "rt_local_shadows" => with(
-            "The same for street lamps, headlights and lights indoors.",
+            "Traces the light of street lamps, headlights and lights indoors for real, so their shadows go soft with distance.",
             &[("Costs", "Frame rate, most at night")],
         ),
-        "rt_lod_light_shadows" => say("Ray-traced shadows for lights that are far away, too."),
+        "rt_lod_light_shadows" => say("Gives lights that are far away ray-traced shadows, too."),
         "rt_dynamic_shadows" => say("Ray-traced shadows for things that move: people, cars, doors."),
         "bvh_quality" => say(
             "Ray tracing uses a simple copy of the world to bounce light around. A more detailed copy gives truer \
