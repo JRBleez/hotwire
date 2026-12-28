@@ -24,15 +24,15 @@
 
 **Plays like a PC game**
 
-- **Keys for every situation.** On foot, driving, flying, menus, shops and the weapon wheel each have their own binds,
-  so W can walk and Up can be the gas.
+- **Keys for every situation.** On foot, driving, flying, swimming, the parachute, menus, shops and the weapon wheel
+  each have their own binds, so W can walk and Up can be the gas.
 - **A key editor that warns you.** Two slots an action, search, and any key, mouse button or wheel. If a key is already
   taken, choose to swap, take it or keep both, and Hotwire points out binds that get in each other's way.
 - **Layouts to start from.** Hotwire's own, GTA V Classic, GTA V / FiveM, and one that uses every button on a G502.
   Your own keys are saved before any layout replaces them.
 - **A native mouse.** Point and click in the pause menu, Settings, the map and shops. The pointer never appears while
   you play with a controller.
-- **The right button prompts** for whatever you're holding, controller or keyboard.
+- **The right button prompts** for whatever you're holding. On a keyboard they name your own keys, and change when you do.
 
 **Looks right, runs right**
 
@@ -52,7 +52,7 @@
 
 ## Screenshots
 
-Hotwire's own pages, shown with sample data.
+Hotwire's own pages and in-game menu, shown with sample data.
 
 <table>
   <tr>
@@ -73,11 +73,11 @@ Hotwire's own pages, shown with sample data.
   </tr>
   <tr>
     <td><img src="docs/images/tools.png" alt="Tools: PC check and screens"></td>
-    <td><img src="docs/images/play.png" alt="Play"></td>
+    <td><img src="docs/images/f10-menu.png" alt="The F10 menu"></td>
   </tr>
   <tr>
     <td align="center">PC check and screens</td>
-    <td align="center">Play, quick options and Steam</td>
+    <td align="center">The in-game menu (F10)</td>
   </tr>
 </table>
 
@@ -108,9 +108,10 @@ are recommended.
 
 GTA VI switches between dozens of control situations, and Hotwire is still learning the rare ones. It asks once whether
 you want to help. If you say yes, it sends the situations your game used that Hotwire hadn't sent from your PC before:
-control codes, button prompts that had no key to show, where you were (such as "driving, radio wheel open"), your Hotwire version and a random ID. It never sends
-names, files or folders, and Hotwire's server doesn't store your IP address. You can change your answer in
-**Tools → Controls atlas**. Once every situation is covered, this will be removed or switched off by default.
+control codes, button prompts that had no key to show, where you were (such as "driving, radio wheel open"), your
+Hotwire version and a random ID. It never sends names, files or folders, and Hotwire's server doesn't store your IP
+address. You can change your answer in **Tools → Controls atlas**. Once every situation is covered, this will be removed
+or switched off by default.
 
 ## FAQ
 
