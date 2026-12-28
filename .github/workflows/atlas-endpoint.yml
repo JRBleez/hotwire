@@ -34,6 +34,12 @@ jobs:
           esac
           if printf '%s' "$t" | grep -qE '^[0-9a-f]{32}$'; then echo "::error::The secret looks like an account or token ID, not a token."; fi
           echo "length ${#t}"
+          case "$t" in
+            cfut_*) echo "kind user token" ;;
+            cfat_*) echo "kind account token" ;;
+            cfk_*) echo "::error::This is a Global API Key, not an API token." ;;
+            *) echo "kind unknown prefix" ;;
+          esac
           curl -sS -H "Authorization: Bearer $t" https://api.cloudflare.com/client/v4/user/tokens/verify | jq -c '{success, status: .result.status, errors}'
       - name: Deploy
         if: env.CLOUDFLARE_API_TOKEN != ''
