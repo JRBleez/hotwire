@@ -109,8 +109,20 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
     file.write_all(data)?;
     file.as_file().sync_all()?;
-    file.persist(path)
-        .with_context(|| format!("Replacing {}", path.display()))?;
+    // Another program (a virus scanner, the running game) can have the old file open for a moment.
+    let mut wait = std::time::Duration::from_millis(10);
+    for _ in 0..5 {
+        match file.persist(path) {
+            Ok(_) => return Ok(()),
+            Err(error) if matches!(error.error.raw_os_error(), Some(5 | 32 | 33)) && cfg!(windows) => {
+                file = error.file;
+                std::thread::sleep(wait);
+                wait *= 2;
+            }
+            Err(error) => return Err(error).with_context(|| format!("Replacing {}", path.display())),
+        }
+    }
+    file.persist(path).with_context(|| format!("Replacing {}", path.display()))?;
     Ok(())
 }
 

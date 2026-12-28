@@ -114,6 +114,9 @@ pub(super) fn poll_at(s: &mut State, held: u32, anything: bool, raw_vks: &[u8], 
             act(s, Action::Close(TOGGLE), now);
         } else {
             s.menu.open = true;
+            // Hotwire: always on the Game page, on its first row.
+            s.menu.page = 0;
+            s.menu.positions[0] = Position::default();
             s.menu.swallow = None;
             pointer::set_open(true);
             view::refresh(s, now, true);
@@ -159,7 +162,7 @@ pub(super) fn poll_at(s: &mut State, held: u32, anything: bool, raw_vks: &[u8], 
         && (s.menu.drag.is_none() || matches!(action, Action::Close(_)))
     {
         dirty |= s.menu.hover.take().is_some();
-        s.menu.reveal = matches!(action, Action::Select(_) | Action::Step(_) | Action::Press | Action::Reset);
+        s.menu.reveal = matches!(action, Action::Select(_) | Action::Step(_) | Action::Press | Action::Reset | Action::Help);
         dirty |= act(s, action, now);
         if !dirty && s.menu.reveal {
             dirty = s.menu.shown.as_ref().is_some_and(|v| v.scroll != v.scroll_to(v.selected));
@@ -200,9 +203,14 @@ fn navigation(menu: &Menu, keys: u32) -> Option<Action> {
         return Some(Action::Close(BACK_SOURCES));
     }
     if keys & (NEXT_PAGE | PREV_PAGE) != 0 {
-        let count = Tab::ALL.len();
+        let count = catalog::SECTIONS.len();
         let step = if keys & PREV_PAGE != 0 { count - 1 } else { 1 };
-        return Some(Action::Tab((menu.page + step) % count));
+        return Some(Action::Section((catalog::section(menu.page) + step) % count));
+    }
+    if keys & (NEXT_INNER | PREV_INNER) != 0 {
+        let count = catalog::SECTIONS[catalog::section(menu.page)].len();
+        let step = if keys & PREV_INNER != 0 { count - 1 } else { 1 };
+        return (count > 1).then(|| Action::Inner((catalog::inner(menu.page) + step) % count));
     }
     if keys & (UP | DOWN) != 0 {
         let rows = &menu.items;
@@ -216,6 +224,9 @@ fn navigation(menu: &Menu, keys: u32) -> Option<Action> {
     }
     if keys & RESET != 0 {
         return Some(Action::Reset);
+    }
+    if keys & HELP != 0 {
+        return Some(Action::Help);
     }
     (keys & CONFIRM != 0).then_some(Action::Press)
 }
@@ -296,6 +307,7 @@ pub(super) fn close(s: &mut State, sources: u32, now: Instant) {
     menu.armed = false;
     menu.drag = None;
     menu.hover = None;
+    menu.help = None;
     menu.shown = None;
     menu.sampled = None;
     menu.rebind = None;

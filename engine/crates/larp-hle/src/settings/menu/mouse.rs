@@ -34,7 +34,11 @@ pub(super) fn poll(s: &mut State, pointer: Option<Pointer>, now: Instant) -> boo
 }
 
 fn lost(s: &mut State, now: Instant) -> bool {
-    let dirty = s.menu.hover.take().is_some();
+    let mut dirty = s.menu.hover.take().is_some();
+    if let Some((_, false)) = s.menu.help {
+        s.menu.help = None;
+        dirty = true;
+    }
     if s.menu.drag.is_some() {
         return act(s, Action::Release, now) || dirty;
     }
@@ -80,10 +84,15 @@ fn handle_at(s: &mut State, p: Pointer, at: Point, now: Instant, transform: Opti
     };
     let mut dirty = s.menu.hover != hover;
     s.menu.hover = hover;
+    // A "?" explains its row while the pointer rests on it.
+    if let Some((_, false)) = s.menu.help && !matches!(target, Some(Target::Help(_))) {
+        s.menu.help = None;
+        dirty = true;
+    }
     let Some(target) = target else { return dirty };
     let row = match target {
         Target::Row(i) | Target::Previous(i) | Target::Next(i) | Target::Switch(i)
-        | Target::Press(i) | Target::Slider(i, _) => Some(i),
+        | Target::Press(i) | Target::Slider(i, _) | Target::Help(i) => Some(i),
         _ => None,
     };
     if let Some(i) = row && let Some(item) = s.menu.items[i] {
@@ -92,11 +101,19 @@ fn handle_at(s: &mut State, p: Pointer, at: Point, now: Instant, transform: Opti
             return dirty; // The last change was not saved. Its message stays up.
         }
     }
+    if matches!(target, Target::Help(_)) {
+        let help = s.menu.selected().map(|item| (item, false));
+        dirty |= s.menu.help != help;
+        s.menu.help = help;
+        return dirty;
+    }
     if !p.pressed {
         return dirty;
     }
     let action = match target {
-        Target::Tab(page) => Action::Tab(page),
+        Target::Tab(section) => Action::Section(section),
+        Target::Inner(tab) => Action::Inner(tab),
+        Target::Restart => Action::Restart,
         Target::Close => Action::Close(0),
         Target::Previous(_) => Action::Step(-1),
         Target::Next(_) => Action::Step(1),
@@ -110,7 +127,7 @@ fn handle_at(s: &mut State, p: Pointer, at: Point, now: Instant, transform: Opti
             s.menu.drag = Some(Drag::Scrollbar);
             Action::Scroll(scroll)
         }
-        Target::Row(_) => return dirty,
+        Target::Row(_) | Target::Help(_) => return dirty,
     };
     dirty |= act(s, action, now);
     if s.menu.drag.is_some() && (p.released || !p.down) {

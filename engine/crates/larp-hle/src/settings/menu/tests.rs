@@ -643,7 +643,7 @@ fn pad_settings_and_f7_still_work_without_mouse_and_keyboard() {
     s.path = std::env::temp_dir().join(format!("larp-pad-menu-{}.ini", std::process::id()));
     std::fs::write(&s.path, "[picture]\n; keep\n").unwrap();
     let key = "right_stick_curve";
-    select(&mut s, Tab::Controls, Item::Option(key));
+    select(&mut s, Tab::Controller, Item::Option(key));
     press(&mut s, RIGHT);
     press(&mut s, DOWN);
     let opt = option(&s, key).unwrap();
@@ -1036,14 +1036,11 @@ fn tabs_wrap_and_remember_the_selection_and_scroll() {
     let mut s = menu_with_options();
     s.menu.shown = Some(view::build(&mut s));
     let mut positions = Vec::new();
-    for tab in Tab::ALL {
-        assert_eq!(Tab::ALL[s.menu.page], tab);
-        // Hotwire: Graphics opens below Quit to launcher, so step up to the top row first.
-        let top = s.menu.items.iter().find_map(|i| *i);
-        while s.menu.selected() != top { press(&mut s, UP); }
+    for tabs in catalog::SECTIONS {
+        assert_eq!(Tab::ALL[s.menu.page], tabs[0]);
         press(&mut s, UP);
         let view = s.menu.shown.as_ref().unwrap();
-        assert_eq!(view.selected, s.menu.items.len() - 1);
+        assert_eq!(view.selected, s.menu.items.iter().rposition(Option::is_some).unwrap());
         positions.push((s.menu.selected(), view.scroll));
         press(&mut s, NEXT_PAGE);
     }
@@ -1181,8 +1178,8 @@ fn mouse_uses_the_displayed_rows_and_drags_outside_until_release_or_focus_loss()
     s.menu.items = vec![Some(switch), Some(item)];
     let find = |x, target: fn(Target) -> bool| (0..640).map(|y| Point::new(x, y as f32))
         .find(|&p| v.target(p).is_some_and(target)).unwrap();
-    let above = find(80.0, |t| t == Target::Row(0));
-    let slider = find(560.0, |t| matches!(t, Target::Slider(1, _)));
+    let above = find(300.0, |t| t == Target::Row(0));
+    let slider = find(660.0, |t| matches!(t, Target::Slider(1, _)));
     s.menu.shown = Some(v);
     let now = Instant::now();
     assert!(!mouse::handle(&mut s, Pointer::default(), above, now));
@@ -1225,7 +1222,7 @@ fn settings_mouse_clicks_the_displayed_switch_and_scrolls_both_ways() {
     let view = s.menu.shown.as_ref().unwrap();
     let row = view.selected;
     let y = (0..larp_overlay::settings::SIZE.height as i32).step_by(4)
-        .find(|&y| view.target(Point::new(80.0, y as f32)) == Some(Target::Row(row))).unwrap();
+        .find(|&y| view.target(Point::new(300.0, y as f32)) == Some(Target::Row(row))).unwrap();
     let at = (0..larp_overlay::settings::SIZE.width as i32).step_by(8)
         .map(|x| Point::new(x as f32, y as f32 + 18.0))
         .find(|&p| view.target(p) == Some(Target::Switch(row))).unwrap();
@@ -1265,7 +1262,7 @@ fn a_setting_that_only_appeared_is_not_edited_when_the_change_before_it_is_not_s
     press(&mut s, CONFIRM);
     let i = s.menu.items.iter().position(|&i| i == Some(fov)).unwrap();
     let view = s.menu.shown.as_ref().unwrap();
-    let at = (0..640).map(|y| Point::new(560.0, y as f32))
+    let at = (0..640).map(|y| Point::new(660.0, y as f32))
         .find(|&p| matches!(view.target(p), Some(Target::Slider(row, _)) if row == i)).unwrap();
     let click = Pointer { down: true, pressed: true, moved: true, ..Pointer::default() };
     assert!(mouse::handle(&mut s, click, at, Instant::now()));
@@ -1281,7 +1278,7 @@ fn losing_focus_disarms_the_keyboard_reset_and_refreshes_its_prompt() {
     if !isolated(&[]) { return }
     let mut s = menu_with_options();
     s.menu.armed = true;
-    select(&mut s, Tab::KeyBindings, Item::Control(Id::ResetDefaults));
+    select(&mut s, Tab::Controls, Item::Control(Id::ResetDefaults));
     let prompt = |s: &State| {
         let view = s.menu.shown.as_ref().unwrap();
         let Row::Setting(row) = &view.rows[view.selected] else { panic!() };
@@ -1610,7 +1607,7 @@ fn dragging_menu_size_keeps_the_row_captured_through_redraw_and_release() {
     let item = Item::Option("menu_scale");
     select(&mut s, Tab::Display, item);
     let v = s.menu.shown.as_ref().unwrap();
-    let at = (0..640).map(|y| Point::new(560.0, y as f32))
+    let at = (0..640).map(|y| Point::new(660.0, y as f32))
         .find(|&p| matches!(v.target(p), Some(Target::Slider(i, _)) if i == v.selected)).unwrap();
     let now = Instant::now();
     let down = Pointer { down: true, moved: true, ..Pointer::default() };
@@ -1748,5 +1745,123 @@ fn a_pinned_generator_still_warns_when_it_is_not_loaded() {
         assert_eq!(row.control, Control::Fixed(label.into()));
         assert_eq!(row.tag.as_ref().unwrap().text, "Not installed");
         assert!(v.info.notice.as_ref().unwrap().contains("not installed"));
+    }
+}
+
+/// Hotwire: the tabs inside Controls turn with their own keys, and the page comes back to the one
+/// last open.
+#[test]
+fn the_tabs_inside_controls_wrap_and_are_remembered() {
+    if !isolated(&[]) { return }
+    let mut s = menu_with_options();
+    s.menu.shown = Some(view::build(&mut s));
+    let tab = |s: &State| Tab::ALL[s.menu.page];
+    press(&mut s, NEXT_INNER);
+    assert_eq!(tab(&s), Tab::Game, "a page without tabs has nothing to turn");
+    for _ in 0..3 { press(&mut s, NEXT_PAGE); }
+    assert_eq!(tab(&s), Tab::Controls);
+    press(&mut s, PREV_INNER);
+    assert_eq!(tab(&s), Tab::DualSense);
+    press(&mut s, NEXT_PAGE);
+    assert_eq!(tab(&s), Tab::Advanced);
+    press(&mut s, PREV_PAGE);
+    assert_eq!(tab(&s), Tab::DualSense);
+    press(&mut s, NEXT_INNER);
+    assert_eq!(tab(&s), Tab::Controls);
+    let view = s.menu.shown.as_ref().unwrap();
+    assert_eq!((view.tab, view.inner_tab, view.inner.len()), (3, 0, 3));
+}
+
+/// Hotwire: H opens the chosen row's tooltip and closes it, and choosing another row does too.
+#[test]
+fn a_tooltip_opens_by_key_and_goes_with_the_selection() {
+    if !isolated(&[]) { return }
+    let mut s = menu_with_options();
+    select(&mut s, Tab::Graphics, Item::Option("reflex"));
+    let tip = |s: &State| s.menu.shown.as_ref().unwrap().tip.clone();
+    assert!(tip(&s).is_none());
+    press(&mut s, HELP);
+    let open = tip(&s).unwrap();
+    assert_eq!(open.row, s.menu.shown.as_ref().unwrap().selected);
+    assert!(!open.text.is_empty() && open.facts.len() == 2);
+    press(&mut s, HELP);
+    assert!(tip(&s).is_none());
+    press(&mut s, HELP);
+    press(&mut s, DOWN);
+    assert!(tip(&s).is_none());
+    // A row whose name says it all has none.
+    select(&mut s, Tab::Graphics, Item::Option("motion_blur"));
+    press(&mut s, HELP);
+    assert!(tip(&s).is_none());
+    // Resting on a "?" opens it, moving off closes it.
+    select(&mut s, Tab::Graphics, Item::Option("upscaler"));
+    let view = s.menu.shown.clone().unwrap();
+    let mark = (0..1200).map(|x| Point::new(x as f32, 0.0)).find_map(|p| (86..600).map(|y| Point::new(p.x, y as f32))
+        .find(|&p| matches!(view.target(p), Some(Target::Help(i)) if s.menu.items[i] == Some(Item::Option("upscaler"))))).unwrap();
+    let moved = Pointer { moved: true, ..Default::default() };
+    mouse::handle(&mut s, moved, mark, Instant::now());
+    assert_eq!(s.menu.help, Some((Item::Option("upscaler"), false)));
+    s.menu.shown = Some(view::build(&mut s));
+    mouse::handle(&mut s, moved, Point::new(mark.x + 60.0, mark.y), Instant::now());
+    assert_eq!(s.menu.help, None);
+}
+
+/// Hotwire: F10 always opens on Resume, which closes it again; leaving takes two presses, and
+/// Restart now goes to the first of them.
+#[test]
+fn the_game_page_opens_first_and_leaving_takes_two_presses() {
+    let next = std::env::temp_dir().join(format!("hotwire-next-{}.txt", std::process::id()));
+    if !isolated(&[("HOTWIRE_NEXT_FILE", next.to_str().unwrap())]) { return }
+    let next = std::path::PathBuf::from(std::env::var_os("HOTWIRE_NEXT_FILE").unwrap());
+    let mut s = menu_with_options();
+    let close = |s: &mut State, key| {
+        assert!(poll(s, key, true, &[]));
+        assert!(!s.menu.open);
+        poll(s, 0, false, &[]);
+    };
+    select(&mut s, Tab::Advanced, Item::Option("water_quality"));
+    close(&mut s, TOGGLE);
+    press(&mut s, TOGGLE);
+    assert!(s.menu.open);
+    assert_eq!(s.menu.selected(), Some(Item::Control(Id::Resume)));
+    close(&mut s, CONFIRM);
+    press(&mut s, TOGGLE);
+    for id in [Id::RestartGame, Id::QuitToLauncher, Id::QuitToDesktop] {
+        select(&mut s, Tab::Game, Item::Control(id));
+        press(&mut s, CONFIRM);
+        assert!(s.menu.armed);
+        press(&mut s, UP);
+        assert!(!s.menu.armed, "leaving the row takes the first press back");
+    }
+    // V-Sync waits for a restart, and going back to what runs waits for nothing.
+    assert_eq!(s.menu.shown.as_ref().unwrap().waiting, 0);
+    select(&mut s, Tab::Display, Item::Control(Id::VSync));
+    press(&mut s, CONFIRM);
+    assert_eq!(s.menu.shown.as_ref().unwrap().waiting, 1);
+    assert_eq!(std::fs::read_to_string(&next).unwrap(), "vsync = on\n");
+    act(&mut s, Action::Restart, Instant::now());
+    assert_eq!((s.menu.selected(), s.menu.armed), (Some(Item::Control(Id::RestartGame)), true));
+    select(&mut s, Tab::Display, Item::Control(Id::VSync));
+    s.menu.armed = false;
+    press(&mut s, LEFT);
+    assert_eq!(s.menu.shown.as_ref().unwrap().waiting, 0);
+    assert_eq!(std::fs::read_to_string(&next).unwrap(), "");
+    std::fs::remove_file(next).unwrap();
+}
+
+/// Hotwire: no name is cut off, with its "?", its dot and the longest tag it can have.
+#[test]
+fn names_keep_their_room_beside_a_mark_a_dot_and_a_tag() {
+    let mut s = menu_with_options();
+    for (page, _) in Tab::ALL.iter().enumerate() {
+        s.menu.page = page;
+        let mut view = view::build(&mut s);
+        for (row, item) in view.rows.iter_mut().zip(&s.menu.items) {
+            let Row::Setting(row) = row else { continue };
+            row.changed = true;
+            let later = matches!(item, Some(Item::Option(key)) if matches!(option(&s, key).unwrap().def.when, When::Start(_)));
+            row.tag = later.then(|| "After restart".into());
+            assert!(larp_overlay::settings::fits(row), "{}", row.label);
+        }
     }
 }

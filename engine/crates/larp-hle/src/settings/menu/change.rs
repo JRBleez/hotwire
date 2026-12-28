@@ -152,19 +152,7 @@ pub(super) fn edit(s: &mut State, item: Item, action: Action, now: Instant) -> b
     }
     // Hotwire's own rows: they don't need the mouse and keyboard layer.
     match item {
-        Item::Control(Id::QuitToLauncher) => {
-            // The first press arms, the second ends the game as its close button does.
-            if action != Action::Press {
-                return false;
-            }
-            if s.menu.armed {
-                s.menu.report(Ok(()), "Closing the game...");
-                tracing::info!("hotwire: quit to launcher from the F10 menu");
-                crate::modules::lifecycle::end_title("quit to launcher (F10)", Box::new(|| {}));
-            }
-            s.menu.armed = !s.menu.armed;
-            return true;
-        }
+        Item::Control(id) if hotwire_game::is(id) => return hotwire_game::edit(s, id, action),
         Item::Control(Id::Picture) => return super::hotwire_picture::edit(s, action),
         _ => {}
     }

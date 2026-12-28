@@ -1,5 +1,4 @@
-/* Hotwire: the Updates page. Hotwire's own engine comes with Hotwire; VODKA (the backup) is
- * downloaded, updated and rolled back from its official releases. */
+/* Hotwire: the Updates page: one card, as the launcher and its engine always come together. */
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
@@ -118,6 +117,7 @@ function hotwireReleaseCard(): string {
         ${newestCell()}
       </div>
       ${info?.blocked && info.available ? `<div class="small warn-text">${esc(info.blocked)}</div>` : ''}
+      ${engineProblem()}
       ${progress}
       ${buttons.length ? `<div class="hstack upd-actions">${buttons.join('')}</div>` : ''}
     </div>`
@@ -162,12 +162,6 @@ function exeFor(_id: EngineId): string {
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
-}
-
-type Status = 'missing' | 'update' | 'current' | 'unknown' | 'bundled'
-
-function statusOf(id: EngineId): Status {
-  return state[id].installed?.found ? 'bundled' : 'missing'
 }
 
 async function readInstalled(id: EngineId): Promise<void> {
@@ -222,82 +216,31 @@ function formatDate(iso: string): string {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
-function size(bytes: number): string {
-  return bytes >= 1073741824 ? `${(bytes / 1073741824).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1048576))} MB`
-}
-
-function progressLine(id: EngineId): string {
-  const st = state[id]
-  if (!st.busy) return ''
-  const p = S.runtimeProgress?.id === `engine-${id}` ? S.runtimeProgress : undefined
-  const pct = p?.total ? Math.round((p.bytes / p.total) * 100) : null
-  const text = p ? `${p.message}${pct != null ? ` · ${pct}%` : p.bytes ? ` · ${size(p.bytes)}` : ''}` : st.busy
-  return `<div class="upd-progress"><div class="bar"><span style="width:${pct ?? 100}%" class="${pct == null ? 'indeterminate' : ''}"></span></div><div class="small">${esc(text)}</div></div>`
-}
-
 /** The installed version of this build. */
 function installedHotwire(): string {
   return __HOTWIRE_EDIT__ || S.boot?.appVersion || hw.info?.current || ''
 }
 
-/** Newest, with its date: the launcher and the engine come in the same release. */
+/** Newest, with its date. */
 function newestCell(): string {
   const info = hw.info
   return `<div><span>Newest</span><b>${esc(info?.latest ?? '—')}</b>${info ? `<div class="small">${isTest(info) ? 'Test build' : 'Stable release'}${info.published ? ` · ${esc(formatDate(info.published))}` : ''}</div>` : ''}</div>`
 }
 
-/** Hotwire's launcher (this app): its version. It updates with the Hotwire card above. */
-function launcherCard(): string {
-  return `
-    <div class="card upd-card">
-      <div class="upd-head">
-        <div>
-          <div class="upd-title">Hotwire launcher</div>
-          <div class="small">Hotwire.exe, this app. It updates with Hotwire.</div>
-        </div>
-        ${hw.info?.available ? `<span class="chip warn">${esc(hw.info.latest)} available</span>` : hw.info ? '<span class="chip ok">Up to date</span>' : ''}
-      </div>
-      <div class="upd-grid">
-        <div><span>Installed</span><b>${esc(installedHotwire() || '—')}</b><div class="small">${__HOTWIRE_STABLE__ ? 'Stable release' : 'Test build'}</div></div>
-        ${newestCell()}
-      </div>
-    </div>`
-}
-
-/** Hotwire's engine: what's installed. It updates together with Hotwire. */
-function hotwireCard(): string {
-  const id: EngineId = 'hotwire'
-  const inst = state[id].installed
-  const active = id === engine()
-  const configured = !!exeFor(id)
-  const have = inst?.found ? (inst.version ? inst.version : 'Installed (version unknown)') : 'Not found'
-  const buttons: string[] = []
-  if (inst?.found && !configured) {
-    buttons.push(`<button class="btn sm primary" data-action="eng-bundled" data-tip="Point Hotwire at the engine that came with it"${S.process?.active ? ' disabled' : ''}>${icons.play} Use it</button>`)
+/** Only when something is wrong with the engine that came with Hotwire: what, and the button that fixes it. */
+function engineProblem(): string {
+  const inst = state.hotwire.installed
+  if (!inst) return ''
+  const off = S.process?.active ? ' disabled' : ''
+  if (!inst.found) {
+    return `<div class="small warn-text">The engine folder next to Hotwire.exe is missing. Unzip the whole Hotwire package again (Hotwire.exe and its engine folder together).</div>
+      <div class="hstack upd-actions"><button class="btn sm" data-action="eng-locate" data-engine="hotwire" data-tip="Point Hotwire at hotwire-core.exe"${off}>${icons.folder} Find hotwire-core.exe</button></div>`
   }
-  if (!inst?.found) {
-    buttons.push(`<button class="btn sm ghost" data-action="eng-locate" data-engine="${id}" data-tip="Point Hotwire at hotwire-core.exe"${S.process?.active ? ' disabled' : ''}>${icons.folder} Find hotwire-core.exe</button>`)
+  if (!exeFor('hotwire')) {
+    return `<div class="small warn-text">Hotwire isn't using the engine that came with it yet.</div>
+      <div class="hstack upd-actions"><button class="btn sm primary" data-action="eng-bundled"${off}>${icons.play} Use it</button></div>`
   }
-  return `
-    <div class="card upd-card${active ? ' active' : ''}">
-      <div class="upd-head">
-        <div>
-          <div class="upd-title">Hotwire engine ${active ? '<span class="chip ok">In use</span>' : ''}</div>
-          <div class="small">hotwire-core.exe, the engine that runs the game. It updates with Hotwire.</div>
-        </div>
-        ${inst?.found ? '<span class="chip ok">Comes with Hotwire</span>' : '<span class="chip warn">Missing</span>'}
-      </div>
-      <div class="upd-grid">
-        <div><span>Installed</span><b>${esc(have)}</b>${inst?.dir ? `<div class="small mono">${esc(inst.dir)}</div>` : ''}</div>
-        ${newestCell()}
-      </div>
-      ${inst?.found ? '' : '<div class="small warn-text">The engine folder next to Hotwire.exe is missing. Unzip the whole Hotwire package again (Hotwire.exe and its engine folder together).</div>'}
-      ${buttons.length ? `<div class="hstack upd-actions">${buttons.join('')}</div>` : ''}
-    </div>`
-}
-
-function engineCard(_id: EngineId): string {
-  return hotwireCard()
+  return ''
 }
 
 export function renderUpdates(): string {
@@ -319,8 +262,6 @@ export function renderUpdates(): string {
     <p class="lead">Hotwire updates itself and its engine from its GitHub releases. Every download is checked against the checksums the release publishes before anything is installed.</p>
     ${running}
     ${hotwireReleaseCard()}
-    ${launcherCard()}
-    ${ENGINES.map(engineCard).join('')}
     <div class="hstack" style="margin:4px 0 4px">
       <button class="btn sm" data-action="eng-check" data-tip="Ask GitHub for the newest Hotwire again"${hw.checking ? ' disabled' : ''}>${icons.refresh} Check again</button>
     </div>

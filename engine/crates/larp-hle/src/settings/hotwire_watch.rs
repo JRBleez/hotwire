@@ -26,7 +26,11 @@ pub(super) fn start(path: PathBuf) {
         let mut last = stamp(&path);
         loop {
             std::thread::sleep(EVERY);
-            let now = stamp(&path);
+            // With the settings locked: a look at the file as F10 replaces it can make that fail.
+            let now = {
+                let _saving = state();
+                stamp(&path)
+            };
             if now == last {
                 continue;
             }

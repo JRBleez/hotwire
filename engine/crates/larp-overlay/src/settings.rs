@@ -150,6 +150,11 @@ pub enum Target {
     Scrollbar(f32),
 }
 
+/// Whether a setting's whole name fits beside its "?", dot, tag and control.
+pub fn fits(setting: &Setting) -> bool {
+    layout::label(setting, layout::control_rect(&setting.control, 0.0)).text == setting.label
+}
+
 impl SettingsView {
     pub fn draw(&self, theme: &Theme, scale: f32) -> Picture {
         self.draw_with_opacity(theme, scale, 100)

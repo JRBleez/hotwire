@@ -1200,6 +1200,14 @@ async function main(): Promise<void> {
       }
       render()
     }),
+    // What was chosen in the game's F10 menu for after it closed (next.rs): the launcher has saved
+    // the options already; Restart plays again.
+    listen<{ restart: boolean, vsync: boolean | null, tearing: boolean | null }>('hotwire-next', ({ payload }) => {
+      if (payload.vsync !== null) S.config.launch.vsync = payload.vsync
+      if (payload.tearing !== null) S.config.launch.allowTearing = payload.tearing
+      render()
+      if (payload.restart) void startProcess('play')
+    }),
     listen<LogLine[]>('process-log', ({ payload }) => {
       ingestLog(payload)
       const log = el('log')

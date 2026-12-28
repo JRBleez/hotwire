@@ -4,13 +4,16 @@ use super::*;
 use catalog::Kind;
 use change::{Steps, default_value, effective, waits_for_start};
 use larp_game::settings::{Target as OptionTarget, When};
-use larp_overlay::{KeyHint, settings::{Control, Info, PadLook, Row, Setting, Tag}};
+use larp_overlay::{KeyHint, settings::{Control, Info, PadLook, Row, Setting, Tag, Tip}};
 
 pub(super) fn refresh(s: &mut State, now: Instant, mut dirty: bool) {
     let playstation = crate::modules::gameinput::playstation_connected();
     dirty |= std::mem::replace(&mut s.menu.playstation, playstation) != playstation;
     let look = crate::modules::gameinput::pad_look_playstation();
     dirty |= std::mem::replace(&mut s.menu.pad_look_ps, look) != look;
+    let pad = matches!(crate::modules::gameinput::last_input(),
+        Some(crate::modules::gameinput::LastInput::Pad | crate::modules::gameinput::LastInput::PlayStationPad));
+    dirty |= std::mem::replace(&mut s.menu.pad, pad) != pad;
     let generation = overlay::advisor::generation();
     if s.menu.sampled.is_none_or(|t| now.duration_since(t) >= Duration::from_millis(500)) {
         let stats = overlay::settings_stats();
@@ -33,6 +36,9 @@ pub(super) fn refresh(s: &mut State, now: Instant, mut dirty: bool) {
 }
 
 fn visible(s: &State, item: Item) -> bool {
+    if let Item::Control(id) = item {
+        return hotwire_game::visible(id);
+    }
     let Item::Option(key) = item else { return true };
     option(s, key).is_some() && catalog::usable(key) && catalog::relevant(key, &|k| {
         option(s, k).and_then(|opt| effective(s, opt)).unwrap_or_default()
@@ -67,16 +73,28 @@ pub(super) fn build(s: &mut State) -> SettingsView {
     }
 
     let selected = s.menu.selected().and_then(|item| items.iter().position(|&i| i == Some(item)))
-        // Hotwire: F10 opens on the first setting, not on Quit to launcher above it.
-        .or_else(|| items.iter().position(|i| matches!(i, Some(item) if *item != Item::Control(Id::QuitToLauncher))))
         .or_else(|| items.iter().position(Option::is_some)).unwrap_or_default();
     let item = items.get(selected).copied().flatten();
     s.menu.positions[page].item = item;
     s.menu.items = items;
+    let section = catalog::section(page);
+    let tabs = catalog::SECTIONS[section];
+    let tip = s.menu.help.and_then(|(item, _)| {
+        let row = s.menu.items.iter().position(|&i| i == Some(item))?;
+        let tip = tips::tip(item)?;
+        let facts = tip.facts.iter().map(|&(label, value)| (label.into(), value.into())).collect();
+        Some(Tip { row, text: tip.text.into(), facts })
+    });
     let mut view = SettingsView {
         version: overlay::version().into(),
-        tabs: Tab::ALL.map(|t| t.name().to_owned()).into(),
-        tab: page,
+        tabs: catalog::SECTIONS.iter().map(|tabs| tabs[0].name().to_owned()).collect(),
+        tab: section,
+        inner: if tabs.len() > 1 { tabs.iter().map(|t| t.inner_name().to_owned()).collect() } else { Vec::new() },
+        inner_tab: catalog::inner(page),
+        lead: Tab::ALL[page].lead().into(),
+        waiting: waiting(s),
+        close: if s.menu.pad { pad_name(s, "B", "Circle") } else { "Esc" }.into(),
+        tip,
         limiter: overlay::advisor::latest().and_then(|d| d.limiter()),
         fps: s.menu.stats.0,
         vram: s.menu.stats.1.clone(),
@@ -84,7 +102,7 @@ pub(super) fn build(s: &mut State) -> SettingsView {
         scroll: s.menu.positions[page].scroll,
         info: item.map(|i| info(s, i)).unwrap_or_default(),
         status: s.menu.status.clone().or_else(|| item.and_then(|i| status(s, i))),
-        hints: hints(s.menu.rebind.is_some(), s.menu.pad_rebind.is_some()),
+        hints: hints(s, item),
         hover: s.menu.hover,
         rows,
     };
@@ -96,23 +114,56 @@ pub(super) fn build(s: &mut State) -> SettingsView {
     view
 }
 
-/// `pad` while an action row listens for a controller button.
-fn hints(listening: bool, pad: bool) -> Vec<KeyHint> {
+/// How many saved changes the next start brings, on every page.
+fn waiting(s: &State) -> usize {
+    Tab::ALL.iter().flat_map(|&tab| catalog::groups(tab)).flat_map(|g| g.items).filter(|&&item| match item {
+        Item::Option(key) => option(s, key).is_some_and(|opt| {
+            !opt.def.at_launch() && opt.env.is_none() && waits_for_start(s, opt, opt.wanted)
+        }),
+        Item::Control(id) if hotwire_game::is(id) => hotwire_game::waits(id),
+        Item::Control(id) => controls::waits_for_start(id, None),
+        Item::Pad(_) => false,
+    }).count()
+}
+
+fn pad_name(s: &State, xbox: &'static str, playstation: &'static str) -> &'static str {
+    if s.menu.pad_look_ps { playstation } else { xbox }
+}
+
+/// The keys, or the buttons while a controller is used, for what `item` can do.
+fn hints(s: &State, item: Option<Item>) -> Vec<KeyHint> {
     let hint = |keys: &[&str], action: &str| KeyHint {
         keys: keys.iter().map(|k| (*k).into()).collect(),
         action: action.into(),
     };
-    let menu = crate::modules::gameinput::mnk::vk_name(crate::modules::gameinput::menu_key());
-    if pad {
-        return vec![hint(&["Esc"], "Cancel"), hint(&[&menu], "Hide")];
+    if s.menu.pad_rebind.is_some() {
+        return vec![hint(&["Esc"], "Cancel")];
     }
-    if listening {
-        return vec![hint(&["Esc"], "Cancel"), hint(&["Delete"], "Clear"), hint(&[&menu], "Hide")];
+    if s.menu.rebind.is_some() {
+        return vec![hint(&["Esc"], "Cancel"), hint(&["Delete"], "Clear")];
     }
-    vec![
-        hint(&["↑", "↓"], "Move"), hint(&["←", "→"], "Change"),
-        hint(&["Tab"], "Next tab"), hint(&[&menu], "Hide"),
-    ]
+    let pad = s.menu.pad;
+    let name = |xbox, playstation| pad_name(s, xbox, playstation);
+    let mut hints = vec![if pad { hint(&[name("LB", "L1"), name("RB", "R1")], "Page") } else { hint(&["Tab"], "Page") }];
+    if catalog::SECTIONS[catalog::section(s.menu.page)].len() > 1 {
+        hints.push(if pad { hint(&[name("LT", "L2"), name("RT", "R2")], "Tab") } else { hint(&["Q", "E"], "Tab") });
+    }
+    let Some(item) = item else { return hints };
+    let row = setting(s, item);
+    match row.control {
+        Control::Fixed(_) => {}
+        Control::Button(_) | Control::Key { .. } | Control::Pad { .. } => {
+            hints.push(hint(&[if pad { name("A", "Cross") } else { "Enter" }], "Choose"));
+        }
+        _ => hints.push(if pad { hint(&["D-pad"], "Change") } else { hint(&["Left", "Right"], "Change") }),
+    }
+    if row.help {
+        hints.push(hint(&[if pad { name("X", "Square") } else { "H" }], "What's this?"));
+    }
+    if info(s, item).reset {
+        hints.push(hint(&[if pad { name("Y", "Triangle") } else { "R" }], "Reset"));
+    }
+    hints
 }
 
 fn value(opt: &Opt, number: Option<f64>) -> String {
@@ -146,6 +197,7 @@ fn shown_value(s: &State, opt: &Opt, number: Option<f64>) -> String {
 
 fn setting(s: &State, item: Item) -> Setting {
     let pending = s.menu.shown_index(item);
+    let help = tips::tip(item).is_some();
     match item {
         Item::Option(key) => {
             let opt = option(s, key).unwrap();
@@ -178,7 +230,7 @@ fn setting(s: &State, item: Item) -> Setting {
             } else if opt.held().is_some() {
                 Some("Raw reflections".into())
             } else if waits_for_start(s, opt, saved) {
-                Some("Next start".into())
+                Some(waits_tag())
             } else if follows(s, opt) {
                 // Its slider has only room for a number.
                 Some(FOLLOWS.into())
@@ -188,8 +240,15 @@ fn setting(s: &State, item: Item) -> Setting {
             let changed = opt.env.is_none() && saved.is_some_and(|i| {
                 default_value(s, opt).is_none_or(|v| (def.choices[i].value - v).abs() >= 1e-4)
             });
-            Setting { label: catalog::words(key).label.into(), control, tag, changed }
+            Setting { label: catalog::words(key).label.into(), control, tag, changed, help }
         }
+        Item::Control(id) if hotwire_game::is(id) => Setting {
+            label: hotwire_game::words(id).0.into(),
+            control: hotwire_game::control(id, s.menu.armed && s.menu.selected() == Some(item)),
+            tag: hotwire_game::waits(id).then(waits_tag),
+            changed: hotwire_game::changed(id),
+            help,
+        },
         Item::Control(id) => {
             if let Some((_, value)) = controls::fixed(id) {
                 return Setting {
@@ -197,36 +256,39 @@ fn setting(s: &State, item: Item) -> Setting {
                     control: Control::Fixed(value.into()),
                     tag: Some("Environment".into()),
                     changed: false,
+                    help,
                 };
             }
             let listening = s.menu.rebind.as_ref().is_some_and(|rb| id == Id::Bind(rb.control_idx));
             let control = if id == Id::ResetDefaults && s.menu.armed {
                 Control::Button("Press again to reset".into())
-            } else if id == Id::QuitToLauncher && s.menu.armed {
-                Control::Button("Press again to quit".into())
             } else if id == Id::Picture {
                 super::hotwire_picture::control(s)
             } else {
                 controls::control(id, pending, listening)
             };
             let changed = if id == Id::Picture { super::hotwire_picture::changed(s) } else { !controls::is_default(id) };
-            let tag = controls::waits_for_start(id, pending).then(|| "Next start".into());
-            Setting { label: controls::words(id).0.into(), control, tag, changed }
+            let tag = controls::waits_for_start(id, pending).then(waits_tag);
+            Setting { label: controls::words(id).0.into(), control, tag, changed, help }
         }
         Item::Pad(at) => {
             let label = catalog::pad_words(at).label.into();
             let layout = change::Layout::read(s);
             let Some(a) = change::pad_action(at) else {
                 let text = if s.menu.armed { "Press again to reset" } else { "Reset" };
-                return Setting { label, control: Control::Button(text.into()), tag: None, changed: layout.any_moved() };
+                return Setting { label, control: Control::Button(text.into()), tag: None, changed: layout.any_moved(), help };
             };
             // The buttons that do the action, as a key row shows its keys.
             let listening = s.menu.pad_rebind.as_ref().is_some_and(|p| p.at == at);
             let look = if s.menu.pad_look_ps { PadLook::PlayStation } else { PadLook::Xbox };
             let control = Control::Pad { buttons: layout.pressing(&a), look, listening };
-            Setting { label, control, tag: None, changed: layout.moved(&a) }
+            Setting { label, control, tag: None, changed: layout.moved(&a), help }
         }
     }
+}
+
+fn waits_tag() -> Tag {
+    Tag { text: "After restart".into(), warn: true }
 }
 
 fn fixed_info(title: &str, about: &str, var: &str) -> Info {
@@ -262,7 +324,7 @@ fn info(s: &State, item: Item) -> Info {
             let applies = match opt.when(s.live) {
                 When::Now => "Now",
                 When::Reset => "Now, the picture resets once",
-                When::Start(_) => "Next start",
+                When::Start(_) => "After a restart",
             };
             facts = framegen::facts(s, key);
             let default = if key == framegen::GENERATOR {
@@ -273,15 +335,19 @@ fn info(s: &State, item: Item) -> Info {
             let reset = change::chosen(s, opt).is_some();
             (words.label, words.about.to_owned(), report.applies.unwrap_or(applies), default, reset)
         }
+        Item::Control(id) if hotwire_game::is_switch(id) => {
+            let (label, about) = hotwire_game::words(id);
+            (label, about.into(), "After a restart", hotwire_game::default_text(id).into(), hotwire_game::changed(id))
+        }
         Item::Control(id) => {
             let (label, about) = controls::words(id);
             if let Some((var, _)) = controls::fixed(id) {
                 return fixed_info(label, about, var);
             }
-            if id == Id::ResetDefaults || id == Id::QuitToLauncher || id == Id::Picture {
+            if id == Id::ResetDefaults || id == Id::Picture || hotwire_game::is(id) {
                 return Info { title: label.into(), about: about.into(), ..Info::default() };
             }
-            let applies = if controls::next_start(id) { "Next start" } else { "Now" };
+            let applies = if controls::next_start(id) { "After a restart" } else { "Now" };
             let reset = s.menu.shown_index(item).is_some() || !controls::is_default(id);
             (label, about.into(), applies, controls::default_text(id), reset)
         }
@@ -302,6 +368,7 @@ fn info(s: &State, item: Item) -> Info {
 pub(super) fn status(s: &State, item: Item) -> Option<Status> {
     let text = match item {
         Item::Control(_) if s.menu.rebind.is_some() => "Press a key or Mouse1 to Mouse5.".into(),
+        Item::Control(id) if id == Id::Picture || hotwire_game::is(id) => return None,
         Item::Control(_) => controls::active().err()?.to_owned(),
         Item::Pad(_) if s.menu.pad_rebind.is_some() => "Press a controller button within 5 seconds. Esc cancels.".into(),
         Item::Pad(_) if !crate::mouselook::pad_screens_supported() => {

@@ -267,7 +267,7 @@ pub fn settings_point_is_current(point: Point) -> bool {
 }
 
 fn same_target(old: &SettingsView, new: &SettingsView, point: Point) -> bool {
-    if old.tab != new.tab {
+    if old.tab != new.tab || old.inner_tab != new.inner_tab {
         return false;
     }
     let target = old.target(point);
@@ -280,7 +280,7 @@ fn same_target(old: &SettingsView, new: &SettingsView, point: Point) -> bool {
         Some(Target::Reset) if old.selected == new.selected => old.selected,
         Some(Target::Reset) => return false,
         Some(Target::Row(i) | Target::Previous(i) | Target::Next(i) | Target::Switch(i)
-            | Target::Slider(i, _) | Target::Press(i)) => i,
+            | Target::Slider(i, _) | Target::Press(i) | Target::Help(i)) => i,
         _ => return true,
     };
     matches!((old.rows.get(row), new.rows.get(row)),
@@ -338,12 +338,12 @@ mod tests {
     fn points_follow_the_last_recorded_picture_and_notice_replaced_controls() {
         use larp_overlay::settings::{Control, Setting};
         let mut view = SettingsView {
-            version: String::new(), tabs: vec!["Graphics".into(), "Display".into()], tab: 0,
-            limiter: None, fps: None, vram: None, selected: 0, scroll: 0.0,
+            tabs: vec!["Graphics".into(), "Display".into()],
             rows: vec![Row::Setting(Setting {
                 label: "Shadows".into(), control: Control::Switch(false), changed: false, tag: None,
+                help: false,
             })],
-            info: Default::default(), status: None, hints: vec![], hover: None,
+            ..Default::default()
         };
         let output = Output {
             size: (1901, 1067), percent: 85, opacity: 80, position: PanelPosition::TopLeft,
@@ -353,7 +353,7 @@ mod tests {
             (fit.x as f32 + p.x * fit.scale) / output.size.0 as f32,
             (fit.y as f32 + p.y * fit.scale) / output.size.1 as f32,
         ];
-        let at = (0..640).map(|y| Point::new(100.0, y as f32 + 0.5))
+        let at = (0..640).map(|y| Point::new(300.0, y as f32 + 0.5))
             .find(|&p| view.target(p) == Some(Target::Row(0))).unwrap();
         show_settings(view.clone());
         assert!(settings_point(cursor(at)).is_none());

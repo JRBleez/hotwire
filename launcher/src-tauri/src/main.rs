@@ -15,6 +15,7 @@ mod engines;
 mod hotwire_update;
 mod hardware;
 mod mods;
+mod next;
 mod pcsetup;
 mod tuning;
 mod saves;

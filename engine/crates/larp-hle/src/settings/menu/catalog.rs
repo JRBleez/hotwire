@@ -4,39 +4,91 @@ use std::borrow::Cow;
 use larp_game::settings::{Choice, Page, Setting};
 use crate::settings::definitions;
 
-use crate::modules::gameinput::mnk;
 use crate::modules::gameinput::remap::Set;
 
 use super::controls::Id;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Tab {
+    Game,
     Graphics,
     Display,
     Controls,
-    KeyBindings,
     Controller,
     DualSense,
     Advanced,
+    /// Hotwire: keys live in the launcher, on Controls. The rows stay here for the engine's own
+    /// binding tests, on no page of the menu.
+    #[cfg(test)]
+    KeyBindings,
 }
 
+/// The pages of the sidebar, each with the tabs inside it.
+pub(super) const SECTIONS: &[&[Tab]] = &[
+    &[Tab::Game], &[Tab::Graphics], &[Tab::Display], &[Tab::Controls, Tab::Controller, Tab::DualSense],
+    &[Tab::Advanced],
+    #[cfg(test)]
+    &[Tab::KeyBindings],
+];
+
 impl Tab {
-    pub(super) const ALL: [Tab; 7] = [
-        Self::Graphics, Self::Display, Self::Controls, Self::KeyBindings, Self::Controller, Self::DualSense,
-        Self::Advanced,
+    /// Every tab, in the order of [`SECTIONS`].
+    pub(super) const ALL: &[Tab] = &[
+        Self::Game, Self::Graphics, Self::Display, Self::Controls, Self::Controller, Self::DualSense, Self::Advanced,
+        #[cfg(test)]
+        Self::KeyBindings,
     ];
 
+    /// Its name in the sidebar, for the first of a page, else inside the page.
     pub(super) fn name(self) -> &'static str {
         match self {
+            Self::Game => "Game",
             Self::Graphics => "Graphics",
             Self::Display => "Display",
             Self::Controls => "Controls",
-            Self::KeyBindings => "Key bindings",
             Self::Controller => "Controller",
             Self::DualSense => "DualSense",
             Self::Advanced => "Advanced",
+            #[cfg(test)]
+            Self::KeyBindings => "Key bindings",
         }
     }
+
+    pub(super) fn inner_name(self) -> &'static str {
+        if self == Self::Controls { "Mouse and keyboard" } else { self.name() }
+    }
+
+    /// Under the page's title.
+    pub(super) fn lead(self) -> &'static str {
+        match self {
+            Self::Game => "Back to the game, saves, restarting and leaving.",
+            Self::Graphics => "How the game looks and how much your graphics card does.",
+            Self::Display => "Your screen, brightness, camera and what shows on top of the game.",
+            Self::Controls => "How the mouse and keyboard feel. Your keys are set in the launcher, on Controls.",
+            Self::Controller => "For every controller. Pick an action, then press its new button.",
+            Self::DualSense => "What only PlayStation controllers have.",
+            Self::Advanced => "Console settings nobody tuned for PC. Change one at a time.",
+            #[cfg(test)]
+            Self::KeyBindings => "",
+        }
+    }
+}
+
+/// Which page of the sidebar tab `page` of [`Tab::ALL`] is in.
+pub(super) fn section(page: usize) -> usize {
+    SECTIONS.iter().position(|tabs| tabs.contains(&Tab::ALL[page])).unwrap_or_default()
+}
+
+/// Its place inside that page.
+pub(super) fn inner(page: usize) -> usize {
+    SECTIONS[section(page)].iter().position(|&tab| tab == Tab::ALL[page]).unwrap_or_default()
+}
+
+/// Tab `inner` of page `section`, as an index in [`Tab::ALL`].
+pub(super) fn page(section: usize, inner: usize) -> usize {
+    let tabs = SECTIONS[section];
+    let tab = tabs[inner.min(tabs.len() - 1)];
+    Tab::ALL.iter().position(|&t| t == tab).unwrap_or_default()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,11 +110,20 @@ const fn group(title: &'static str, items: &'static [Item]) -> Group {
     Group { title, items, note: None, major: false }
 }
 
-/// Hotwire: leaving the game from F10.
-const HOTWIRE_GAME: Group = group("Game", &[Item::Control(Id::QuitToLauncher)]);
+/// Hotwire: the Game page, where F10 opens.
+const GAME: &[Group] = &[
+    group("", &[Item::Control(Id::Resume)]),
+    group("Saves", &[Item::Control(Id::BackUpSaves), Item::Control(Id::LastBackup)]),
+    group("Restart", &[Item::Control(Id::RestartGame)]),
+    group("Leave", &[Item::Control(Id::QuitToLauncher), Item::Control(Id::QuitToDesktop)]),
+];
 
-/// Hotwire: the picture level, sets of the title's detail settings (`hotwire_picture`).
+/// Hotwire: the picture level, sets of the title's detail settings (`hotwire_picture`). Image
+/// quality goes on under the same heading.
 const HOTWIRE_PICTURE: Group = group("Picture", &[Item::Control(Id::Picture)]);
+
+/// Hotwire: launch options of the launcher's (`hotwire_game`), under Screen.
+const HOTWIRE_SYNC: Group = group("", &[Item::Control(Id::VSync), Item::Control(Id::Tearing)]);
 
 /// What the DualSense tab says at its top while no PlayStation controller is
 /// connected.
@@ -71,7 +132,7 @@ pub(super) const FOR_PLAYSTATION: &str = "For PlayStation controllers.";
 /// What only PlayStation controllers have. The text of what a PS4 controller
 /// can use too says so; the rest needs a DualSense.
 const PLAYSTATION: &[Group] = &[
-    group("Controller", &[
+    group("Vibration and triggers", &[
         Item::Option("controller_connection"), Item::Option("controller_vibration_strength"),
         Item::Option("controller_haptics_boost"),
         Item::Option("controller_trigger_strength"), Item::Option("controller_trigger_aim"),
@@ -119,11 +180,11 @@ pub(super) fn capital(text: &str) -> String {
 
 pub(super) fn groups(tab: Tab) -> &'static [Group] {
     match tab {
-        // Hotwire: Quit to launcher first, where F10 opens.
-        Tab::Graphics => &[HOTWIRE_GAME, IMAGE, SMOOTHNESS, HOTWIRE_PICTURE, DETAIL, EFFECTS, EXPERIMENTAL],
-        // Hotwire: the small F9 counter's own group.
-        Tab::Display => &[SCREEN, BRIGHTNESS, CAMERA, HOTWIRE_COUNTER, OVERLAYS],
+        Tab::Game => GAME,
+        Tab::Graphics => &[HOTWIRE_PICTURE, IMAGE, SMOOTHNESS, DETAIL, EFFECTS, EXPERIMENTAL],
+        Tab::Display => &[SCREEN, HOTWIRE_SYNC, BRIGHTNESS, CAMERA, HOTWIRE_COUNTER, OVERLAYS],
         Tab::Controls => CONTROLS,
+        #[cfg(test)]
         Tab::KeyBindings => BINDINGS,
         Tab::Controller => BUTTONS,
         Tab::DualSense => PLAYSTATION,
@@ -157,10 +218,14 @@ const CONTROLS: &[Group] = &[
         Item::Control(Id::GasRamp),
     ]),
     group("Aircraft", &[Item::Control(Id::AircraftBumperYaw), Item::Control(Id::AircraftTenkeyless)]),
-    CONTROLLER,
+    group("Defaults", &[Item::Control(Id::ResetDefaults)]),
 ];
 
+#[cfg(test)]
+use crate::modules::gameinput::mnk;
+
 // Resolve names at compile time so rearranging mnk::CONTROLS cannot move a binding to the wrong group.
+#[cfg(test)]
 const fn bind(key: &str) -> Item {
     let mut i = 0;
     while i < mnk::CONTROLS.len() {
@@ -179,6 +244,7 @@ const fn bind(key: &str) -> Item {
     panic!("unknown binding")
 }
 
+#[cfg(test)]
 const BINDINGS: &[Group] = &[
     group("On foot", &[
         bind("MoveUp"), bind("MoveDown"), bind("MoveLeft"), bind("MoveRight"),
@@ -202,10 +268,9 @@ const BINDINGS: &[Group] = &[
     group("Minigames", &[
         bind("RightStickMouse"), bind("LookUp"), bind("LookDown"), bind("LookLeft"), bind("LookRight"),
     ]),
-    group("Defaults", &[Item::Control(Id::ResetDefaults)]),
 ];
 
-/// What works with every controller. The sticks are in the Controls tab.
+/// What works with every controller.
 ///
 /// Each row is an action of the game, as the Key bindings tab lists them: the
 /// row shows which buttons do it now in its set (see
@@ -213,6 +278,7 @@ const BINDINGS: &[Group] = &[
 /// `change::bind_button`). Swimming is on foot: the game does not say when the
 /// player swims.
 const BUTTONS: &[Group] = &[
+    STICKS,
     group("On foot", &[Item::Pad(0), Item::Pad(1), Item::Pad(2), Item::Pad(3), Item::Pad(4), Item::Pad(5), Item::Pad(6)]),
     group("Combat", &[Item::Pad(7), Item::Pad(8), Item::Pad(9), Item::Pad(10), Item::Pad(11)]),
     group("Driving", &[
@@ -246,7 +312,7 @@ const BUTTONS: &[Group] = &[
 ];
 
 /// Under Flying.
-const FLYING: &str = "Aircraft bumper yaw (Controls) puts yaw on L1/R1, fire on Cross and the weapon wheel on Square.";
+const FLYING: &str = "Aircraft bumper yaw (Mouse and keyboard) puts yaw on L1/R1, fire on Cross and the weapon wheel on Square.";
 /// Under Boats and swimming.
 const SWIMMING: &str = "Swimming uses your On foot buttons. Changing one here changes it on foot too.";
 
@@ -404,7 +470,7 @@ macro_rules! options {
 }
 
 options! {
-    IMAGE("Image quality") {
+    IMAGE("") {
         "upscaler" => row("Upscaling",
             "Rebuilds a sharp image from fewer pixels. TAAU is the game's own upscaler. DLSS needs an RTX GPU."),
         "upscaler_mode" => row("Upscaling mode",
@@ -422,7 +488,7 @@ options! {
             "Sharper, fuller reflections, especially on water. Costs some FPS. If they fail, most of that stays until a restart. Needs DLSS with Ray Reconstruction, and both stay on while raw reflections run.")
             .when(|v| v("upscaler") == 1.0 && v("ray_reconstruction") > 0.0),
     }
-    SMOOTHNESS("Smoothness and response") {
+    SMOOTHNESS("Smoothness") {
         "frame_generation" => row("Frame generation",
             "Adds frames for smoother motion. Needs DLSS, FSR or XeSS upscaling. It adds input delay, so turn it on \
              when the game already runs at 40 FPS or more."),
@@ -562,7 +628,7 @@ options! {
         "counter_dividers" => row("Counter dividers", "The colour of the | lines between its parts."),
         "counter_detail" => row("Counter detail", "Shows the frame time (ms) and the 1% low after the frame rate."),
     }
-    CONTROLLER("Controller") {
+    STICKS("Sticks") {
         "left_stick_sensitivity" => row("Left stick sensitivity",
             "Below 100% also reduces movement speed and steering at full tilt.").slider(),
         "left_stick_curve" => row("Left stick response", "Quadratic gives finer control near the center of the stick."),
@@ -637,7 +703,7 @@ options! {
         "water_surface_wave_sim_quality" => row("Surface waves", "Quality of waves on the surface of the water."),
         "water_tessellation_quality" => row("Water surface detail",
             "How finely the game divides the water surface into shapes."),
-        "ssro_sample_count" => row("Reflection and shading samples",
+        "ssro_sample_count" => row("Reflection samples",
             "How many samples the game takes from the screen for reflections and shading where light is blocked."),
     }
     TEXTURES("Textures and distance") {
@@ -668,8 +734,6 @@ options! {
             "How far away textures keep their detail on the third level of far models.").slider(),
         "tex_lod_scale_slod4" => row("Far model textures, level 4",
             "How far away textures keep their detail on the fourth level of far models.").slider(),
-        "texture_quality" => row("Engine texture quality",
-            "No part of the game is known to read this texture quality setting."),
         "texture_streaming_quality" => row("Texture streaming",
             "Quality of texture loading as you move through the world."),
         "max_tex_upgrades_per_frame" => row("Texture upgrades per frame",
@@ -681,8 +745,6 @@ options! {
         "small_cull_threshold" => row("Small object cutoff",
             "Objects smaller than this are hidden, so lower values keep more objects visible.").reverse(),
         "imposter_quality" => row("Distant stand-ins", "Quality of the flat images that stand in for distant objects."),
-        "sharpen_intensity" => row("Engine sharpening",
-            "No part of the game is known to read this extra sharpening strength.").slider(),
     }
     WORLD("World, vehicles and people") {
         "particle_quality" => row("Particles", "Quality of particles such as smoke, sparks and dust."),
@@ -712,10 +774,6 @@ options! {
         "async_compute_enabled" => row("Asynchronous compute",
             "Lets the game send calculations to a separate GPU queue."),
         "transfer_queues_enabled" => row("Transfer queues", "Lets the game use separate queues for data transfers."),
-        "desired_fps" => row("Desired frame rate",
-            "No part of the game is known to read this second frame rate setting."),
-        "graphics_quality_preset" => row("Engine graphics preset",
-            "No part of the game is known to read this graphics preset number."),
     }
 }
 
@@ -851,6 +909,8 @@ mod tests {
         let mut all: Vec<_> = definitions()
             .filter(|s| (!s.at_launch() && !s.ini_only()) || s.key == "resolution")
             .filter(|s| !s.key.starts_with("controller_remap_"))
+            // Hotwire: no part of the game is known to read these.
+            .filter(|s| !matches!(s.key, "texture_quality" | "sharpen_intensity" | "desired_fps" | "graphics_quality_preset"))
             .map(|s| Item::Option(s.key))
             .collect();
         all.extend((0..PAD_ACTIONS.len() as u8).chain([RESET_BUTTONS]).map(Item::Pad));
@@ -858,8 +918,9 @@ mod tests {
             Id::AimSensitivity, Id::StickSensitivity, Id::InvertY, Id::SprintMode, Id::KeyboardDriving,
             Id::VehicleAutoCenter, Id::GasRamp, Id::NativeActions, Id::AircraftBumperYaw, Id::AircraftTenkeyless,
             Id::WheelWeaponSwitch, Id::AutoPadLayout,
-            Id::PromptStyle, Id::ResetDefaults, Id::QuitToLauncher, Id::Picture,
+            Id::PromptStyle, Id::ResetDefaults, Id::Picture,
         ].map(Item::Control));
+        all.extend(super::super::hotwire_game::ROWS.map(Item::Control));
         all.extend((0..mnk::CONTROLS.len()).map(|i| Item::Control(Id::Bind(i))));
         all
     }
@@ -867,7 +928,7 @@ mod tests {
     #[test]
     fn every_setting_and_control_appears_once_with_short_distinct_copy() {
         let mut expected = all();
-        for tab in Tab::ALL {
+        for &tab in Tab::ALL {
             let mut in_tab = std::collections::HashSet::new();
             for group in groups(tab) {
                 // Look behind, say, is a row on foot and one in each vehicle.
@@ -897,6 +958,20 @@ mod tests {
         assert!(expected.is_empty(), "missing rows: {expected:?}");
     }
 
+    /// F10 opens on Resume; the pages and the tabs inside them name each tab once.
+    #[test]
+    fn the_sidebar_holds_every_tab_once_and_game_comes_first() {
+        assert_eq!(SECTIONS.concat(), Tab::ALL);
+        assert_eq!(Tab::ALL[0], Tab::Game);
+        assert_eq!(groups(Tab::Game)[0].items, [Item::Control(Id::Resume)]);
+        for at in 0..Tab::ALL.len() {
+            assert_eq!(page(section(at), inner(at)), at);
+        }
+        let controls = section(Tab::ALL.iter().position(|&t| t == Tab::DualSense).unwrap());
+        assert_eq!(SECTIONS[controls].iter().map(|t| t.inner_name()).collect::<Vec<_>>(),
+            ["Mouse and keyboard", "Controller", "DualSense"]);
+    }
+
     /// One of the Controller tab's: what a button presses, or a DualSense
     /// Edge's back button.
     fn buttons(def: &Setting) -> bool {
@@ -915,7 +990,7 @@ mod tests {
         for def in pads {
             assert!(items.contains(&Item::Option(def.key)), "{}", def.key);
         }
-        assert_eq!(groups(Tab::DualSense).iter().map(|g| g.title).collect::<Vec<_>>(), ["Controller", "Sound and light", "Touchpad"]);
+        assert_eq!(groups(Tab::DualSense).iter().map(|g| g.title).collect::<Vec<_>>(), ["Vibration and triggers", "Sound and light", "Touchpad"]);
     }
 
     /// What a PS4 controller has too says so, and nothing else does: read from
@@ -930,12 +1005,12 @@ mod tests {
         }
     }
 
-    /// The Controller tab has every action and the Edge's buttons, after the key
-    /// bindings: each action once in its set, and every set has some.
+    /// The Controller tab has every action and the Edge's buttons, after the mouse
+    /// and keyboard: each action once in its set, and every set has some.
     #[test]
     fn the_controller_tab_holds_every_action_and_the_edges_buttons() {
         let at = Tab::ALL.iter().position(|&t| t == Tab::Controller).unwrap();
-        assert_eq!(Tab::ALL[at - 1], Tab::KeyBindings);
+        assert_eq!(Tab::ALL[at - 1], Tab::Controls);
         let items: Vec<Item> = groups(Tab::Controller).iter().flat_map(|g| g.items).copied().collect();
         let actions: Vec<Item> = items.iter().copied().filter(|i| matches!(i, Item::Pad(at) if *at != RESET_BUTTONS)).collect();
         assert_eq!(actions, (0..PAD_ACTIONS.len() as u8).map(Item::Pad).collect::<Vec<_>>());
@@ -963,7 +1038,7 @@ mod tests {
         let fly = Some(Set::Fly);
         assert_eq!(moved, [(fly, "Yaw left", 4), (fly, "Yaw right", 5), (fly, "Fire", 0)]);
         assert_eq!(groups(Tab::Controller).iter().map(|g| g.title).collect::<Vec<_>>(),
-            ["On foot", "Combat", "Driving", "Flying", "Boats and swimming", "Phone and menus", "DualSense Edge", "Defaults"]);
+            ["Sticks", "On foot", "Combat", "Driving", "Flying", "Boats and swimming", "Phone and menus", "DualSense Edge", "Defaults"]);
         assert_eq!(choice("controller_speaker", "on"), "Controller only");
         assert_eq!(choice("controller_speaker", "both"), "Controller and main output");
         assert_eq!(choice("controller_speaker", "off"), "Off");

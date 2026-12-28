@@ -42,7 +42,7 @@ use larp_game::settings::{BLOCK_SIZE, ControllerOption, Kind, SETTINGS, ScreenEf
 
 #[cfg(test)]
 pub(crate) use menu::first_binding_row;
-pub(crate) use menu::{BACK_PADS, BackPads, PAD_BACK, RESET, SCRIPT_BACK, input_with_pad_ids, pointer, suspend};
+pub(crate) use menu::{BACK_PADS, BackPads, HELP, NEXT_INNER, PAD_BACK, PREV_INNER, RESET, SCRIPT_BACK, input_with_pad_ids, pointer, suspend};
 pub use menu::{
     BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, input,
     input_with_keys,
@@ -692,6 +692,25 @@ std::thread_local! {
     static INI_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// Hotwire: replaces `path` with `new`, trying again for a moment while something else (a virus
+/// scanner, the launcher reading it) has the old file open. Given up at once, the player's
+/// choice was not saved.
+fn replace_file(new: &Path, path: &Path) -> std::io::Result<()> {
+    const TRIES: u32 = 6;
+    let mut wait = std::time::Duration::from_millis(5);
+    for _ in 1..TRIES {
+        match std::fs::rename(new, path) {
+            // Access denied, a sharing violation, a lock violation.
+            Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33)) => {
+                std::thread::sleep(wait);
+                wait *= 2;
+            }
+            done => return done,
+        }
+    }
+    std::fs::rename(new, path)
+}
+
 /// Flush a private sibling file, then check that the source has not changed
 /// while writing. Never truncate a different writer's pending .ini.new file.
 pub(crate) fn save_ini(path: &Path, previous: Option<&str>, text: &str) -> std::io::Result<()> {
@@ -709,7 +728,7 @@ pub(crate) fn save_ini(path: &Path, previous: Option<&str>, text: &str) -> std::
         if read_ini(path)?.as_deref() != previous {
             return Err(std::io::Error::other("INI file changed while saving"));
         }
-        std::fs::rename(&new, path)
+        replace_file(&new, path)
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(new);
@@ -2644,6 +2663,7 @@ mod tests {
         };
         press(TOGGLE);
         press(NEXT_PAGE);
+        press(NEXT_PAGE);
         press(UP); // Wrap to performance alerts at the bottom of Display.
         for (action, label, mode) in [
             (LEFT, "auto", Mode::Auto),
@@ -2713,6 +2733,7 @@ mod tests {
             input(0, false);
         };
         press(TOGGLE);
+        press(NEXT_PAGE);
         press(NEXT_PAGE);
         press(UP);
         press(UP); // Overlay opacity
@@ -2979,6 +3000,8 @@ mod tests {
             input(0, false);
         };
         press(TOGGLE);
+        press(NEXT_PAGE); // Graphics
+        press(DOWN); // Below the picture level.
         press(CONFIRM);
         press(NEXT_PAGE); // Leaving the tab commits the pending step.
         assert!(larp_gpu::rr::asked());

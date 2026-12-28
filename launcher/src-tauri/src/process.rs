@@ -735,6 +735,10 @@ impl Runner {
         if let Some(file) = &atlas {
             first.env("HOTWIRE_ATLAS_FILE", file);
         }
+        // Hotwire: what F10 wants done once the game has closed (next.rs).
+        if kind == Kind::Play {
+            first.env(crate::next::ENV, crate::next::prepare(base));
+        }
         if kind == Kind::Play {
             settings::save(&config.paths.data_dir, &changes)?;
         }
@@ -778,16 +782,29 @@ impl Runner {
                 .then(|| crate::discord::start(config.paths.data_dir.clone()));
             let result = runner.run(first, &config, &root, &mut output);
             drop(presence);
+            let next = if kind == Kind::Play { crate::next::take(&base) } else { Default::default() };
+            if let Ok(mut saved) = Config::load(&base)
+                && next.apply(&mut saved)
+                && let Err(error) = saved.save(&base)
+            {
+                output.note(format!("Saving what was chosen in F10: {error:#}"));
+            }
             // Hotwire: when the game ends (Quit to launcher in F10, or its window closed),
             // the launcher comes back to the front, minimized or not.
             if kind == Kind::Play {
-                crate::tray::bring_back(&output.app);
+                // Quit to the desktop leaves nothing to come back to.
+                if !next.desktop {
+                    crate::tray::bring_back(&output.app);
+                }
                 // Hotwire: the session's new control modes, sent in the background.
                 if atlas.is_some() {
                     let (base, config) = (base.clone(), config.clone());
-                    thread::spawn(move || {
+                    let send = thread::spawn(move || {
                         let _ = crate::atlas_share::after_session(&base, &config);
                     });
+                    if next.desktop {
+                        let _ = send.join();
+                    }
                 }
             }
             let active = runner.active.lock().unwrap();
@@ -843,6 +860,16 @@ impl Runner {
             }
             output.message(message);
             *active = Active::default();
+            drop(active);
+            // Hotwire: Restart and Quit to the desktop from F10, after everything above is kept.
+            // A crash on the way out shows its report instead.
+            let crashed = output.status.crash.is_some();
+            if next.desktop && !crashed {
+                output.app.exit(0);
+            } else if !next.is_empty() {
+                let next = crate::next::Next { restart: next.restart && !crashed && !cancelled, ..next };
+                let _ = output.app.emit("hotwire-next", next);
+            }
         });
         Ok(())
     }

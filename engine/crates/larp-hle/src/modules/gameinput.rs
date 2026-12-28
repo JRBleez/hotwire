@@ -974,9 +974,9 @@ fn alert_key_waits_for_the_settings_menu() {
     };
     // F10 open: the menu hears F11 before the advisor or the title.
     assert_eq!(press(&[0x79]), Vec::<u8>::new());
-    // Tab three times to Key bindings, then move to the first binding and press Enter.
+    // Tab to Key bindings (a page of the tests only), then move to the first binding and press Enter.
     let downs = std::iter::repeat_n(0x28, crate::settings::first_binding_row());
-    for vk in [0x09; 3].into_iter().chain(downs).chain([0x0d]) {
+    for vk in [0x09; 5].into_iter().chain(downs).chain([0x0d]) {
         assert!(press(&[vk]).is_empty());
     }
     // Capture refuses the active overlay key so players cannot create a dead
@@ -1066,16 +1066,22 @@ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32, chord: bool) -> u32 {
         (0x0D, menu::CONFIRM),
         (0x1B, menu::BACK),
         (0x2E, menu::RESET),
+        // R, H, Q and E: no text is typed in the menu.
+        (0x52, menu::RESET),
+        (0x48, menu::HELP),
+        (0x51, menu::PREV_INNER),
+        (0x45, menu::NEXT_INNER),
         (0x21, menu::PREV_PAGE),
         (0x22, menu::NEXT_PAGE),
     ];
-    const BUTTONS: [(u32, u32); 8] = [
+    const BUTTONS: [(u32, u32); 9] = [
         (UP, menu::UP),
         (DOWN, menu::DOWN),
         (LEFT, menu::LEFT),
         (RIGHT, menu::RIGHT),
         (A, menu::CONFIRM),
-        (X, menu::RESET),
+        (X, menu::HELP),
+        (Y, menu::RESET),
         (LEFT_SHOULDER, menu::PREV_PAGE),
         (RIGHT_SHOULDER, menu::NEXT_PAGE),
     ];
@@ -1104,7 +1110,8 @@ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32, chord: bool) -> u32 {
     held |= TAB.get().unwrap_or_default();
     held |= BUTTONS.iter().filter(|(bit, _)| pad.buttons & bit != 0).fold(0, |all, (_, action)| all | action);
     // The left stick as a d-pad.
-    for (on, action) in [(pad.left_y > 0.5, menu::UP), (pad.left_y < -0.5, menu::DOWN), (pad.left_x < -0.5, menu::LEFT), (pad.left_x > 0.5, menu::RIGHT)] {
+    for (on, action) in [(pad.left_y > 0.5, menu::UP), (pad.left_y < -0.5, menu::DOWN), (pad.left_x < -0.5, menu::LEFT), (pad.left_x > 0.5, menu::RIGHT),
+        (pad.left_trigger > 0.5, menu::PREV_INNER), (pad.right_trigger > 0.5, menu::NEXT_INNER)] {
         if on {
             held |= action;
         }

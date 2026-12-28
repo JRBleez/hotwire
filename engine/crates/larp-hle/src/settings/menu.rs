@@ -5,10 +5,12 @@ mod catalog;
 mod change;
 mod controls;
 mod framegen;
+mod hotwire_game;
 mod hotwire_picture;
 mod input;
 mod mouse;
 pub(crate) mod pointer;
+mod tips;
 mod view;
 
 #[cfg(test)]
@@ -43,6 +45,10 @@ pub(crate) const PAD_BACK: u32 = 0x400;
 pub(crate) const BACK_PADS: usize = 5;
 pub(crate) const SCRIPT_BACK: u32 = PAD_BACK << BACK_PADS;
 pub(crate) const RESET: u32 = SCRIPT_BACK << 1;
+/// The tabs inside a page, and the chosen row's "?".
+pub(crate) const PREV_INNER: u32 = RESET << 1;
+pub(crate) const NEXT_INNER: u32 = RESET << 2;
+pub(crate) const HELP: u32 = RESET << 3;
 const BACK_SOURCES: u32 = BACK | SCRIPT_BACK | (((1 << BACK_PADS) - 1) * PAD_BACK);
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -108,6 +114,10 @@ struct Pending {
 pub(super) struct Menu {
     open: bool,
     page: usize,
+    /// The tab last open inside each page of the sidebar.
+    inner: [usize; catalog::SECTIONS.len()],
+    /// The row whose "?" is open, and whether a key opened it (else the pointer rests on it).
+    help: Option<(Item, bool)>,
     positions: [Position; Tab::ALL.len()],
     pending: Option<Pending>,
     rebind: Option<Rebind>,
@@ -137,6 +147,8 @@ pub(super) struct Menu {
     frame_gen: larp_gpu::dlssfg::Live,
     /// Whether a PlayStation controller is connected (the DualSense tab).
     playstation: bool,
+    /// Whether a controller was used last, for the hints.
+    pad: bool,
 }
 
 impl Menu {
@@ -159,13 +171,20 @@ impl Menu {
         self.status = None;
         self.armed = false;
         self.drag = None;
+        self.help = None;
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Action {
     Select(Item),
-    Tab(usize),
+    /// A page of the sidebar.
+    Section(usize),
+    /// A tab inside the open page.
+    Inner(usize),
+    Help,
+    /// Restart now, in the footer.
+    Restart,
     Step(i32),
     Press,
     Fraction(f32),
@@ -175,22 +194,46 @@ enum Action {
     Close(u32),
 }
 
+/// Opens `page`, once what waits to be saved is.
+fn turn(s: &mut State, page: usize) -> bool {
+    if s.menu.page == page {
+        return false;
+    }
+    s.menu.leave();
+    if change::flush(s) {
+        s.menu.page = page;
+        s.menu.inner[catalog::section(page)] = catalog::inner(page);
+        s.menu.hover = None;
+    }
+    true
+}
+
 fn act(s: &mut State, action: Action, now: Instant) -> bool {
     match action {
         Action::Close(sources) => {
             change::flush(s);
             input::close(s, sources, now);
         }
-        Action::Tab(page) => {
-            if s.menu.page == page {
-                return false;
+        Action::Section(section) => {
+            let page = catalog::page(section, s.menu.inner[section]);
+            return turn(s, page);
+        }
+        Action::Inner(tab) => {
+            let section = catalog::section(s.menu.page);
+            return turn(s, catalog::page(section, tab));
+        }
+        Action::Restart => {
+            // To its row on the Game page, pressed once: a second press restarts.
+            turn(s, 0);
+            if s.menu.page == 0 {
+                act(s, Action::Select(hotwire_game::RESTART), now);
+                s.menu.armed = true;
+                s.menu.reveal = true;
             }
-            s.menu.leave();
-            if !change::flush(s) {
-                return true;
-            }
-            s.menu.page = page;
-            s.menu.hover = None;
+        }
+        Action::Help => {
+            let Some(item) = s.menu.selected().filter(|&item| tips::tip(item).is_some()) else { return false };
+            s.menu.help = if s.menu.help == Some((item, true)) { None } else { Some((item, true)) };
         }
         Action::Select(item) => {
             if s.menu.selected() == Some(item) {
@@ -212,6 +255,7 @@ fn act(s: &mut State, action: Action, now: Instant) -> bool {
             }
             s.menu.positions[s.menu.page].scroll = scroll;
             s.menu.hover = None;
+            s.menu.help = None;
         }
         Action::Release => {
             s.menu.drag = None;
@@ -221,6 +265,9 @@ fn act(s: &mut State, action: Action, now: Instant) -> bool {
         }
         _ => {
             let Some(item) = s.menu.selected() else { return false };
+            if item == Item::Control(Id::Resume) && action == Action::Press {
+                return act(s, Action::Close(CONFIRM), now);
+            }
             return change::edit(s, item, action, now);
         }
     }
