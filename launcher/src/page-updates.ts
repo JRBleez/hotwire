@@ -3,7 +3,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
-import { S, ENGINE_INFO, confirmDialog, easy, engine, esc, icons, notesDialog, notesHtml, notice, on, redraw, row, saveConfig, toggle } from './core'
+import { S, ENGINE_INFO, buildChip, changeLog, confirmDialog, easy, engine, esc, icons, notesDialog, notesHtml, notice, on, redraw, row, saveConfig, toggle } from './core'
 import type { EngineId, Paths, ReleaseNotes } from './types'
 
 interface Installed {
@@ -61,8 +61,11 @@ interface HotwireUpdate {
   blocked: string | null
 }
 
-const hw: { info?: HotwireUpdate, error?: string, checking: boolean, installing: boolean, progress?: { message: string, bytes: number, total: number | null }, showNotes: boolean } =
-  { checking: false, installing: false, showNotes: false }
+const hw: { info?: HotwireUpdate, error?: string, checking: boolean, installing: boolean, progress?: { message: string, bytes: number, total: number | null } } =
+  { checking: false, installing: false }
+
+/** Whether what GitHub offers is a test build (its page is the `test-` tag's). */
+const isTest = (info: HotwireUpdate): boolean => info.page.includes('/tag/test-')
 
 async function checkHotwire(): Promise<void> {
   hw.checking = true
@@ -94,7 +97,7 @@ function hotwireReleaseCard(): string {
   if (info?.available && !info.blocked) {
     buttons.push(`<button class="btn sm primary" data-action="hw-update"${busy ? ' disabled' : ''}>${icons.refresh} Update to ${esc(info.latest)}</button>`)
   }
-  if (info?.notes) buttons.push(`<button class="btn sm ghost" data-action="hw-notes">${hw.showNotes ? 'Hide' : 'What\'s new'}</button>`)
+  if (info?.notes) buttons.push(`<button class="btn sm ghost" data-action="hw-notes">What's new</button>`)
   if (info?.page) buttons.push(`<button class="btn sm ghost" data-action="eng-page" data-url="${esc(info.page)}" data-tip="Open the release on GitHub">Release page</button>`)
   const p = hw.progress
   const pct = p?.total ? Math.round((p.bytes / p.total) * 100) : null
@@ -111,17 +114,19 @@ function hotwireReleaseCard(): string {
         ${status}
       </div>
       <div class="upd-grid">
-        <div><span>Installed</span><b>${esc(installedHotwire())}</b></div>
+        <div><span>Installed</span><b>${esc(installedHotwire())}</b><div class="small">${__HOTWIRE_STABLE__ ? 'Stable release' : 'Test build'}</div></div>
         ${newestCell()}
       </div>
       ${info?.blocked && info.available ? `<div class="small warn-text">${esc(info.blocked)}</div>` : ''}
       ${progress}
       ${buttons.length ? `<div class="hstack upd-actions">${buttons.join('')}</div>` : ''}
-      ${hw.showNotes && info?.notes ? `<pre class="upd-notes">${esc(plainNotes(info.notes))}</pre>` : ''}
     </div>`
 }
 
-on.action['hw-notes'] = () => { hw.showNotes = !hw.showNotes; redraw() }
+on.action['hw-notes'] = () => {
+  const info = hw.info
+  if (info?.notes) void notesDialog(`What's new in Hotwire ${info.latest}`, notesHtml(changeLog(info.notes)), buildChip(isTest(info)))
+}
 
 on.action['hw-update'] = async () => {
   if (!hw.info?.available || hw.installing) return
@@ -221,17 +226,6 @@ function size(bytes: number): string {
   return bytes >= 1073741824 ? `${(bytes / 1073741824).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1048576))} MB`
 }
 
-/** Release notes as plain text: headings, bold, code marks and links simplified. */
-function plainNotes(md: string): string {
-  return md
-    .replace(/^#{1,6}\s*/gm, '')
-    .replace(/\*\*|__|`/g, '')
-    .replace(/^\s*[-*]\s+/gm, '• ')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
-}
-
 function progressLine(id: EngineId): string {
   const st = state[id]
   if (!st.busy) return ''
@@ -241,16 +235,15 @@ function progressLine(id: EngineId): string {
   return `<div class="upd-progress"><div class="bar"><span style="width:${pct ?? 100}%" class="${pct == null ? 'indeterminate' : ''}"></span></div><div class="small">${esc(text)}</div></div>`
 }
 
-/** The installed version shown for this build (a test build names itself). */
+/** The installed version of this build. */
 function installedHotwire(): string {
-  const current = S.boot?.appVersion ?? hw.info?.current ?? ''
-  return __HOTWIRE_EDIT__ && __HOTWIRE_EDIT__ !== current ? `${__HOTWIRE_EDIT__} (test build)` : current
+  return __HOTWIRE_EDIT__ || S.boot?.appVersion || hw.info?.current || ''
 }
 
 /** Newest, with its date: the launcher and the engine come in the same release. */
 function newestCell(): string {
   const info = hw.info
-  return `<div><span>Newest</span><b>${esc(info?.latest ?? '—')}</b>${info?.published ? `<div class="small">${esc(formatDate(info.published))}</div>` : ''}</div>`
+  return `<div><span>Newest</span><b>${esc(info?.latest ?? '—')}</b>${info ? `<div class="small">${isTest(info) ? 'Test build' : 'Stable release'}${info.published ? ` · ${esc(formatDate(info.published))}` : ''}</div>` : ''}</div>`
 }
 
 /** Hotwire's launcher (this app): its version. It updates with the Hotwire card above. */
@@ -265,7 +258,7 @@ function launcherCard(): string {
         ${hw.info?.available ? `<span class="chip warn">${esc(hw.info.latest)} available</span>` : hw.info ? '<span class="chip ok">Up to date</span>' : ''}
       </div>
       <div class="upd-grid">
-        <div><span>Installed</span><b>${esc(installedHotwire() || '—')}</b></div>
+        <div><span>Installed</span><b>${esc(installedHotwire() || '—')}</b><div class="small">${__HOTWIRE_STABLE__ ? 'Stable release' : 'Test build'}</div></div>
         ${newestCell()}
       </div>
     </div>`
@@ -476,25 +469,20 @@ export async function whatsNew(): Promise<void> {
   if (!version) return
   const seen = S.config.lastSeenVersion
   if (seen === version) return
-  S.config.lastSeenVersion = version
-  await saveConfig().catch(() => undefined)
+  const markSeen = async (): Promise<void> => {
+    S.config.lastSeenVersion = version
+    await saveConfig().catch(() => undefined)
+  }
   // A brand-new setup sees the credits first; the notes are for those who updated.
-  if (!seen && !S.config.creditsSeen) return
+  if (!seen && !S.config.creditsSeen) { await markSeen(); return }
   let notes: ReleaseNotes | null = null
   try {
     notes = await invoke<ReleaseNotes | null>('hotwire_release_notes', { version })
   } catch {
-    return
+    return // No connection: ask again at the next start.
   }
-  if (!notes?.body.trim()) return
-  const body = notes.body.replace(/\r/g, '')
-  const start = body.search(/^## What's new/m)
-  let part = body
-  if (start >= 0) {
-    const rest = body.slice(start)
-    const next = rest.slice(3).search(/^## /m)
-    part = next >= 0 ? rest.slice(0, next + 3) : rest
-    part = part.replace(/^## What's new[^\n]*\n/, '')
-  }
-  await notesDialog(`What's new in Hotwire ${version}${notes.test ? ' (test build)' : ''}`, notesHtml(part))
+  await markSeen()
+  const log = changeLog(notes?.body ?? '')
+  if (!notes || !log) return
+  await notesDialog(`What's new in Hotwire ${version}`, notesHtml(log), buildChip(notes.test))
 }

@@ -29,9 +29,15 @@ function editLabel(): string {
   return edit === 0 ? m[1] : `${m[1]}.${edit}`
 }
 
+/** Whether this commit is a release itself (its v* tag), not a test build counted from one. */
+function isStable(): boolean {
+  return /^v\d+\.\d+\.\d+(?:\.\d+)?-0-g[0-9a-f]+$/.test(git('describe --tags --match "v*" --long'))
+}
+
 export default defineConfig({
   define: {
     __HOTWIRE_BUILD__: JSON.stringify(buildId()),
     __HOTWIRE_EDIT__: JSON.stringify(editLabel()),
+    __HOTWIRE_STABLE__: JSON.stringify(isStable()),
   },
 })

@@ -175,6 +175,28 @@ export function confirmDialog(title: string, text: string, ok = 'OK', cancel = '
   })
 }
 
+/** Hotwire: only the change log from a release's page: its "What's new" section when it has
+ *  one, without the page's pictures, badges and other HTML. */
+export function changeLog(body: string): string {
+  let part = body.replace(/\r/g, '')
+  const start = part.search(/^## What's new/m)
+  if (start >= 0) {
+    const rest = part.slice(start).replace(/^## What's new[^\n]*\n/, '')
+    const next = rest.search(/^## /m)
+    part = next >= 0 ? rest.slice(0, next) : rest
+  }
+  return part
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/<\/?[a-zA-Z][^>]*>/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+/** "Stable release" or "Test build", as a chip. */
+export const buildChip = (test: boolean): string =>
+  test ? '<span class="chip warn">Test build</span>' : '<span class="chip ok">Stable release</span>'
+
 /** Hotwire: a small, safe Markdown to HTML for release notes (headings, bold, code, lists,
  *  links as plain text, paragraphs). Everything is escaped first. */
 export function notesHtml(md: string): string {
@@ -202,12 +224,12 @@ export function notesHtml(md: string): string {
 }
 
 /** Hotwire: a dialog showing notes (already HTML from `notesHtml`), scrollable, one button. */
-export function notesDialog(title: string, html: string, ok = 'Got it'): Promise<void> {
+export function notesDialog(title: string, html: string, chip = '', ok = 'Got it'): Promise<void> {
   return new Promise(resolve => {
     const back = document.createElement('div')
     back.className = 'dialog-back'
     back.innerHTML = `<div class="dialog dialog-notes" role="dialog" aria-modal="true">
-      <h3>${esc(title)}</h3><div class="notes-body">${html}</div>
+      <h3>${esc(title)} ${chip}</h3><div class="notes-body">${html}</div>
       <div class="hstack"><button class="btn primary" data-r="1">${esc(ok)}</button></div>
     </div>`
     const done = () => {

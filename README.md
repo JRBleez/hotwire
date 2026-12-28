@@ -20,49 +20,41 @@
 > Hotwire is unofficial and not affiliated with Rockstar Games or Take-Two Interactive. It contains no game files,
 > code or assets: bring your own legally owned copy. Story mode only.
 
-## Why Hotwire
+## Highlights
 
-- **Easy mode for everyone else.** A switch at the bottom of the sidebar: Easy shows just Play, Controls, Saves, the
-  graphics files you need, and updates, in plain words. Advanced keeps every setting and tool.
-- **Settings that fit your PC.** Hotwire reads your graphics card, video memory, RAM and screen and recommends the
-  settings that fit (texture detail, console profile, frame generation, resolution). One click applies them, and
-  settings copied from a friend's PC are noticed.
-- **Separate keys for every situation.** On foot, driving, flying, menus & map and everywhere each get their own
-  binds, so W can walk and Up can be the gas. Any key or mouse button, a live map of your binds on a keyboard and
-  mouse, and updates never overwrite your key file.
-- **Layouts to start from.** GTA V Classic (V's PC keys, with GTA VI's new actions where V had spare keys), the
-  same with every G502 button in use, or Hotwire's own. Save your own keys by name and switch between them; your
-  keys are saved before any layout replaces them.
-- **A mouse that feels native.** No cursor in gameplay. In the pause menu and Settings, point at an option and click
-  it. On the map, drag to move, scroll to zoom and right-drag to turn; click a category in the icon strip, click
-  through its list and click a mission or place to set its destination. In shops, scroll, tilt the wheel for tabs and
-  click to buy. Esc backs out of menus and shops. The pointer takes your menu colour and hides while you use a
-  controller.
-- **Live button prompts** that follow whichever you're using, controller or keyboard.
-- **Changes apply while you play.** Most game settings take effect in the running game the moment you save.
-- **Add to Steam in one click**, with Hotwire's own artwork. Steam can open the launcher or go straight into the
-  game, which suits a Steam Deck over Remote Play.
-- **A crash catcher.** When the game crashes, Hotwire says what happened and what to try, and saves a report with
-  the logs, settings and a crash dump (your Windows user name hidden). Tools shows your crashes per hour of play.
-- **Updates itself.** One click downloads a new release, checks it against its published checksum and installs it
-  in place. Settings, saves, your key file, mods and the Steam entry stay as they are.
-- **Everything in one place:** game settings with quick presets, DLSS / FSR / XeSS / Streamline and Frame Warp
-  downloads, the Kerosene mod menu in one click, drag-and-drop `.asi` add-ons, save import and backup, an F9 FPS
-  counter you can place and colour, PC checks with one-click fixes (including the right resolution for your
-  monitor, TV or projector), themes, and full controller navigation.
+**Plays like a PC game**
 
-## Its own engine
+- **Keys for every situation.** On foot, driving, flying, menus, shops and the weapon wheel each have their own binds,
+  so W can walk and Up can be the gas.
+- **A key editor that warns you.** Two slots an action, search, and any key, mouse button or wheel. If a key is already
+  taken, choose to swap, take it or keep both, and Hotwire points out binds that get in each other's way.
+- **Layouts to start from.** Hotwire's own, GTA V Classic, GTA V / FiveM, and one that uses every button on a G502.
+  Your own keys are saved before any layout replaces them.
+- **A native mouse.** Point and click in the pause menu, Settings, the map and shops. The pointer never appears while
+  you play with a controller.
+- **The right button prompts** for whatever you're holding, controller or keyboard.
 
-Hotwire's engine, **hotwire-core**, is built on [VODKA](https://git.gtahub.st/github/git.vodka.build--skuza--vodka) 0.9.2 by skuza, with
-fixes taken from other open-source builds (credited in [CREDITS.md](CREDITS.md)) and Hotwire's own work on top:
-keyboard and mouse play that feels native on PC, picture and stability fixes, and the launcher features above. Next:
-more picture fidelity, frame rate and 1% lows, and memory use.
+**Looks right, runs right**
+
+- **Picture levels.** Console, Sharp or Pro, switchable while you play from the F10 menu.
+- **Settings that fit your PC.** Hotwire reads your graphics card, memory and screen, and applies what fits in one click.
+- **DLSS, FSR and XeSS**, with frame generation, and frame rate limits up to 240.
+- **Its own engine**, hotwire-core, which ships with the launcher and updates with it.
+
+**Easy to live with**
+
+- **Easy and Advanced modes.** Easy shows only what you need to play. Advanced has every setting and tool.
+- **Saves you can see.** Every save's mission, date and completion, with snapshots you can restore.
+- **Updates itself.** One click downloads a release, checks it and installs it. You can go back to an older one too.
+- **Crash catcher.** It says what happened and what to try, and saves a report you can send.
+- **Everything else:** changes that apply while you play, Add to Steam, Discord status, the Kerosene mod menu,
+  drag-and-drop mods, an FPS counter, themes and full controller navigation.
 
 ## Screenshots
 
 <table>
   <tr>
-    <td><img src="docs/images/controls.png" alt="Controls: separate keys per situation"></td>
+    <td><img src="docs/images/controls.png" alt="Controls: separate keys for each situation"></td>
     <td><img src="docs/images/game-settings.png" alt="Game settings"></td>
   </tr>
   <tr>
@@ -94,18 +86,29 @@ more picture fidelity, frame rate and 1% lows, and memory use.
 2. Extract it anywhere outside the game folder and run `Hotwire.exe`. If Windows SmartScreen warns about an unsigned
    app, choose **More info → Run anyway**.
 3. On **Play**, point Hotwire at your own dump of the game (the folder with `game_scarlett_master.exe`).
-4. On **Play**, press **Scan my PC** under Recommended settings, then **Apply recommended**. Played on another
-   launcher? **Saves → Import** brings your story saves over.
+4. Press **Scan my PC** under Recommended settings, then **Apply recommended**. Played on another launcher?
+   **Saves → Import** brings your story saves over.
 5. Press **Play**. The first start prepares shaders and takes several minutes; later starts are quick.
 
 **Needs:** Windows 10 or 11 (64-bit), a CPU with AVX2, and a Direct3D 12 GPU with Shader Model 6.6 and a current
 driver (ray tracing needs DXR). NVIDIA cards get the most testing. 16 GB of RAM and an 8 GB graphics card or better
 are recommended.
 
-**Known issues:** the first start is slow while shaders build; Settings sliders and left/right arrows don't take the
-mouse yet (use the keys or the scroll wheel); in shops the mouse scrolls, switches tabs and clicks but can't point at
-an item yet; shop prompts can show Tab / Ctrl for the tabs; some pop-up tips keep keyboard icons while you use a
-controller; ultrawide screens can show small HUD offsets.
+**Known issues**
+
+- The first start is slow while shaders build. Once in a while the first start after an update crashes: start it again.
+- Sliders in the game's Settings don't take the mouse yet. Use the keys or the scroll wheel.
+- Swimming, the parachute and rental scooters don't have keys of their own yet.
+- Some pop-up tips keep keyboard icons while you use a controller, and some shop prompts show the wrong key.
+- Ultrawide screens can show small HUD offsets.
+
+## Help finish the controls
+
+GTA VI switches between dozens of control situations, and Hotwire is still learning the rare ones. It asks once whether
+you want to help. If you say yes, it sends the situations your game used that Hotwire hadn't sent from your PC before:
+control codes, where you were (such as "driving, radio wheel open"), your Hotwire version and a random ID. It never sends
+names, files or folders, and Hotwire's server doesn't store your IP address. You can change your answer in
+**Tools → Controls atlas**. Once every situation is covered, this will be removed or switched off by default.
 
 ## FAQ
 
@@ -142,14 +145,15 @@ npx tauri build --no-bundle   # -> launcher\src-tauri\target\release\hotwire.exe
 ```
 
 Every push builds both on GitHub Actions; the download is the `Hotwire` folder (`Hotwire.exe` plus
-`engine\hotwire-core.exe`). Tags like `v0.8.3` publish a release with `Hotwire-windows-x64.zip` and its
+`engine\hotwire-core.exe`). Tags like `v0.8.3.60` publish a release with `Hotwire-windows-x64.zip` and its
 `SHA256SUMS.txt`.
 
 ## Credits and license
 
-Hotwire stands on the work of others: [VODKA](https://git.gtahub.st/github/git.vodka.build--skuza--vodka) by skuza, the
-[VIctory](https://github.com/Marvisak/VIctory) layer it grew from, LarpCity and its contributors, and
-more. The full list is in [CREDITS.md](CREDITS.md) and on Hotwire's first-start credits screen.
+Hotwire stands on the work of others. Its engine and launcher grew from
+[VODKA](https://git.gtahub.st/github/git.vodka.build--skuza--vodka) by skuza, which grew from the
+[VIctory](https://github.com/Marvisak/VIctory) layer, with fixes and features from LarpCity and other open-source
+builds. Everyone is listed in [CREDITS.md](CREDITS.md) and on Hotwire's Credits page.
 
-GPL-3.0-or-later, like the projects it is built on ([LICENSE](LICENSE)). The launcher began as VODKA's launcher by
-skuza. Every release is published together with its complete source.
+GPL-3.0-or-later, like the projects it is built on ([LICENSE](LICENSE)). Every release is published together with its
+complete source.

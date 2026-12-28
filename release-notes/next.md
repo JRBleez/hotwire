@@ -1,0 +1,39 @@
+## What's new in VERSION
+
+**Controls**
+
+- **A key editor.** Controls → Editor lists every action by situation, with two key slots, search, and mouse and wheel binds. Picking a key that's already used asks whether to swap, take it or keep both, and Hotwire points out binds that get in each other's way.
+- **A GTA V / FiveM layout.** GTA V's PC keys wherever GTA VI has the same action, such as E for the horn in a car and Q for cover. Your own keys are saved before you switch.
+- **Shops by mouse.** Point at an item to select it and click to buy, in shops, mod shops and respray colours.
+- **Radio and vehicle menu.** Hold Q in a car: scroll to move between Radio, Vehicle and On demand, and tilt the wheel to change station. Radios in houses work the same way.
+- **Gas stations.** The mouse wheel picks the service.
+- **Auto Drive.** Hold R in the cinematic camera, as its prompt says.
+- **One tilt, one step.** Tilting the mouse wheel moves one tab or station per click. Hold it to keep going.
+
+**Controller**
+
+- The mouse pointer no longer appears in menus while you play with a controller.
+
+**The launcher**
+
+- **A cleaner change log.** After an update, Hotwire shows only what's new, and whether you're on a stable release or a test build.
+- **Updates page.** Hotwire, its launcher and its engine each show the installed and newest version.
+- **Test builds.** Turn on Get test builds on the Updates page (Advanced) to try changes early.
+- **Frame rate limits** of 144, 165 and 240.
+- While you play, minimizing Hotwire sends it back to the system tray.
+
+**Help finish the controls**
+
+- Hotwire is still learning GTA VI's rarer control situations, and asks once whether you want to help. If you say yes, it sends control codes, where you were, your Hotwire version and a random ID, and never names or files. Change your answer any time in Tools → Controls atlas. This will be removed or switched off once every situation is covered.
+
+**Known issues**
+
+- Swimming, the parachute and rental scooters don't have keys of their own yet.
+- Sliders in the game's Settings don't take the mouse yet.
+- Some pop-up tips keep keyboard icons while you use a controller.
+
+## Updating
+
+From 0.8.3.60, press **Update** in Hotwire. From an older version, download `Hotwire-windows-x64.zip` below and extract it over your Hotwire folder. Your settings, saves, keys and mods stay as they are.
+
+New to Hotwire? Start with the [README](https://github.com/JRBleez/hotwire#readme).
