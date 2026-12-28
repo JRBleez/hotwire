@@ -22,6 +22,19 @@ jobs:
       - name: Skip without a Cloudflare token
         if: env.CLOUDFLARE_API_TOKEN == ''
         run: echo "No CLOUDFLARE_API_TOKEN secret; nothing deployed."
+      - name: Check the token (never printed)
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        run: |
+          raw="$CLOUDFLARE_API_TOKEN"
+          t="$(printf '%s' "$raw" | tr -d '[:space:]')"
+          [ "$raw" = "$t" ] || echo "::error::The secret has spaces or line breaks in it."
+          case "$t" in
+            *curl*|*Bearer*|*http*) echo "::error::The secret holds the sample command, not only the token." ;;
+            *[!A-Za-z0-9_-]*) echo "::error::The secret has characters a token never has (quotes?)." ;;
+          esac
+          if printf '%s' "$t" | grep -qE '^[0-9a-f]{32}$'; then echo "::error::The secret looks like an account or token ID, not a token."; fi
+          echo "length ${#t}"
+          curl -sS -H "Authorization: Bearer $t" https://api.cloudflare.com/client/v4/user/tokens/verify | jq -c '{success, status: .result.status, errors}'
       - name: Deploy
         if: env.CLOUDFLARE_API_TOKEN != ''
         working-directory: tools/atlas-endpoint
