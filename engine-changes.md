@@ -4,6 +4,12 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **Submissions go to the card from their own thread, in parts** (`larp-gpu/src/submitahead.rs`, `host/sendprep.rs`):
+  `LARP_SUBMIT_AHEAD` is on by default from 16 processor threads up, and while it is on
+  `LARP_SEND_AS_PREPARED_MAX_INFLIGHT` defaults to 0 (the limit of two kept every batch whole during play). The two were
+  tested as one change on an i7-12700K and RTX 4070 Ti Super: 37.7 fps against 35.5 on average, different drives.
+  Frame generation was off in those tests. `LARP_SUBMIT_AHEAD=0` in `hotwire-test-switches.ini` turns both off.
+- larp-gpu's own unit tests compile again (two of them had not followed the F9 counter).
 - **Moving the mouse in a shop steps the selection** (`gameinput/menumouse.rs`, `hold_in_shop` / `shop_motion`): the
   Pay 'n' Spray, mod shops, wardrobe and gun stores report no item positions, so there is nothing to hover yet. Until
   the real pointer, mouse motion is read each poll (the hidden pointer goes back to the middle) and each twelfth of

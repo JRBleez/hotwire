@@ -285,8 +285,8 @@ fn send_late(
     }
 }
 
-/// `LARP_SUBMIT_AHEAD_TRANSLATE` (default on, with `LARP_SUBMIT_AHEAD=1`
-/// only): the layer thread also waits for the lists' translation. `0` waits on
+/// `LARP_SUBMIT_AHEAD_TRANSLATE` (default on, while `LARP_SUBMIT_AHEAD` is
+/// on): the layer thread also waits for the lists' translation. `0` waits on
 /// the title's thread and hands over the finished lists.
 ///
 /// Not with the diagnostics' per-call records, which look at every list of ours

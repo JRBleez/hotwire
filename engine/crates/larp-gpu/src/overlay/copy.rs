@@ -336,6 +336,7 @@ mod tests {
     fn discarded_lists_retry_and_submitted_textures_are_read_only() {
         let panel = Arc::new(prepared(Fit { x: 0, y: 0, scale: 1.0, most: 1.0 }, 1, 1));
         let record = || Batch {
+            counter: None,
             panels: vec![(panel.clone(), panel.upload.begin().unwrap())],
             menu: None,
         };

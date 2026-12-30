@@ -13,7 +13,8 @@
 //! `LARP_SEND_AS_PREPARED_PARTS` allows two or three groups. The default three
 //! target a quarter, a quarter and a half of the batch's preparation weight.
 //! `LARP_SEND_AS_PREPARED_MAX_INFLIGHT` keeps batches whole at two outstanding
-//! queue signals by default. Zero restores depth-independent planning.
+//! queue signals by default. Zero restores depth-independent planning, which is
+//! Hotwire's default while `LARP_SUBMIT_AHEAD` is on.
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering::{Acquire, Relaxed}};
@@ -48,8 +49,15 @@ fn split_max_inflight() -> u64 {
         std::env::var("LARP_SEND_AS_PREPARED_MAX_INFLIGHT")
             .ok()
             .and_then(|v| v.trim().parse().ok())
-            .unwrap_or(2)
+            .unwrap_or_else(|| default_max_inflight(crate::submitahead::on()))
     })
+}
+
+/// Hotwire: during play two submissions are nearly always outstanding, so the
+/// limit of two kept every batch whole. Planning runs on the layer thread with
+/// submit ahead, off the title's, so there it has no limit.
+fn default_max_inflight(ahead: bool) -> u64 {
+    if ahead { 0 } else { 2 }
 }
 
 // Queue depth is a scheduling hint only. Completion can overtake our
