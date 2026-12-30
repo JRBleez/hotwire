@@ -32,6 +32,8 @@ mod shader_output;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    // Set by hand for a training build (Cargo.toml, `pgo-flush`).
+    println!("cargo:rustc-check-cfg=cfg(pgo_flush)");
     println!("cargo:rerun-if-changed=build_support/shader_output.rs");
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKVersion,DATA");
@@ -103,12 +105,85 @@ fn dxc() -> PathBuf {
     "dxc".into()
 }
 
+/// Replacement compute shaders that also build an NVAPI op98 variant. The
+/// program holds these itself (`src/op98.rs`, in this order): launchers up to
+/// 1.1.3 refuse an update whose shader folder has files they do not know.
+const NVAPI_OP98_SHADERS: [&str; 6] = [
+    "08e50a381bf0a55d.compute",
+    "0fa0a1fcb90a8d21.compute",
+    "381ef16494cc782d.compute",
+    "41d9434155880e8a.compute",
+    "6d7fe7745ab9c6d8.compute",
+    "8e5d070d8d4793ea.compute",
+];
+
+/// Fast Lighting (`shaders/fast-lighting`): the programs whose rays end early, and after
+/// how many metres. The program holds them itself, as it does the op98 forms.
+const FAST_RAYS: [(&str, &str); 23] = [
+    // Indirect light: the irradiance cache, its rays to the sun, the first gather, the screen's probes.
+    ("a74a0746279f960d", "20.0f"),
+    ("b58eb3ca6ee46427", "20.0f"),
+    ("5f13c9550dc4ab39", "20.0f"),
+    ("f607780aa8e502d0", "20.0f"),
+    ("aeb93e0888250bd3", "20.0f"),
+    ("3592426e3e9142d8", "20.0f"),
+    ("0f9382de73901605", "20.0f"),
+    ("ca91c1392fd098a4", "20.0f"),
+    ("f76abe011ea678b3", "20.0f"),
+    ("d5f6125b52723fc9", "20.0f"),
+    ("9ac4b1d124bf5473", "20.0f"),
+    ("f22a76fcb967ee59", "20.0f"),
+    ("3adb6fc86da11a5b", "20.0f"),
+    ("306e8053bb5c7b83", "20.0f"),
+    // Reflections.
+    ("be59cd593738e557", "40.0f"),
+    ("08e50a381bf0a55d", "40.0f"),
+    ("0fa0a1fcb90a8d21", "40.0f"),
+    ("381ef16494cc782d", "40.0f"),
+    ("41d9434155880e8a", "40.0f"),
+    ("6d7fe7745ab9c6d8", "40.0f"),
+    ("8e5d070d8d4793ea", "40.0f"),
+    // Light on transparent things.
+    ("3d121c93c7f9a057", "14.0f"),
+    ("36f04a4ed0ad1d9b", "14.0f"),
+];
+
+/// Writes one source per program of [`FAST_RAYS`] that includes the program after
+/// `capped.hlsli`, and gives them with what each compiles to.
+fn fast_rays(target: &Path, failed: &mut Vec<String>) -> Vec<(PathBuf, PathBuf, bool)> {
+    let dir = target.join("fast-rays");
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+    println!("cargo:rerun-if-changed={}", dir.display());
+    println!("cargo:rustc-env=HOTWIRE_FAST_RAYS_DIR={}", dir.display());
+    let mut sources = Vec::new();
+    for (name, cap) in FAST_RAYS {
+        // From `target/fast-rays`.
+        let text = format!(
+            "#define FAST_RAYS_CAP {cap}\n#include \"../../shaders/fast-lighting/capped.hlsli\"\n\
+             #include \"../../shaders/replace/{name}.compute.hlsl\"\n"
+        );
+        let source = dir.join(format!("{name}.hlsl"));
+        if std::fs::read_to_string(&source).ok().as_deref() != Some(&text)
+            && let Err(e) = std::fs::write(&source, text)
+        {
+            failed.push(format!("{}: {e}", source.display()));
+        }
+        sources.push((source.clone(), dir.join(format!("{name}.dxil")), false));
+        if NVAPI_OP98_SHADERS.iter().any(|s| s.starts_with(name)) {
+            sources.push((source, dir.join(format!("{name}.op98.dxil")), true));
+        }
+    }
+    sources
+}
+
 /// One file compiled; written beside the output and renamed, so a reader
 /// never sees half a file, and on failure the old output stays.
-fn compile(dxc: &Path, from: &Path, to: &Path, profile: &str, opt: &str) -> Result<(), String> {
+fn compile(dxc: &Path, from: &Path, to: &Path, profile: &str, flags: &[&str]) -> Result<(), String> {
     let part = to.with_extension("dxil.part");
     let run = Command::new(dxc)
-        .args(["-nologo", "-T", profile, "-E", "main", "-HV", "2021", opt, "-Qstrip_reflect"])
+        .args(["-nologo", "-T", profile, "-E", "main", "-HV", "2021"])
+        .args(flags)
+        .arg("-Qstrip_reflect")
         .arg(from)
         .arg("-Fo")
         .arg(&part)
@@ -154,7 +229,7 @@ fn stage_replacements(out: &Path, built: &[PathBuf]) {
 // The output directory is locked across builds. Within a build every job
 // owns a distinct destination (and staging file). Limit parallel DXC memory
 // use even on large machines, and keep cargo -j1 serial.
-fn compile_pending(jobs: Vec<(&Path, PathBuf, &str, &str)>, failed: &mut Vec<String>) {
+fn compile_pending(jobs: Vec<(&Path, PathBuf, &str, &[&str])>, failed: &mut Vec<String>) {
     if jobs.is_empty() {
         return;
     }
@@ -168,7 +243,7 @@ fn compile_pending(jobs: Vec<(&Path, PathBuf, &str, &str)>, failed: &mut Vec<Str
     let queue = std::sync::Mutex::new(jobs.into_iter());
     let worker = || {
         std::iter::from_fn(|| queue.lock().unwrap().next())
-            .filter_map(|(from, to, profile, opt)| compile(&compiler, from, &to, profile, opt).err())
+            .filter_map(|(from, to, profile, flags)| compile(&compiler, from, &to, profile, flags).err())
             .collect::<Vec<_>>()
     };
     std::thread::scope(|scope| {
@@ -234,7 +309,7 @@ fn replacements() {
         }
         let fresh = |to: &Path| modified(to).is_some_and(|made| Some(made) >= from && Some(made) >= include);
         if !fresh(&to) {
-            jobs.push((path.as_path(), to, profile, "-O3"));
+            jobs.push((path.as_path(), to, profile, &["-O3"][..]));
         }
         if name == "191ecaed66eea3b1.compute" {
             let dir = out.join("nvidia-od");
@@ -242,12 +317,31 @@ fn replacements() {
             println!("cargo:rerun-if-changed={}", dir.display());
             let od = dir.join(format!("{name}.dxil"));
             if !fresh(&od) {
-                jobs.push((path.as_path(), od, profile, "-Od"));
+                jobs.push((path.as_path(), od, profile, &["-Od"][..]));
             }
+        }
+        if NVAPI_OP98_SHADERS.contains(&name) {
+            let dir = out.with_file_name("nvidia-op98");
+            std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+            println!("cargo:rerun-if-changed={}", dir.display());
+            let op98 = dir.join(format!("{name}.dxil"));
+            if !fresh(&op98) {
+                jobs.push((path.as_path(), op98, profile, &["-O3", "-D", "LARP_NVAPI_OP98=1"][..]));
+            }
+        }
+    }
+    let fast = fast_rays(&repo.join("target"), &mut failed);
+    for (source, to, op98) in &fast {
+        let program = sources.join(format!("{}.compute.hlsl", source.file_stem().unwrap().to_string_lossy()));
+        let from = modified(source).max(modified(&program)).max(include);
+        if modified(to).is_none_or(|made| Some(made) < from) {
+            let flags: &[&str] = if *op98 { &["-O3", "-D", "LARP_NVAPI_OP98=1"] } else { &["-O3"] };
+            jobs.push((source.as_path(), to.clone(), "cs_6_6", flags));
         }
     }
     compile_pending(jobs, &mut failed);
     assert!(failed.is_empty(), "replacement shaders:\n{}", failed.join("\n"));
+    println!("cargo:rustc-env=VODKA_OP98_DIR={}", out.with_file_name("nvidia-op98").display());
     stage_replacements(&out, &built);
 }
 

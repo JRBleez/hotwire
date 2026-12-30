@@ -18,6 +18,10 @@ It lives in `launcher/src/credits.ts`. Keep the two in step.
   controller / keyboard button prompts and more).
   [Support skuza on Ko-fi](https://ko-fi.com/skuza) · [VODKA community on Fluxer](https://fluxer.gg/KWtkSeP9)
 
+- **VODKA Continued** by ClemEsBot1, Sinkleberg, Ibn_razzi, Sanjxz and contributors (GPL-3.0-or-later):
+  crash, memory and sound fixes for the same engine base, merged into Hotwire's engine.
+  [git.gtahub.st/ClemEsBot1/vodka-continued](https://git.gtahub.st/ClemEsBot1/vodka-continued)
+
 ## Built on
 
 - **VIctory** by Marvisak and contributors (GPL-3.0-or-later): the original Xbox Series compatibility layer. [github.com/Marvisak/VIctory](https://github.com/Marvisak/VIctory)
@@ -34,6 +38,9 @@ It lives in `launcher/src/credits.ts`. Keep the two in step.
 - **Tequila** by recompdev (GPL): scheduling, pipeline retention and long-frame diagnostics, through VODKA, and the PS5 Pro detail set behind Hotwire's Pro picture level. [github.com/recompdev/tequila](https://github.com/recompdev/tequila)
 - **larp-more-better** by its contributors, on CuddlyBlanket's larp-frontier (GPL-3.0-or-later): the 16-bit depth-bias fix for headlight and lamp shadow ripples (found by Beer) and the PS5 Pro detail set. [github.com/larp-more-better/larp-more-better](https://github.com/larp-more-better/larp-more-better)
 - **Vertex** by Neon and the Vertex Team (GPL-3.0-or-later): the DLSS input cleaner against black squares and blooms (adapted by them from Tequila), and the NVIDIA shader heap and own shader cache values (adapted by them from larp by CNF and larp-rtx by Darner). [git.gtahub.st/proneon/Vertex](https://git.gtahub.st/proneon/Vertex)
+
+- **Clancy** by ka1qux (GPL-3.0-or-later): most of the names of the game's controls. [github.com/ka1qux/clancy-larp](https://github.com/ka1qux/clancy-larp)
+- **PengVIn** by joshdude and contributors (GPL-3.0): more control names, the idea of a key being an input of its own, and the Fast Lighting shortcuts. [git.gtahub.st/joshdude/PengVIn](https://git.gtahub.st/joshdude/PengVIn)
 
 ## Mods Hotwire can install
 

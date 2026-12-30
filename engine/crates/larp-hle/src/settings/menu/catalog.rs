@@ -497,6 +497,8 @@ options! {
             .when(|v| v("frame_generation") > 0.0),
         "reflex" => row("NVIDIA Reflex",
             "Makes the game react faster to your input. Boost also keeps the GPU clock high, which uses more power."),
+        "anti_lag" => row("AMD Anti-Lag 2",
+            "Starts each frame's game logic as late as possible to reduce input latency. AMD cards. Off while frame generation runs."),
         "frame_warp" => row("Reflex Frame Warp",
             "Experimental. Shifts each frame to your latest aim. Needs an RTX GPU and an upscaler. Works with DLSS \
              frame generation or with frame generation off."),
@@ -605,7 +607,7 @@ options! {
         "panel_key" => row("Performance overlay key",
             "Cycle the performance overlay between Off, Simple and Full. Choose Off to disable the shortcut."),
         "panel_position" => row("Performance overlay position",
-            "Choose which corner of the screen shows the performance overlay."),
+            "Choose where on the screen to show the performance overlay."),
         "menu_scale" => row("Settings menu size",
             "Resize the settings menu and its text. The menu stays centered.").slider(),
         "overlay_opacity" => row("Overlay opacity",
@@ -656,6 +658,9 @@ options! {
         "local_shadow_quality" => row("Local light shadows", "Quality of shadows cast by nearby lights."),
         "rt_directional_shadows" => row("Ray-traced sun shadows", "Quality of ray-traced shadows cast by the sun."),
         "rt_local_shadows" => row("Ray-traced local shadows", "Quality of ray-traced shadows cast by nearby lights."),
+        "shadow_smoothing" => row("Smooth lamp shadows",
+            "Softens the grainy edges of ray-traced lamp shadows. Only works with Ray-traced local shadows on Medium or \
+             higher. Costs some FPS. Applies after a restart."),
         "rt_lod_light_shadows" => row("Ray-traced distant lights",
             "Uses ray tracing for shadows cast by distant lights."),
         "rt_dynamic_shadows" => row("Ray-traced moving shadows", "Uses ray tracing for shadows of moving objects."),
@@ -799,10 +804,14 @@ pub(super) fn choice(key: &str, text: &'static str) -> Cow<'static, str> {
             label[..1].make_ascii_uppercase();
             return label.into();
         }
+        ("first_person", "on") => "Everywhere",
+        ("first_person", "vehicles") => "In vehicles",
         ("panel_position", "top-left") => "Top left",
         ("panel_position", "top-right") => "Top right",
         ("panel_position", "bottom-left") => "Bottom left",
         ("panel_position", "bottom-right") => "Bottom right",
+        ("panel_position", "top-center") => "Top center",
+        ("panel_position", "bottom-center") => "Bottom center",
         ("upscaler", "off") => "TAAU",
         ("upscaler_sharpening", "1") => "1.0",
         ("texture_detail", "1 level down") => "Half",

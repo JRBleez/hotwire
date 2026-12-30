@@ -121,6 +121,10 @@ fn option(key: &str) -> Option<Tip> {
              keeps the card at full speed.",
             &[("Needs", "An NVIDIA card"), ("Boost costs", "More power")],
         ),
+        "anti_lag" => with(
+            "AMD's answer to Reflex: shortens the wait between your input and the picture.",
+            &[("Needs", "An AMD card"), ("Off with", "Frame generation")],
+        ),
         "frame_warp" => with(
             "Just before a frame is shown, it is shifted to where you are aiming by now. Aiming feels quicker, but the \
              screen's edges can smear.",
@@ -246,6 +250,10 @@ fn option(key: &str) -> Option<Tip> {
         "rt_local_shadows" => with(
             "Traces the light of street lamps, headlights and lights indoors for real, so their shadows go soft with distance.",
             &[("Costs", "Frame rate, most at night")],
+        ),
+        "shadow_smoothing" => with(
+            "Evens out the grain at the edges of ray-traced lamp shadows.",
+            &[("Needs", "Ray-traced local shadows, Medium up"), ("Costs", "Some frame rate at night")],
         ),
         "rt_lod_light_shadows" => say("Gives lights that are far away ray-traced shadows, too."),
         "rt_dynamic_shadows" => say("Ray-traced shadows for things that move: people, cars, doors."),

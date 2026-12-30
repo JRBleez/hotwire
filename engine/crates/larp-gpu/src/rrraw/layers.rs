@@ -155,52 +155,7 @@ fn bindings<'a>(
     ))
 }
 
-const SOURCE: &str = r#"
-cbuffer Set : register(b0) {
-    uint2 extent;
-    uint count;
-    uint flags;
-};
-Texture2D<float4> samples : register(t0);
-Texture2D<uint> owners : register(t1);
-RWTexture2D<uint> lit : register(u0);
-RWTexture2D<uint> second_lit : register(u1);
-
-[RootSignature(RS)]
-[numthreads(8, 8, 1)]
-void main(uint3 id : SV_DispatchThreadID) {
-    RAW_GATE
-    if (any(id.xy >= extent)) return;
-
-    uint word = owners[id.xy];
-    bool filled = (word & (1u << 29u)) != 0u;
-    if (word == 0xffffffffu || (filled && count == 0u && (flags & 1u) != 0u)) return;
-
-    float3 color = samples[id.xy].rgb;
-    if (!all(color > -65000.0 && color < 48.0)) color = 0.0;
-    float scale = 1.0;
-    if ((word & (1u << 31u)) != 0u) {
-        uint tag = (word >> 24u) & 3u;
-        if (filled && count != 0u && count != 4u) {
-            scale = 0.0;
-        } else if (count == 7u) {
-            scale = 4.0 / float(tag + 1u);
-        } else if (count >= 5u) {
-            scale = exp2(float(4u - tag));
-        } else if (count != 0u) {
-            scale = 4.0 / float(count);
-        }
-    }
-    color *= scale;
-    float peak = max(color.r, max(color.g, color.b));
-    if (scale > 1.0 && peak > 24.0) color *= 24.0 / peak;
-    color.r = (flags & 2u) != 0u ? color.r * tint_scale(flags) : color.r;
-
-    uint packed = pack_title_rgb9e5(color);
-    lit[id.xy] = packed;
-    if ((flags & 4u) != 0u) second_lit[id.xy] = packed;
-}
-"#;
+const SOURCE: &str = include_str!("layers.hlsl");
 
 #[cfg(test)]
 mod tests {
@@ -299,6 +254,74 @@ mod tests {
                 [sentinel, four_times_own, 0, own, sentinel]
             );
             assert_eq!(control.u32_words()[4], four_times_own);
+        }
+    }
+
+    #[test]
+    fn rrraw_layers_keep_bright_samples_bright() {
+        let size = [6, 1];
+        let rgb = |r: u32, g: u32, b: u32| (r << 6) | (g << 17) | (b << 27);
+        let nan = 0x7c1 | (0x7c1 << 11) | (0x3e1 << 22);
+        let mut f = Fixture::new();
+        let pass = f.pass(ROOT, PACKING, SOURCE);
+        let samples = f.texture(
+            size,
+            DXGI_FORMAT_R11G11B10_FLOAT,
+            4,
+            &bytes_u32([
+                r11g11b10_power(5),
+                r11g11b10_power(6),
+                // 128, 64 and 0: the hue stays.
+                rgb(22, 21, 0),
+                r11g11b10_power(15),
+                // Infinity in the three channels.
+                rgb(31, 31, 31),
+                nan,
+            ]),
+            READ,
+            false,
+        );
+        let owners = f.texture(
+            size,
+            DXGI_FORMAT_R32_UINT,
+            4,
+            &bytes_u32([0x40000000; 6]),
+            READ,
+            false,
+        );
+        let targets: [ID3D12Resource; 2] = std::array::from_fn(|_| {
+            f.texture(
+                size,
+                DXGI_FORMAT_R32_UINT,
+                4,
+                &bytes_u32([u32::MAX; 6]),
+                UAV,
+                true,
+            )
+        });
+        let (reads, writes, words) = bindings(
+            Layer::Alpha,
+            Inputs {
+                samples: &samples,
+                sample_format: DXGI_FORMAT_R11G11B10_FLOAT,
+                sample_srv: None,
+                owners: &owners,
+                owner_srv: None,
+            },
+            targets.each_ref().map(packed),
+            size,
+            0x444,
+            1.0,
+        )
+        .unwrap();
+        f.dispatch(&pass, &reads, &writes, &words, [1, 1], OutputState::Uav);
+        let reads = targets.each_ref().map(|out| f.read(out, 4, UAV));
+        f.run();
+        for read in reads {
+            assert_eq!(
+                read.u32_words(),
+                [0xac020100, 0xae030180, 0xa8018180, 0xae030180, 0xae030180, 0x00000000]
+            );
         }
     }
 

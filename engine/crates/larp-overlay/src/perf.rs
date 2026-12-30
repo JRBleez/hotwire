@@ -11,6 +11,32 @@ mod layout;
 
 use layout::Layout;
 
+// VODKA Continued, 2026-12-28. Share skuzadev's Normal VRAM breakdown
+// (47fa12ac). The host supplies local allocations, largest first.
+/// Up to six shares. Include heap slack, unnamed allocations, and the
+/// difference between current DXGI use and the allocator's own accounting.
+pub fn group_pools(total: u64, largest: impl IntoIterator<Item = (&'static str, u64)>) -> Vec<crate::Pool> {
+    const LIMIT: usize = 6;
+    const MIN_BYTES: u64 = (1u64 << 30).div_ceil(10);
+    let mut other = total;
+    let mut entries = Vec::with_capacity(LIMIT);
+    for (name, bytes) in largest {
+        if bytes < MIN_BYTES || entries.len() == LIMIT {
+            break;
+        }
+        entries.push(crate::Pool { name: name.into(), bytes });
+        other = other.saturating_sub(bytes);
+    }
+    if other > 0 {
+        if entries.len() == LIMIT {
+            other += entries.pop().unwrap().bytes;
+        }
+        let at = entries.partition_point(|p| p.bytes >= other);
+        entries.insert(at, crate::Pool { name: "Other".into(), bytes: other });
+    }
+    entries
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PerfView {
     /// The version of the `vodka.exe` that runs.
@@ -47,6 +73,25 @@ pub struct FrameGeneration {
     pub fps: f32,
 }
 
+// VODKA Continued, 2026-12-28. Share skuzadev's calculation (b9378de9, 47fa12ac),
+// adapted from recompdev/tequila v0.3.0 (49973e7, GPL-3.0).
+impl FrameGeneration {
+    /// A generator can stand aside frame by frame while still enabled. A
+    /// window paused for only part of the time still shows its share.
+    pub fn from_rates(backend: &str, presented: f64, title: f64) -> Option<Self> {
+        const FG_PAUSED_BELOW: f64 = 1.1;
+        if !(title.is_finite() && presented.is_finite() && title > 0.0 && presented > 0.0) {
+            return None;
+        }
+        let ratio = presented / title;
+        (ratio >= FG_PAUSED_BELOW).then(|| Self {
+            backend: backend.into(),
+            ratio: ratio.min(9.9) as f32,
+            fps: presented.min(9999.0) as f32,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Full {
     pub gpu_percent: Option<f32>,
@@ -55,6 +100,9 @@ pub struct Full {
     pub ram: u64,
     /// Physical memory of the PC, for the RAM bar; 0 if not known.
     pub ram_total: u64,
+    /// Optional extra readings (Hotwire's panel does not draw them).
+    pub ram_free: Option<u64>,
+    pub generated_fps: Option<f32>,
     pub vram: Option<Vram>,
     /// The PC's memory shared with the card: used and budget.
     pub shared: Option<(u64, u64)>,

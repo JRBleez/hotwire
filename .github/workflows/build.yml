@@ -86,6 +86,11 @@ jobs:
           workspaces: engine -> target
           key: engine-release
 
+      # larp-gpu's build compiles FSR frame generation's fixed passes from these files. It never
+      # downloads them itself, and leaves the fixes out when they are missing.
+      - name: FidelityFX SDK files (checked by hash)
+        run: .\scripts\fetch-ffx.ps1
+
       - name: Engine tests (input and settings crates)
         run: cargo test --locked --lib -p larp-hle -p larp-game
 

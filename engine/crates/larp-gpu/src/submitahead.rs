@@ -1,8 +1,13 @@
-//! Opt-in `LARP_SUBMIT_AHEAD=1`: offloads the title's queue submissions and
+//! `LARP_SUBMIT_AHEAD`: offloads the title's queue submissions and
 //! subsequent queue `Signal`/`Wait` calls onto a dedicated layer thread
 //! (`larp-submit-ahead`), preserving strict call order while letting the
 //! title's `ExecuteCommandLists` return as soon as host-side command lists are
 //! detached.
+//!
+//! Hotwire: on by default from [`LEAST_THREADS`] processor threads up, together
+//! with splitting at any queue depth (`crate::host::sendprep`'s
+//! `split_max_inflight`): measured as one change on an i7-12700K. `0` turns
+//! both off, `1` forces this on.
 //!
 //! Ported from LarpCity PR #5706 (`LARP_SUBMIT_AHEAD`, GPL-3.0-or-later) and
 //! adapted to VODKA's queue (`VecDeque<Held>`, `WAITING_LEN` mirror,
@@ -55,11 +60,28 @@ fn opted_value(v: &str) -> bool {
     v == "1" || v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("true")
 }
 
-/// Whether `LARP_SUBMIT_AHEAD=1` is active (opt-in, default off).
+/// Processor threads the default needs: the layer thread runs at the title's
+/// submit priority, so on a smaller processor it would take a core from it.
+const LEAST_THREADS: usize = 16;
+
+/// Hotwire's choice: what `LARP_SUBMIT_AHEAD` asks for, else on where the
+/// processor has room. A value that is neither on nor off is off, as before.
+fn chosen(asked: Option<&str>, threads: usize) -> bool {
+    match asked.map(str::trim) {
+        None | Some("") => threads >= LEAST_THREADS,
+        Some(v) => opted_value(v),
+    }
+}
+
+/// Whether the title's queue calls run on the layer thread ([`chosen`]).
 pub(crate) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        if !std::env::var("LARP_SUBMIT_AHEAD").is_ok_and(|v| opted_value(&v)) {
+        let asked = std::env::var("LARP_SUBMIT_AHEAD").ok();
+        // The unit tests look at the queue on the thread that calls it.
+        let threads = if cfg!(test) { 0 } else { std::thread::available_parallelism().map_or(0, |n| n.get()) };
+        if !chosen(asked.as_deref(), threads) {
+            tracing::info!(asked = asked.as_deref().unwrap_or("default"), threads, "submit ahead (LARP_SUBMIT_AHEAD): off");
             return false;
         }
         if !crate::host::late() {
@@ -67,7 +89,9 @@ pub(crate) fn on() -> bool {
             return false;
         }
         tracing::info!(
-            "submit ahead (LARP_SUBMIT_AHEAD=1): title queue calls run in order on larp-submit-ahead; \
+            asked = asked.as_deref().unwrap_or("default"),
+            threads,
+            "submit ahead (LARP_SUBMIT_AHEAD): title queue calls run in order on larp-submit-ahead; \
              ExecuteCommandLists returns once host lists are detached"
         );
         true
@@ -317,7 +341,7 @@ pub(crate) fn line(frames: f64) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Drain, Work, opted_value, push, wait_all};
+    use super::{Drain, LEAST_THREADS, Work, chosen, opted_value, push, wait_all};
     use std::sync::{Arc, Mutex};
 
     #[test]
@@ -332,6 +356,17 @@ mod tests {
         assert!(!opted_value("false"));
         assert!(!opted_value(""));
         assert!(!opted_value("2"));
+    }
+
+    /// Hotwire: on by itself only with room for the thread, and the switch wins both ways.
+    #[test]
+    fn default_needs_the_threads_and_the_switch_wins() {
+        assert!(chosen(None, LEAST_THREADS));
+        assert!(chosen(Some(" "), LEAST_THREADS));
+        assert!(!chosen(None, LEAST_THREADS - 1));
+        assert!(chosen(Some("1"), 4));
+        assert!(!chosen(Some("0"), 32));
+        assert!(!chosen(Some("off"), 32));
     }
 
     /// Calls run in strict FIFO order even past a full line, and `wait_all` waits for completion.

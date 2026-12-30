@@ -792,11 +792,20 @@ pub fn texture_drop_status() -> String {
 /// Price both texture and DEFAULT copy heap growth since the DXGI sample.
 /// Published and in-flight slab capacity are counted once in reserved().
 pub(crate) fn may_grow(bytes: u64) -> bool {
-    may_grow_after(look(), crate::texheap::bytes().map(|[heaps, _]| heaps), crate::ownedslab::reserved(), bytes)
+    may_grow_after(look(), bytes, || {
+        (crate::texheap::bytes().map(|[heaps, _]| heaps), crate::ownedslab::reserved())
+    })
 }
 
-fn may_grow_after(l: Look, heaps: Option<u64>, slabs: u64, bytes: u64) -> bool {
+fn may_grow_after(l: Look, bytes: u64, sample: impl FnOnce() -> (Option<u64>, u64)) -> bool {
     let Some(f) = l.figures else { return true };
+    // Growth since the look can only add to the charge. Even without
+    // frame generation headroom, this request may already be too large.
+    // Keep the live samples before the configured target on the full path.
+    if !fits_growth(f.base_target(), f.used, l.placed, 0, 0, bytes) {
+        return false;
+    }
+    let (heaps, slabs) = sample();
     let grown = heaps.map_or(0, |heaps| heaps.saturating_sub(l.heaps));
     fits_growth(f.target(), f.used, l.placed, grown, slabs.saturating_sub(l.slabs), bytes)
 }
@@ -855,14 +864,6 @@ impl Look {
             None if self.over_since.is_some() => CardPressure::FgReserve,
             None => CardPressure::Clear,
         }
-    }
-
-    fn demote_due(&self, pending: u64, force: bool) -> bool {
-        let Some(f) = pressure_figures(self.figures) else { return false };
-        let sustained = self.over_since.is_some_and(|first| self.frame.saturating_sub(first) >= 2);
-        (force || f.budget < SHARE_UNDER)
-            && (f.used >= f.budget || sustained)
-            && f.used.saturating_sub(pending) > f.target().saturating_sub(128 << 20)
     }
 
     fn room(&self, f: Figures) -> u64 {
@@ -942,21 +943,6 @@ fn copy_placement_cap(budget: u64, upscaler: bool, features: u64, reserve: Optio
     (budget / 10 * 8).saturating_sub(room).max(budget / 2)
 }
 
-/// Nonblocking recheck for the shadow owner. The caller owns the mode
-/// switch and supplies bytes already scheduled for release.
-#[allow(dead_code)]
-pub(crate) fn demote_due(pending: u64, force: bool) -> bool {
-    LOOK.try_lock().is_ok_and(|l| {
-        l.frame == crate::frame::current() && l.at.is_some_and(|at| at.elapsed() < HELD) && l.demote_due(pending, force)
-    })
-}
-
-/// Arm the promotion cooldown after publishing a cold mirror demotion.
-#[allow(dead_code)]
-pub(crate) fn note_demotion(frame: u64) {
-    placeline::COOLDOWN_UNTIL.fetch_max(frame.saturating_add(600), Relaxed);
-}
-
 /// What the copies leave on a card under [`SHARE_UNDER`] for Ray
 /// Reconstruction or frame generation, past the fifth: their own targets
 /// and input copies, and what NGX and Streamline make for themselves, which
@@ -1001,7 +987,7 @@ fn placement_room() -> u64 {
 
 /// Whether the host copies of the title's alias pool share memory as the
 /// title's resources share pages (`crate::poolheap`): on a card whose
-/// budget is under [`SHARE_UNDER`]. Sharing saves memory and nothing else,
+/// budget is under [`SHARE_POOL_UNDER`]. Sharing saves memory and nothing else,
 /// so a card with room keeps a host copy of its own for each resource.
 /// `LARP_ALIAS_SHARE=1` or `0` says it for the run, whatever the card.
 pub(crate) fn share_pool() -> bool {
@@ -1014,7 +1000,7 @@ pub(crate) fn share_pool() -> bool {
     // By the first usable figures, and then for the run: the budget
     // moves while the title runs, and a pool laid out is not taken apart.
     static BY_BUDGET: OnceLock<bool> = OnceLock::new();
-    ASKED.unwrap_or_else(|| cached_tight_budget(&BY_BUDGET, figures))
+    ASKED.unwrap_or_else(|| cached_budget_under(&BY_BUDGET, SHARE_POOL_UNDER, figures))
 }
 
 /// Whether the card's budget is under [`SHARE_UNDER`] (e.g. 8 GB GPUs),
@@ -1022,21 +1008,27 @@ pub(crate) fn share_pool() -> bool {
 /// pool blocks to curb heap slack and WDDM paging near the VRAM budget.
 pub(crate) fn tight_budget() -> bool {
     static TIGHT: OnceLock<bool> = OnceLock::new();
-    cached_tight_budget(&TIGHT, figures)
+    cached_budget_under(&TIGHT, SHARE_UNDER, figures)
 }
 
-fn cached_tight_budget(cache: &OnceLock<bool>, sample: impl FnOnce() -> Option<Figures>) -> bool {
+fn cached_budget_under(cache: &OnceLock<bool>, limit: u64, sample: impl FnOnce() -> Option<Figures>) -> bool {
     match cache.get() {
         Some(&tight) => tight,
-        None => pressure_figures(sample()).is_some_and(|f| *cache.get_or_init(|| f.budget < SHARE_UNDER)),
+        None => pressure_figures(sample()).is_some_and(|f| *cache.get_or_init(|| f.budget < limit)),
     }
 }
 
-/// The budget under which the alias pool's host copies share memory
-/// ([`share_pool`]): as a Series S, with a host copy each, the layer held
-/// 9.4 to 9.7 GB on the card. (The system's budget is under the card's
-/// size: a card of 10 GB has about 9.)
+/// The budget of a tight card ([`tight_budget`]): as a Series S, with a host
+/// copy of the alias pool each, the layer held 9.4 to 9.7 GB on the card.
+/// (The system's budget is under the card's size: a card of 10 GB has about 9.)
 pub(crate) const SHARE_UNDER: u64 = 10 << 30;
+
+/// The budget under which the alias pool's host copies share memory
+/// ([`share_pool`]). It covers 12 GB cards (a budget of 10.3 to 11 GB): as a
+/// Series X at 1440p, with a host copy each, one ran at its target of about
+/// 10 GB and paused Neural Rendering for memory. The rest of the tight policy,
+/// which moves copies to the PC's memory, stays at [`SHARE_UNDER`].
+const SHARE_POOL_UNDER: u64 = 12 << 30;
 
 // What was given up and what went past the target, since the last line.
 const LOOKS: usize = 0;
@@ -1160,11 +1152,20 @@ mod tests {
         let tight = Figures { budget: 7 * GIB, system: 7 * GIB, ..roomy };
         for (initial, expected) in [(roomy, false), (tight, true)] {
             let cache = OnceLock::new();
-            assert!(!cached_tight_budget(&cache, || None));
-            assert!(!cached_tight_budget(&cache, || Some(unknown)));
+            assert!(!cached_budget_under(&cache, SHARE_UNDER, || None));
+            assert!(!cached_budget_under(&cache, SHARE_UNDER, || Some(unknown)));
             assert_eq!(cache.get(), None);
-            assert_eq!(cached_tight_budget(&cache, || Some(initial)), expected);
-            assert_eq!(cached_tight_budget(&cache, || panic!("valid budget already latched")), expected);
+            assert_eq!(cached_budget_under(&cache, SHARE_UNDER, || Some(initial)), expected);
+            assert_eq!(cached_budget_under(&cache, SHARE_UNDER, || panic!("valid budget already latched")), expected);
+        }
+    }
+
+    #[test]
+    fn twelve_gb_cards_share_the_alias_pool_without_the_tight_policy() {
+        for (budget_mb, shares, tight) in [(7_000, true, true), (10_265, true, false), (10_971, true, false), (15_000, false, false)] {
+            let f = Figures { budget: budget_mb << 20, system: budget_mb << 20, used: GIB };
+            let under = |limit| cached_budget_under(&OnceLock::new(), limit, || Some(f));
+            assert_eq!((under(SHARE_POOL_UNDER), under(SHARE_UNDER)), (shares, tight), "{budget_mb} MB");
         }
     }
 
@@ -1177,6 +1178,24 @@ mod tests {
     }
 
     #[test]
+    fn decisive_growth_checks_skip_live_samples() {
+        let no_sample = || panic!("unexpected live growth sample");
+        assert!(may_grow_after(Look::default(), u64::MAX, no_sample));
+        let f = Figures { budget: 8 * GIB, system: 8 * GIB, used: 6 * GIB };
+        let l = Look { figures: Some(f), placed: 1, ..Look::default() };
+        let room = f.base_target() - f.used - l.placed;
+        assert!(!may_grow_after(l, room + 1, no_sample));
+        assert!(!may_grow_after(l, u64::MAX, no_sample));
+
+        let mut sampled = false;
+        assert!(!may_grow_after(l, room, || {
+            sampled = true;
+            (Some(1), 0)
+        }));
+        assert!(sampled);
+    }
+
+    #[test]
     fn heap_growth_check_counts_copies_admitted_since_the_look() {
         let f = Figures { budget: 8 * GIB, system: 8 * GIB, used: 6 * GIB };
         let room = f.target() - f.used;
@@ -1185,11 +1204,11 @@ mod tests {
         let at_look = GIB;
         let heaps = Some(at_look + grown);
         let mut l = Look { figures: Some(f), heaps: at_look, ..Look::default() };
-        assert!(may_grow_after(l, heaps, 0, room - grown));
+        assert!(may_grow_after(l, room - grown, || (heaps, 0)));
         l.placed = 1;
-        assert!(!may_grow_after(l, heaps, 0, room - grown));
-        assert!(may_grow_after(l, heaps, 0, room - grown - 1));
-        assert!(may_grow_after(Look::default(), heaps, u64::MAX, u64::MAX));
+        assert!(!may_grow_after(l, room - grown, || (heaps, 0)));
+        assert!(may_grow_after(l, room - grown - 1, || (heaps, 0)));
+        assert!(may_grow_after(Look::default(), u64::MAX, || (heaps, u64::MAX)));
     }
 
     #[test]
@@ -1198,11 +1217,11 @@ mod tests {
         let mut f = Figures { budget: 8 * GIB, system: 8 * GIB, used: 0 };
         f.used = f.target() - slab - 3;
         let l = Look { figures: Some(f), slabs: GIB, heaps: GIB, placed: 1, ..Look::default() };
-        assert!(may_grow_after(l, Some(GIB + 2), GIB, slab));
-        assert!(!may_grow_after(l, Some(GIB + 2), GIB + slab, slab));
-        assert!(may_grow_after(l, Some(GIB + 2), GIB + slab, 0));
-        assert!(!may_grow_after(l, Some(GIB + 2), GIB + slab, 1));
-        assert!(may_grow_after(l, Some(GIB + 2), 0, slab));
+        assert!(may_grow_after(l, slab, || (Some(GIB + 2), GIB)));
+        assert!(!may_grow_after(l, slab, || (Some(GIB + 2), GIB + slab)));
+        assert!(may_grow_after(l, 0, || (Some(GIB + 2), GIB + slab)));
+        assert!(!may_grow_after(l, 1, || (Some(GIB + 2), GIB + slab)));
+        assert!(may_grow_after(l, slab, || (Some(GIB + 2), 0)));
     }
 
     #[cfg(windows)]
@@ -1255,29 +1274,6 @@ mod tests {
         assert_eq!(plain - upscaled, UPSCALER_ROOM);
         assert_eq!(copy_placement_cap(EIGHT_GB_BUDGET, true, 0, Some(0)), upscaled);
         assert_eq!(copy_placement_cap(EIGHT_GB_BUDGET, false, 0, Some(0)), plain);
-    }
-
-    #[test]
-    fn demotion_needs_consecutive_samples_and_stops_at_projected_headroom() {
-        let mut l = Look::default();
-        let mut f = Figures { budget: 6 * GIB, system: 6 * GIB, used: 0 };
-        f.used = f.target() + 1;
-        for frame in [1, 1, 2, 4, 5] {
-            l.record(frame, Some(f));
-            assert!(!l.demote_due(0, false));
-        }
-        l.record(6, Some(f));
-        assert!(l.demote_due(128 << 20, false));
-        assert!(!l.demote_due((128 << 20) + 1, false));
-        l.record(7, None);
-        assert!(!l.demote_due(0, true));
-        l.record(8, Some(Figures { used: f.budget, ..f }));
-        assert!(l.demote_due(0, false));
-        l.record(9, Some(Figures { used: SHARE_UNDER, budget: SHARE_UNDER, ..f }));
-        assert!(!l.demote_due(0, false));
-        assert!(l.demote_due(0, true));
-        l.record(10, Some(Figures { budget: 0, ..f }));
-        assert!(!l.demote_due(0, true));
     }
 
     #[test]

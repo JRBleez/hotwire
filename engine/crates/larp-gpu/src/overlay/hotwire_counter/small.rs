@@ -27,7 +27,7 @@ pub(super) struct Style {
 }
 
 /// What a piece of the line is: a label, a number or a divider.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Piece {
     Label,
     Figure,

@@ -44,6 +44,12 @@ export const ENGINES: Credit[] = [
       { key: 'fluxer', label: 'VODKA community on Fluxer' },
     ],
   },
+  {
+    name: 'VODKA Continued',
+    by: 'ClemEsBot1, Sinkleberg, Ibn_razzi, Sanjxz and contributors',
+    what: "Crash, memory and sound fixes for the same engine base, merged into Hotwire's engine.",
+    license: 'GPL-3.0-or-later',
+  },
 ]
 
 /** The work both engines are built on. */
@@ -129,6 +135,12 @@ export const FOUNDATIONS: Credit[] = [
     by: 'recompdev',
     what: 'Scheduling, pipeline retention and long-frame diagnostics, through VODKA.',
     links: [{ key: 'credit-tequila', label: 'github.com/recompdev/tequila' }],
+  },
+  {
+    name: 'Clancy and PengVIn',
+    by: 'ka1qux, and joshdude and contributors',
+    what: "The names of the game's controls, which let a key go straight on one of them.",
+    license: 'GPL-3.0',
   },
 ]
 

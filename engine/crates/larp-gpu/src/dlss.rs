@@ -539,12 +539,8 @@ const DLSS_MV_LOW_RES: i32 = 1 << 1;
 const DLSS_MV_JITTERED: i32 = 1 << 2;
 const DLSS_DEPTH_INVERTED: i32 = 1 << 3;
 const DLSS_AUTO_EXPOSURE: i32 = 1 << 6;
-/// `NVSDK_NGX_DLSS_Hint_Render_Preset_K`: the transformer model's default
-/// for DLAA, Quality and Balanced.
-const PRESET_K: u32 = 11;
-/// `..._L` and `..._M`: NVIDIA's choice for Ultra Performance and for Performance.
-const PRESET_L: u32 = 12;
-const PRESET_M: u32 = 13;
+mod sr;
+use sr::{asked_preset, sr_preset};
 
 /// `NVSDK_NGX_SUCCEED`.
 pub(crate) fn succeeded(result: u32) -> bool {
@@ -881,30 +877,6 @@ pub(crate) fn driver_version() -> Option<u32> {
     (status == 0 && version != 0).then_some(version)
 }
 
-/// The preset asked (`LARP_DLSS_PRESET`: a letter or the number), if any.
-fn asked_preset(value: Option<&str>) -> Option<u32> {
-    let value = value?.trim();
-    // NGX 310.9.16 removed A–D, deprecated E/F and reserves G–I and N/O.
-    match value.to_ascii_uppercase().as_str() {
-        "J" => Some(10),
-        "K" => Some(PRESET_K),
-        "L" => Some(PRESET_L),
-        "M" => Some(PRESET_M),
-        _ => value.parse().ok().filter(|n| matches!(*n, 0 | 10..=13)),
-    }
-}
-
-/// The preset for a perf-quality value: the one asked, else NVIDIA's own choice, K up to Balanced,
-/// M for Performance and L for Ultra Performance. RTX 20 and 30 cards keep K: they compute M and L
-/// without FP8, which costs more than the lower render size gains.
-fn sr_preset(asked: Option<u32>, without_fp8: bool, quality: i32) -> u32 {
-    asked.unwrap_or(match quality {
-        0 if !without_fp8 => PRESET_M,
-        3 if !without_fp8 => PRESET_L,
-        _ => PRESET_K,
-    })
-}
-
 /// The preset of the last Super Resolution feature made; 0 before the first.
 static SR_PRESET: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
@@ -1101,6 +1073,12 @@ static LIVE_RR: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn rr_resident() -> bool {
     LIVE_RR.load(Relaxed) != 0 && crate::rr::ready()
+}
+
+/// Whether Ray Reconstruction is actually denoising: wanted, usable, and not
+/// in a sustained fallback run to SR ([`crate::rr::denoising_sustained`]).
+pub(crate) fn rr_denoising() -> bool {
+    crate::rr::ready() && crate::rr::denoising_sustained()
 }
 
 /// A DLSS feature and the parameter map it is evaluated with. Released
@@ -1355,6 +1333,37 @@ pub extern "system" fn destroy_context(context: *mut *mut c_void, _alloc: *const
     FFX_OK
 }
 
+const SR_MIN_PHASES: i32 = 16;
+const RR_MIN_PHASES: i32 = 32;
+
+/// Halton jitter phase count for a render-to-display width ratio, matching
+/// NVIDIA DLSS Programming Guide section 3.7.1 and DLSS-RR Guide section 3.6:
+/// `ceil(8 * (display / render)^2)` with a floor of 16 under DLSS SR and 32
+/// while Ray Reconstruction is active; `LARP_DLSS_JITTER_32=0|1` pins the
+/// 32-phase floor off or on.
+fn jitter_phase_count_with(render: u32, display: u32, floor_32: bool) -> i32 {
+    let floor = if floor_32 { RR_MIN_PHASES } else { SR_MIN_PHASES };
+    if render == 0 || display == 0 {
+        return floor;
+    }
+    let ratio = f64::from(display) / f64::from(render);
+    let phases = (8.0 * ratio * ratio).ceil().clamp(1.0, f64::from(i32::MAX)) as i32;
+    phases.max(floor)
+}
+
+fn parse_jitter_32(value: Option<&str>) -> Option<bool> {
+    match value?.trim().to_ascii_lowercase().as_str() {
+        "1" | "on" | "true" => Some(true),
+        "0" | "off" | "false" => Some(false),
+        _ => None,
+    }
+}
+
+fn jitter_32_override() -> Option<bool> {
+    static ASKED: OnceLock<Option<bool>> = OnceLock::new();
+    *ASKED.get_or_init(|| parse_jitter_32(std::env::var("LARP_DLSS_JITTER_32").ok().as_deref()))
+}
+
 /// FSR's Halton number (`ffx_fsr3upscaler.cpp` `halton`).
 fn halton(index: i32, base: i32) -> f32 {
     let (mut f, mut result) = (1.0f32, 0.0f32);
@@ -1401,8 +1410,9 @@ pub extern "system" fn query(context: *mut *mut c_void, desc: *mut u8) -> u32 {
             if render == 0 || out.is_null() {
                 return FFX_PARAMETER;
             }
-            // As FSR: 8 times the ratio of pixel areas.
-            let count = (8.0f32 * (display as f32 / render as f32).powf(2.0)) as i32;
+            // NVIDIA DLSS-RR Guide §3.6: >= 32 Halton phases under Ray Reconstruction, >= 16 under DLSS SR.
+            let floor_32 = jitter_32_override().unwrap_or_else(crate::rr::ready);
+            let count = jitter_phase_count_with(render, display, floor_32);
             // SAFETY: the title's out pointer.
             unsafe { out.write(count) };
             FFX_OK
@@ -1672,9 +1682,8 @@ struct FeatureRequest {
 
 impl FeatureRequest {
     fn for_sr(self, asked: Option<u32>, without_fp8: bool) -> Self {
-        // Only J and K accept an exposure texture (SR guide §3.9).
-        let manual = matches!(sr_preset(asked, without_fp8, self.quality), 10 | PRESET_K);
-        Self { auto_exposure: self.auto_exposure || !manual, ..self }
+        let preset = sr_preset(asked, without_fp8, self.quality);
+        Self { auto_exposure: self.auto_exposure || sr::needs_auto_exposure(preset), ..self }
     }
 
     fn for_rr(self, packed: bool) -> Self {
@@ -2198,6 +2207,27 @@ fn forward_z([mut to_view, mut to_clip]: [[[f32; 4]; 4]; 2]) -> [[[f32; 4]; 4]; 
     [to_view, to_clip]
 }
 
+/// How many presents old the title's view may be for a raw frame that has none of its own.
+const RAW_STOCK_CAMERA_PRESENTS: u64 = 4;
+
+/// Reuses the last title camera seen up to [`RAW_STOCK_CAMERA_PRESENTS`] presents ago when a raw
+/// frame has none of its own, rather than losing its camera and falling back to SR.
+fn recent_raw_title_camera(
+    last: &mut Option<(crate::rrraw::hit::Camera, u64)>,
+    current: Option<crate::rrraw::hit::Camera>,
+    now: u64,
+) -> Option<crate::rrraw::hit::Camera> {
+    match current {
+        Some(view) => {
+            *last = Some((view, now));
+            Some(view)
+        }
+        None => last
+            .filter(|&(_, at)| now.saturating_sub(at) <= RAW_STOCK_CAMERA_PRESENTS)
+            .map(|(view, _)| view),
+    }
+}
+
 /// Beer RR: the guides of what the raw reflections show, written over the title's own (the
 /// specular reflectance, the normals and the hit distance of glass and water, and the hit distance
 /// of everything else), and the hit distance guide to give. Nothing is recorded where it fails.
@@ -2251,7 +2281,12 @@ fn evaluate_with_history(
 }
 
 fn mv_scale(scale: [f32; 2]) -> [f32; 2] {
-    scale.map(|v| if v == 0.0 { 1.0 } else { v })
+    scale.map(|v| if !v.is_finite() || v == 0.0 { 1.0 } else { v })
+}
+
+/// Non-finite jitter offsets (NaN or infinity) would poison temporal history.
+fn sanitize_jitter(jitter: [f32; 2]) -> [f32; 2] {
+    jitter.map(|v| if v.is_finite() { v } else { 0.0 })
 }
 
 fn view_to_clip(planes: [f32; 2], fov: f32, aspect: f32, depth_inverted: bool) -> Option<[[f32; 4]; 4]> {
@@ -2290,8 +2325,9 @@ fn set_eval_common(
     map.set_resource(c"Depth", depth);
     map.set_resource(c"MotionVectors", vectors);
     map.set_resource(c"ExposureTexture", exposure.unwrap_or(std::ptr::null_mut()));
-    map.set_f32(c"Jitter.Offset.X", jitter[0]);
-    map.set_f32(c"Jitter.Offset.Y", jitter[1]);
+    let [jx, jy] = sanitize_jitter(jitter);
+    map.set_f32(c"Jitter.Offset.X", jx);
+    map.set_f32(c"Jitter.Offset.Y", jy);
     let [sx, sy] = mv_scale(scale);
     map.set_f32(c"MV.Scale.X", sx);
     map.set_f32(c"MV.Scale.Y", sy);
@@ -2606,10 +2642,10 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
     let (color, depth, vectors, exposure, out) =
         (resource(0x18), resource(0x48), resource(0x78), resource(0xA8), resource(0x138));
     let title_mask = resource(MASK_OFFSET);
-    let jitter = signed_jitter(
+    let jitter = sanitize_jitter(signed_jitter(
         [read(desc, 0x168), read(desc, 0x16C)],
         dlss_negates(ctx.fsr.is_some(), ctx.xess.is_some(), NGX.get().map(|ngx| ngx.negate_jitter)),
-    );
+    ));
     let scale: [f32; 2] = [read(desc, 0x170), read(desc, 0x174)];
     let render: [u32; 2] = [read(desc, 0x178), read(desc, 0x17C)];
     let upscale: [u32; 2] = [read(desc, 0x180), read(desc, 0x184)];
@@ -2816,7 +2852,14 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
                 crate::rrraw::hit::Camera::from_world(camera.matrix, view_to_clip(planes, fov, aspect, depth_inverted)?)
             });
             note_beer_order(own.as_ref(), title, render);
-            own.or(title)
+            // A frame without the title's view takes the last one seen a few presents ago rather
+            // than falling back to SR, which would restart Ray Reconstruction's history.
+            static LAST_STOCK: Mutex<Option<(crate::rrraw::hit::Camera, u64)>> = Mutex::new(None);
+            let stock = {
+                let mut last = LAST_STOCK.lock().unwrap_or_else(|e| e.into_inner());
+                recent_raw_title_camera(&mut last, title, crate::queue::presented())
+            };
+            own.or(stock)
         });
         let title = if crate::rr::ready() && crate::rr::title_mode() {
             crate::dlssfg::title_camera().and_then(|c| crate::dlssfg::View::validated(&c, planes, fov, depth_inverted))
@@ -2826,6 +2869,7 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
         let vtc = if crate::rr::ready() {
             title.filter(|_| raw_camera.is_none()).map(|v| crate::dlssfg::single(&v.to_clip))
                 .or_else(|| view_to_clip(planes, fov, aspect, depth_inverted))
+                .or_else(|| raw_camera.map(|camera| camera.projection))
         } else {
             None
         };
@@ -2924,6 +2968,7 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
                         map.set_resource(c"GBuffer.Roughness", guides.roughness.as_ref().map_or(std::ptr::null_mut(), Interface::as_raw));
                         map.set_resource(c"DLSSD.SpecularHitDistance", hit_guide.unwrap_or(std::ptr::null_mut()));
                         map.set_resource(c"DLSS.Input.Bias.Current.Color.Mask", rr_reactive.unwrap_or(std::ptr::null_mut()));
+                        map.set_resource(c"DLSSD.ResponsivityMask", guides.quick.as_ref().map_or(std::ptr::null_mut(), Interface::as_raw));
                         map.set_resource(c"GBuffer.SpecularMvec", guides.specular_mv.as_ref().map_or(std::ptr::null_mut(), Interface::as_raw));
                         map.set_pointer(c"WorldToViewMatrix", wtv.as_ref().map_or(std::ptr::null(), |m| m.as_ptr().cast()));
                         map.set_pointer(c"ViewToClipMatrix", vtc.as_ref().map_or(std::ptr::null(), |m| m.as_ptr().cast()));
@@ -3220,7 +3265,7 @@ mod tests {
     use super::{
         Arc, AtomicU64, Console, DLSS, Duration, FSR, Instant, Mutex, OWN, QUALITY, SR_HOLD_MOST, SrBackoff, SrIdle, SrMemory, XESS,
         feature_request, scaled_size, native_allowed, perf_quality,
-        resolved_scale, sanitize_pre_exposure, mv_scale,
+        resolved_scale, sanitize_jitter, sanitize_pre_exposure, mv_scale,
     };
 
     #[test]
@@ -3240,6 +3285,47 @@ mod tests {
     fn motion_scale_preserves_signed_units_and_defaults_zero_to_pixels() {
         assert_eq!(mv_scale([0., -960.]), [1., -960.]);
         assert_eq!(mv_scale([-1920., 0.]), [-1920., 1.]);
+        assert_eq!(mv_scale([f32::NAN, -960.]), [1., -960.]);
+        assert_eq!(mv_scale([-1920., f32::INFINITY]), [-1920., 1.]);
+        assert_eq!(mv_scale([f32::NEG_INFINITY, f32::NAN]), [1., 1.]);
+    }
+
+    #[test]
+    fn sanitize_jitter_replaces_non_finite_components_with_zero() {
+        assert_eq!(sanitize_jitter([0.25, -0.5]), [0.25, -0.5]);
+        assert_eq!(sanitize_jitter([f32::NAN, -0.5]), [0.0, -0.5]);
+        assert_eq!(sanitize_jitter([0.25, f32::INFINITY]), [0.25, 0.0]);
+        assert_eq!(sanitize_jitter([f32::NEG_INFINITY, f32::NAN]), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn dlss_jitter_phases_round_up_with_16_sr_and_32_rr_floors() {
+        for (render, display, sr, rr) in [
+            (2560, 2560, 16, 32),
+            (1972, 2560, 16, 32),
+            // Quality 2560/1707 => 8 * 1.4997^2 = 17.993 -> 18 (not truncated to 17).
+            (1707, 2560, 18, 32),
+            (1712, 2560, 18, 32),
+            (1484, 2560, 24, 32),
+            (1280, 2560, 32, 32),
+            (848, 2560, 73, 73),
+            (8192, 1080, 16, 32),
+            (0, 2560, 16, 32),
+            (2560, 0, 16, 32),
+            (1, u32::MAX, i32::MAX, i32::MAX),
+        ] {
+            assert_eq!(super::jitter_phase_count_with(render, display, false), sr, "{render}->{display} sr");
+            assert_eq!(super::jitter_phase_count_with(render, display, true), rr, "{render}->{display} rr");
+        }
+        assert_eq!(super::parse_jitter_32(None), None);
+        assert_eq!(super::parse_jitter_32(Some("")), None);
+        assert_eq!(super::parse_jitter_32(Some("auto")), None);
+        for word in ["1", " on ", "TRUE"] {
+            assert_eq!(super::parse_jitter_32(Some(word)), Some(true), "{word:?}");
+        }
+        for word in ["0", " off ", "FaLsE"] {
+            assert_eq!(super::parse_jitter_32(Some(word)), Some(false), "{word:?}");
+        }
     }
 
     #[test]
@@ -4290,5 +4376,40 @@ mod tests {
         state::stand_down("a pass");
         assert!(of_now(performance) && state::frame_begins(true) && state::frame_reset());
         assert!(!of_now(performance));
+    }
+
+    #[test]
+    fn raw_title_camera_reuses_recent_view_up_to_four_presents() {
+        let camera_at = |x: f32| {
+            let matrix = [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+                [x, 0.0, 0.0, 1.0],
+            ];
+            let proj = super::view_to_clip([0.1, 500.0], std::f32::consts::FRAC_PI_2, 16.0 / 9.0, true).unwrap();
+            crate::rrraw::hit::Camera::from_world(matrix, proj).unwrap()
+        };
+        let mut last = None;
+        assert_eq!(super::recent_raw_title_camera(&mut last, None, 10), None);
+        let first = camera_at(1.0);
+        assert_eq!(super::recent_raw_title_camera(&mut last, Some(first), 10), Some(first));
+        for present in 10..=10 + super::RAW_STOCK_CAMERA_PRESENTS {
+            assert_eq!(super::recent_raw_title_camera(&mut last, None, present), Some(first));
+        }
+        assert_eq!(
+            super::recent_raw_title_camera(&mut last, None, 10 + super::RAW_STOCK_CAMERA_PRESENTS + 1),
+            None,
+        );
+        let second = camera_at(2.0);
+        assert_eq!(super::recent_raw_title_camera(&mut last, Some(second), 20), Some(second));
+        assert_eq!(
+            super::recent_raw_title_camera(&mut last, None, 20 + super::RAW_STOCK_CAMERA_PRESENTS),
+            Some(second),
+        );
+        assert_eq!(
+            super::recent_raw_title_camera(&mut last, None, 20 + super::RAW_STOCK_CAMERA_PRESENTS + 1),
+            None,
+        );
     }
 }
