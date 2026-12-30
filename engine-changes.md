@@ -4,6 +4,11 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **Fast Lighting, a quick test** (`larp-gpu/src/hotwire_fast.rs`, `shaders/fast-lighting`; not tried in game yet): PengVIn's
+  shortcuts (joshdude, GPL-3.0), off unless `HOTWIRE_FAST_LIGHTING` is set in `hotwire-test-switches.ini`. `rays` ends the
+  rays of indirect light after 20 m, of reflections after 40 m and of the light on transparent things after 14 m; `shading`
+  shades glass, smoke and particles once per 2x2 pixels; `1` does both. The log's "fast lighting" lines say what is on.
+  Not taken: its rewritten shaders and the earlier culling of distant shadow casters. One commit, to take out if unwanted.
 - **The engine fixes of VODKA Continued 1.1.5** (`c978c885`; what was taken and what was kept is in ENGINE.md). Fewer
   crashes at the start and in mission scripts, tighter video memory, less memory taken in the background, ray tracing
   that reads triangle corners from NVIDIA's own structures (`LARP_RT_NVAPI_NATIVE=0` turns it off), quicker sound

@@ -9074,6 +9074,9 @@ impl State {
                 list.keep(pso);
             }
         }
+        if !compute {
+            list.shade_coarse(p.coarse && self.depth != 0);
+        }
         // Only the need for these checks is fixed. Resolve the live heap and epochs on every bind.
         let list_ctx = if p.bindings.view_heap {
             match self.heaps[0] {

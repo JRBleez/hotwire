@@ -489,6 +489,48 @@ pub fn set_op98(programs: [&'static [u8]; 6]) {
     let _ = OP98_PROGRAMS.set(programs);
 }
 
+/// The programs whose rays Fast Lighting ends early, as `apps/larp/build.rs`
+/// compiled them: hash, the form, and the op98 form of those that have one.
+pub type FastRays = &'static [(u64, &'static [u8], Option<&'static [u8]>)];
+
+static FAST_RAYS: OnceLock<FastRays> = OnceLock::new();
+
+/// Called with [`set_op98`], before [`open`]. Used only if [`crate::hotwire_fast`] asks.
+pub fn set_fast_rays(programs: FastRays) {
+    let _ = FAST_RAYS.set(programs);
+}
+
+/// The op98 form number `index` of [`NVAPI_OP98`] that this run uses.
+fn op98_program(index: usize) -> Option<&'static [u8]> {
+    let capped = crate::hotwire_fast::rays()
+        .then(|| FAST_RAYS.get()?.iter().find(|p| p.0 == NVAPI_OP98[index].0.0)?.2)
+        .flatten();
+    capped.or_else(|| Some(OP98_PROGRAMS.get()?[index]))
+}
+
+/// Puts the forms `programs` whose rays end early in place of this release's own.
+/// Same program, so the same declarations; a form that binds anything else is left out.
+fn end_rays_early(files: &mut Replacements, programs: FastRays) -> usize {
+    let mut used = 0;
+    for &(hash, bytes, _) in programs {
+        let Some(base) = files.files.get_mut(&(ReplacementHash(hash), "compute")) else { continue };
+        let form = parse_file(&base.path, bytes.to_vec(), true).and_then(|(_, form)| {
+            let of = |f: &File| {
+                f.bindings.iter().map(|b| (b.kind, b.space, b.lower, b.upper, b.resource_kind)).collect::<Vec<_>>()
+            };
+            if of(&form) == of(base) { Ok(form) } else { Err("other bindings".to_owned()) }
+        });
+        match form {
+            Ok(form) => {
+                base.bytes = form.bytes;
+                used += 1;
+            }
+            Err(why) => tracing::warn!(file = %base.path.display(), %why, "fast lighting: the program stays as it is"),
+        }
+    }
+    used
+}
+
 /// `CS_GenerateMaterialMasks`, one of the five programs with a raw form (`crate::rrraw`).
 const RAW_MATERIAL: ReplacementKey = (ReplacementHash(0xf0c9_1b4d_2578_f5bf), "compute");
 
@@ -551,7 +593,17 @@ pub fn open() -> Result<(), String> {
     FOLDER.get_or_init(|| {
         let dir = folder()?;
         let own = std::env::current_exe().ok().map(|exe| exe.with_file_name("shader-replace"));
-        usable(&dir, bundled_dir(&dir), own.as_deref())
+        let bundled = bundled_dir(&dir);
+        let mut found = usable(&dir, bundled, own.as_deref())?;
+        if crate::hotwire_fast::rays() {
+            // A folder of the player's own keeps what is in it.
+            let used = match FAST_RAYS.get() {
+                Some(programs) if bundled => end_rays_early(&mut found, programs),
+                _ => 0,
+            };
+            tracing::info!(used, "fast lighting: programs whose rays end early");
+        }
+        Ok(found)
     }).as_ref().map(|_| ()).map_err(Clone::clone)
 }
 
@@ -688,7 +740,7 @@ impl Replacements {
                 .get_or_init(|| {
                     // They are forms of this release's files. A folder of the
                     // player's own keeps what is in it.
-                    let bytes = OP98_PROGRAMS.get()?[idx];
+                    let bytes = op98_program(idx)?;
                     let path = base.path.clone();
                     if !(cfg!(test) || path.parent().is_some_and(bundled_dir)) {
                         return None;
@@ -2794,5 +2846,37 @@ mod tests {
             "with nvidia-op98 active, zero active replacements should read the positions pool"
         );
         assert_ne!(pack.identity_with(false, false), pack.identity_with(false, true));
+    }
+
+    /// Fast Lighting's forms (`apps/larp/build.rs`): each stands for a program of this
+    /// release, binds what that one does and is not the same code.
+    #[test]
+    fn every_program_whose_rays_end_early_stands_for_its_own() {
+        let target = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+        let (dir, fast) = (target.join("shader-replace"), target.join("fast-rays"));
+        let Ok(entries) = std::fs::read_dir(&fast) else { return };
+        let read = |name: String| std::fs::read(fast.join(name)).ok().map(|b| &*b.leak());
+        let mut programs = Vec::new();
+        for name in entries.map(|e| e.unwrap().file_name().into_string().unwrap()) {
+            let Some(hash) = name.strip_suffix(".hlsl") else { continue };
+            let form = read(format!("{hash}.dxil")).expect("compiled");
+            programs.push((u64::from_str_radix(hash, 16).unwrap(), form, read(format!("{hash}.op98.dxil"))));
+        }
+        assert_eq!(programs.len(), 23);
+        assert_eq!(programs.iter().filter(|p| p.2.is_some()).count(), super::NVAPI_OP98.len());
+        let before = super::read(&dir, true).unwrap();
+        let mut pack = super::read(&dir, true).unwrap();
+        assert_eq!(super::end_rays_early(&mut pack, programs.clone().leak()), 23);
+        for (hash, form, op98) in programs {
+            let key = (super::ReplacementHash(hash), "compute");
+            assert_eq!(pack.files[&key].bytes, form);
+            assert_ne!(before.files[&key].bytes, form);
+            if let Some(op98) = op98 {
+                let (_, file) = super::parse_file(&before.files[&key].path, op98.to_vec(), true).unwrap();
+                assert!(!super::reads_positions(&file));
+                assert!(crate::rt::nvapi::dxil_uses_nvapi_extn(&file.bytes));
+            }
+        }
+        assert_ne!(before.identity(false), pack.identity(false));
     }
 }

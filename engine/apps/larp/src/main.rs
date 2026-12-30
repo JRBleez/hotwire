@@ -14,6 +14,7 @@ mod hooks;
 mod inspect;
 mod mips;
 mod mods;
+mod fast_rays;
 mod op98;
 mod pieces;
 mod rain;
@@ -312,6 +313,7 @@ enum Console {
 
 fn main() -> Result<()> {
     op98::register();
+    fast_rays::register();
     #[cfg(windows)]
     tune_allocator();
     let cli = Cli::try_parse();

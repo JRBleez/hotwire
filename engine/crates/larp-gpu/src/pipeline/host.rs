@@ -1262,6 +1262,8 @@ pub(crate) struct HostPipeline {
     /// Parallel to built.stages, empty unless sharing or content replay needs it.
     pub(crate) view_uses: Box<[StageViews]>,
     pub(crate) share_inputs: bool,
+    /// Shaded per 2x2 pixels ([`crate::hotwire_fast`]).
+    pub(crate) coarse: bool,
 }
 
 // 2026-12-26: prepare binding decisions with the final pipeline, following
@@ -1760,8 +1762,18 @@ impl HostPipeline {
             [stage] if built.compute => super::rr_raw::RawSibling::of(stage, &built.root),
             _ => None,
         };
+        let coarse = !quad && crate::hotwire_fast::shading() && g.is_some_and(|g| {
+            crate::hotwire_fast::coarse(
+                g.targets.NumRenderTargets,
+                g.targets.RTFormats[0].0 as u32,
+                g.depth_format.0 != 0,
+                g.samples.Count,
+                g.sample_mask,
+                shaders.iter().map(|s| s.container.as_slice()),
+            )
+        });
         Some(HostPipeline {
-            built, indirect, bindings, raw, first_bind: FirstBind::default(), static_data_params, rtas_params, view_uses, share_inputs,
+            coarse, built, indirect, bindings, raw, first_bind: FirstBind::default(), static_data_params, rtas_params, view_uses, share_inputs,
         })
     }
 }

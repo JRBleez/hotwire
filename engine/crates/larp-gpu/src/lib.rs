@@ -17,6 +17,7 @@
 
 mod submitzones;
 mod submitahead;
+mod hotwire_fast;
 pub mod framewaits;
 #[cfg(feature = "aftermath")]
 mod aftermath;

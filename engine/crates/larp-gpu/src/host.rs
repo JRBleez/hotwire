@@ -5469,6 +5469,8 @@ pub(crate) struct HostList {
     /// signature, pipeline, target, viewport, scissor and topology
     /// ([`HostList::pass_state_left`]).
     pass_state: std::sync::atomic::AtomicBool,
+    /// The list shades per 2x2 pixels ([`HostList::shade_coarse`]).
+    coarse: std::sync::atomic::AtomicBool,
     /// How often the last use of a texture the list names changed
     /// ([`HostList::uses_key`]), and how often to one that writes it
     /// ([`HostList::texture_writes`]).
@@ -14314,6 +14316,7 @@ impl Host {
                 names_pieces: Mutex::default(),
                 used_lately: std::array::from_fn(|_| UsedSet::default()),
                 pass_state: std::sync::atomic::AtomicBool::new(false),
+                coarse: std::sync::atomic::AtomicBool::new(false),
                 uses_changed: std::sync::atomic::AtomicU64::new(0),
                 texture_writes: std::sync::atomic::AtomicU64::new(0),
                 behind: OnceLock::new(),
@@ -19663,6 +19666,7 @@ impl HostList {
             clear_recorded_textures(&self.record, dirty, &self.used_lately, &self.texture_reuse);
         }
         self.pass_state.store(false, Ordering::Relaxed);
+        self.coarse.store(false, Ordering::Relaxed);
         self.rt_read.store(false, Ordering::Relaxed);
         self.rt_write.store(false, Ordering::Relaxed);
         self.repeat.store(0, Ordering::Relaxed);
@@ -20288,6 +20292,7 @@ impl HostList {
             });
             return;
         }
+        self.shade_coarse(false);
         crate::query::outside(self, || {
             let [mut write, mut back] = crate::barriers::depth_written(depth);
             if sub != crate::barriers::WHOLE {
@@ -20301,6 +20306,39 @@ impl HostList {
             crate::barriers::record_textures(&self.list, &[back]);
         });
         self.pass_state.store(true, Ordering::Relaxed);
+    }
+
+    /// The draws from here on shade once per 2x2 pixels, or per pixel. Nothing
+    /// is recorded unless that changes, so never without [`crate::hotwire_fast`].
+    #[inline]
+    pub(crate) fn shade_coarse(&self, on: bool) {
+        if self.coarse.load(Ordering::Relaxed) == on {
+            return;
+        }
+        // Tier 1 has 2x2 for whole draws.
+        static HOST_CAN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let can = *HOST_CAN.get_or_init(|| {
+            let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS6::default();
+            // SAFETY: a live device; the struct of the feature asked for.
+            let can = host().is_some_and(|h| unsafe {
+                h.device
+                    .CheckFeatureSupport(
+                        D3D12_FEATURE_D3D12_OPTIONS6,
+                        (&raw mut options).cast(),
+                        size_of_val(&options) as u32,
+                    )
+                    .is_ok()
+            }) && options.VariableShadingRateTier.0 >= D3D12_VARIABLE_SHADING_RATE_TIER_1.0;
+            tracing::info!(can, "fast lighting: variable rate shading on this card");
+            can
+        });
+        if !can {
+            return;
+        }
+        self.coarse.store(on, Ordering::Relaxed);
+        let rate = if on { D3D12_SHADING_RATE_2X2 } else { D3D12_SHADING_RATE_1X1 };
+        // SAFETY: an open graphics list.
+        unsafe { self.list7.RSSetShadingRate(rate, None) };
     }
 
     /// Before a draw or dispatch sets anything on the list: whether the

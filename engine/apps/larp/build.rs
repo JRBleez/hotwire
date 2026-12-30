@@ -117,6 +117,65 @@ const NVAPI_OP98_SHADERS: [&str; 6] = [
     "8e5d070d8d4793ea.compute",
 ];
 
+/// Fast Lighting (`shaders/fast-lighting`): the programs whose rays end early, and after
+/// how many metres. The program holds them itself, as it does the op98 forms.
+const FAST_RAYS: [(&str, &str); 23] = [
+    // Indirect light: the irradiance cache, its rays to the sun, the first gather, the screen's probes.
+    ("a74a0746279f960d", "20.0f"),
+    ("b58eb3ca6ee46427", "20.0f"),
+    ("5f13c9550dc4ab39", "20.0f"),
+    ("f607780aa8e502d0", "20.0f"),
+    ("aeb93e0888250bd3", "20.0f"),
+    ("3592426e3e9142d8", "20.0f"),
+    ("0f9382de73901605", "20.0f"),
+    ("ca91c1392fd098a4", "20.0f"),
+    ("f76abe011ea678b3", "20.0f"),
+    ("d5f6125b52723fc9", "20.0f"),
+    ("9ac4b1d124bf5473", "20.0f"),
+    ("f22a76fcb967ee59", "20.0f"),
+    ("3adb6fc86da11a5b", "20.0f"),
+    ("306e8053bb5c7b83", "20.0f"),
+    // Reflections.
+    ("be59cd593738e557", "40.0f"),
+    ("08e50a381bf0a55d", "40.0f"),
+    ("0fa0a1fcb90a8d21", "40.0f"),
+    ("381ef16494cc782d", "40.0f"),
+    ("41d9434155880e8a", "40.0f"),
+    ("6d7fe7745ab9c6d8", "40.0f"),
+    ("8e5d070d8d4793ea", "40.0f"),
+    // Light on transparent things.
+    ("3d121c93c7f9a057", "14.0f"),
+    ("36f04a4ed0ad1d9b", "14.0f"),
+];
+
+/// Writes one source per program of [`FAST_RAYS`] that includes the program after
+/// `capped.hlsli`, and gives them with what each compiles to.
+fn fast_rays(target: &Path, failed: &mut Vec<String>) -> Vec<(PathBuf, PathBuf, bool)> {
+    let dir = target.join("fast-rays");
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+    println!("cargo:rerun-if-changed={}", dir.display());
+    println!("cargo:rustc-env=HOTWIRE_FAST_RAYS_DIR={}", dir.display());
+    let mut sources = Vec::new();
+    for (name, cap) in FAST_RAYS {
+        // From `target/fast-rays`.
+        let text = format!(
+            "#define FAST_RAYS_CAP {cap}\n#include \"../../shaders/fast-lighting/capped.hlsli\"\n\
+             #include \"../../shaders/replace/{name}.compute.hlsl\"\n"
+        );
+        let source = dir.join(format!("{name}.hlsl"));
+        if std::fs::read_to_string(&source).ok().as_deref() != Some(&text)
+            && let Err(e) = std::fs::write(&source, text)
+        {
+            failed.push(format!("{}: {e}", source.display()));
+        }
+        sources.push((source.clone(), dir.join(format!("{name}.dxil")), false));
+        if NVAPI_OP98_SHADERS.iter().any(|s| s.starts_with(name)) {
+            sources.push((source, dir.join(format!("{name}.op98.dxil")), true));
+        }
+    }
+    sources
+}
+
 /// One file compiled; written beside the output and renamed, so a reader
 /// never sees half a file, and on failure the old output stays.
 fn compile(dxc: &Path, from: &Path, to: &Path, profile: &str, flags: &[&str]) -> Result<(), String> {
@@ -269,6 +328,15 @@ fn replacements() {
             if !fresh(&op98) {
                 jobs.push((path.as_path(), op98, profile, &["-O3", "-D", "LARP_NVAPI_OP98=1"][..]));
             }
+        }
+    }
+    let fast = fast_rays(&repo.join("target"), &mut failed);
+    for (source, to, op98) in &fast {
+        let program = sources.join(format!("{}.compute.hlsl", source.file_stem().unwrap().to_string_lossy()));
+        let from = modified(source).max(modified(&program)).max(include);
+        if modified(to).is_none_or(|made| Some(made) < from) {
+            let flags: &[&str] = if *op98 { &["-O3", "-D", "LARP_NVAPI_OP98=1"] } else { &["-O3"] };
+            jobs.push((source.as_path(), to.clone(), "cs_6_6", flags));
         }
     }
     compile_pending(jobs, &mut failed);
