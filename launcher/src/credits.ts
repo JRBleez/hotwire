@@ -130,6 +130,12 @@ export const FOUNDATIONS: Credit[] = [
     what: 'Scheduling, pipeline retention and long-frame diagnostics, through VODKA.',
     links: [{ key: 'credit-tequila', label: 'github.com/recompdev/tequila' }],
   },
+  {
+    name: 'Clancy and PengVIn',
+    by: 'ka1qux, and joshdude and contributors',
+    what: "The names of the game's controls, which let a key go straight on one of them.",
+    license: 'GPL-3.0',
+  },
 ]
 
 /** Mods Hotwire can install for you (downloaded from their own sites, never bundled). */

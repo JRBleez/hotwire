@@ -17,6 +17,8 @@ mod host;
 pub mod mapmark;
 pub mod modules;
 pub mod mouselook;
+mod hotwire_control_names;
+mod hotwire_direct;
 pub mod native_actions;
 pub mod population;
 mod registry;

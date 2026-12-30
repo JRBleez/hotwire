@@ -1058,6 +1058,11 @@ impl FlightControls {
     }
 }
 
+/// Hotwire: a key by its name, if it is one that can be held (not the mouse wheel).
+pub(crate) fn holdable_key(name: &str) -> Option<u8> {
+    key(name).filter(|&vk| !matches!(vk, WHEEL_UP | WHEEL_DOWN))
+}
+
 fn key(name: &str) -> Option<u8> {
     let name = name.trim().to_ascii_uppercase();
     if name.len() == 1 && name.as_bytes()[0].is_ascii_alphanumeric() {
