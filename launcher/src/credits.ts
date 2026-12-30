@@ -44,6 +44,12 @@ export const ENGINES: Credit[] = [
       { key: 'fluxer', label: 'VODKA community on Fluxer' },
     ],
   },
+  {
+    name: 'VODKA Continued',
+    by: 'ClemEsBot1, Sinkleberg, Ibn_razzi, Sanjxz and contributors',
+    what: "Crash, memory and sound fixes for the same engine base, merged into Hotwire's engine.",
+    license: 'GPL-3.0-or-later',
+  },
 ]
 
 /** The work both engines are built on. */

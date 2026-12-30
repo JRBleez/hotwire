@@ -7,8 +7,8 @@
 //! where the dispatch stands.
 //!
 //! The runtime is Intel's `libxess.dll` (XeSS SDK, `xess.h`,
-//! `xess_d3d12.h`), loaded by path from `xess\` beside `vodka.exe`,
-//! `vodka.exe`'s own folder, or the folder `LARP_XESS_PATH` names. It runs
+//! `xess_d3d12.h`), loaded by path from `xess\` beside `vodka-continued.exe`,
+//! `vodka-continued.exe`'s own folder, or the folder `LARP_XESS_PATH` names. It runs
 //! on any D3D12 card with shader model 6.4 (the DP4a path off Intel cards).
 //!
 //! What the SDK's guide (`xess_sr_developer_guide_english.md`) asks, and
@@ -171,7 +171,7 @@ static SKIPPED: AtomicU64 = AtomicU64::new(0);
 const LIBRARY: &str = "libxess.dll";
 
 /// The library to load: in the folder `LARP_XESS_PATH` names; without it,
-/// the first of `xess\` beside `vodka.exe` and `vodka.exe`'s own folder that
+/// the first of `xess\` beside `vodka-continued.exe` and `vodka-continued.exe`'s own folder that
 /// holds one.
 fn library_path() -> Result<String, String> {
     if let Some(folder) = std::env::var("LARP_XESS_PATH").ok().filter(|p| !p.trim().is_empty()) {
@@ -414,6 +414,15 @@ fn set_changed<T: PartialEq>(cached: &mut T, value: T, set: impl FnOnce() -> i32
     Ok(())
 }
 
+// Resolving an input may record an alias copy. Only the create flags can
+// rule that out before the first dispatch discovers the exposure texture.
+fn exposure_input<T>(ffx_flags: u32, resolve: impl FnOnce() -> Option<T>) -> Option<T> {
+    if ffx_flags & FFX_AUTO_EXPOSURE != 0 {
+        return None;
+    }
+    resolve()
+}
+
 /// The init flags for the title's create flags, with or without the
 /// title's exposure texture.
 fn init_flags(ffx_flags: u32, exposure_texture: bool) -> u32 {
@@ -578,7 +587,7 @@ pub(crate) fn dispatch(
         }
         return Err(());
     };
-    let exposure = crate::dlss::input_resource(list, d.exposure);
+    let exposure = exposure_input(ctx.flags, || crate::dlss::input_resource(list, d.exposure));
     let mut s = runtime.state.lock().unwrap_or_else(|e| e.into_inner());
     let reset = s.begin(d.reset);
     let flags = match s.initialised {
@@ -766,6 +775,26 @@ mod tests {
         assert_eq!(preset(1.0 / 0.58).0, 102); // balanced
         assert_eq!(preset(2.0).0, 102); // performance, 1/2
         assert_eq!(preset(3.0).0, 100); // ultra performance, 1/3
+    }
+
+    #[test]
+    fn only_forced_auto_exposure_skips_input_resolution() {
+        for (flags, texture, lookups, expected) in [
+            (FFX_AUTO_EXPOSURE, None, 0, LDR_INPUT_COLOR | ENABLE_AUTOEXPOSURE),
+            (0x29, Some(7), 0, INVERTED_DEPTH | ENABLE_AUTOEXPOSURE),
+            (FFX_HDR, None, 1, ENABLE_AUTOEXPOSURE),
+            (FFX_HDR, Some(7), 1, EXPOSURE_SCALE_TEXTURE),
+            (0, Some(7), 1, LDR_INPUT_COLOR | EXPOSURE_SCALE_TEXTURE),
+        ] {
+            let mut calls = 0;
+            let input = exposure_input(flags, || {
+                calls += 1;
+                texture
+            });
+            assert_eq!(calls, lookups);
+            assert_eq!(input, if lookups == 0 { None } else { texture });
+            assert_eq!(init_flags(flags, input.is_some()), expected);
+        }
     }
 
     #[test]

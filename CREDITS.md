@@ -18,6 +18,10 @@ It lives in `launcher/src/credits.ts`. Keep the two in step.
   controller / keyboard button prompts and more).
   [Support skuza on Ko-fi](https://ko-fi.com/skuza) · [VODKA community on Fluxer](https://fluxer.gg/KWtkSeP9)
 
+- **VODKA Continued** by ClemEsBot1, Sinkleberg, Ibn_razzi, Sanjxz and contributors (GPL-3.0-or-later):
+  crash, memory and sound fixes for the same engine base, merged into Hotwire's engine.
+  [git.gtahub.st/ClemEsBot1/vodka-continued](https://git.gtahub.st/ClemEsBot1/vodka-continued)
+
 ## Built on
 
 - **VIctory** by Marvisak and contributors (GPL-3.0-or-later): the original Xbox Series compatibility layer. [github.com/Marvisak/VIctory](https://github.com/Marvisak/VIctory)

@@ -65,6 +65,7 @@ pub mod ffx;
 pub mod fsr;
 pub mod xess;
 pub mod xefg;
+mod fgcar;
 mod fsrfg;
 mod cache_gc;
 pub mod capture;
@@ -81,10 +82,12 @@ mod copystat;
 /// own in.
 #[cfg(feature = "diagnostics")]
 pub use copystat::Counting;
+pub mod antilag;
 pub mod descriptor;
 pub mod device;
 mod draw;
 mod drivercache;
+mod emptypages;
 pub mod dxgi;
 pub mod fence;
 pub mod frame;
@@ -107,6 +110,7 @@ mod gamedisplay;
 mod outputrate;
 pub mod overlay;
 mod perf_flags;
+pub mod driver_threads;
 pub mod pipeline;
 mod primitive;
 pub mod query;
@@ -121,6 +125,9 @@ pub mod root;
 pub mod rootsize;
 mod renderopt;
 mod rt;
+mod full_pt;
+/// The path tracing, for its menu.
+pub use full_pt::menu as path_tracing;
 mod sampler;
 pub use sampler::{
     ask_aniso16, ask_manual_mip_bias, ask_texture_sharpness, parse_texture_sharpness, sampler_options,
@@ -166,7 +173,8 @@ mod writers;
 pub use draw::world_drawn_for;
 pub use heaps::on_ram_pressure;
 pub use host::{
-    alt_enter, ask_display_mode, card_wait_standing, closes_game_window, display_mode_status, mesh_shader_support, on_background_thread,
+    alt_enter, ask_display_mode, card_wait_standing, closes_game_window, disable_ime, display_mode_status,
+    mesh_shader_support, on_background_thread,
     on_every_report, on_failure, on_frame_thread, on_report, on_window_gone, on_window_input,
     require_gameplay_device, set_frame_threads, window_input,
 };
@@ -239,8 +247,5 @@ pub use watch::{
 };
 
 fn enabled_by_default(name: &str) -> bool {
-    !std::env::var(name).is_ok_and(|value| {
-        let value = value.trim();
-        value == "0" || value.eq_ignore_ascii_case("off")
-    })
+    !larp_core::switch::is_off(std::env::var(name).ok().as_deref())
 }

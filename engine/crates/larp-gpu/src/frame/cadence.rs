@@ -173,8 +173,9 @@ impl FrameClock {
         // A racing next flip can own this lock: never block under CLOCK.
         if let Some(owner) = &timer.pacer
             && let Ok(mut pacer) = owner.try_lock()
+            && pacer.presented(timer.clocks[FLIP as usize].start)
         {
-            pacer.presented(timer.clocks[FLIP as usize].start);
+            super::framepace::ADAPTIVE_HOLDING.store(false, Ordering::Relaxed);
         }
     }
 }
@@ -615,7 +616,7 @@ mod tests {
         let start = Instant::now();
         let t = interval_of(30);
         let mut clock = at(start, 30);
-        let enabled = crate::perf_flags::default_on_flag(Some("0"));
+        let enabled = !larp_core::switch::is_off(Some("0"));
         let (a, first) = flip(&mut clock, start, enabled);
         let (b, second) = flip(&mut clock, a + MS(5), enabled);
         assert!(first.is_none() && second.is_none());

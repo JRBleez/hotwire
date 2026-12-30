@@ -108,15 +108,9 @@ impl Noted {
 }
 
 fn env_flag(name: &str) -> Option<bool> {
-    let v = std::env::var(name).ok()?;
-    let t = v.trim();
-    if t.eq_ignore_ascii_case("1") || t.eq_ignore_ascii_case("on") || t.eq_ignore_ascii_case("true") {
-        Some(true)
-    } else if t.eq_ignore_ascii_case("0") || t.eq_ignore_ascii_case("off") || t.eq_ignore_ascii_case("false") {
-        Some(false)
-    } else {
-        None
-    }
+    let value = std::env::var(name).ok();
+    let on = larp_core::switch::is_on(value.as_deref());
+    (on || larp_core::switch::is_off(value.as_deref())).then_some(on)
 }
 
 pub fn ask(on: Option<bool>) {
@@ -132,6 +126,9 @@ pub fn ask(on: Option<bool>) {
 }
 
 pub fn asked() -> bool {
+    if crate::full_pt::wants_rr() {
+        return true;
+    }
     // Nothing else cleans the title's reflections in a run with raw reflections.
     crate::rrraw::running() || own_choice()
 }
@@ -186,6 +183,9 @@ const PRESET_F: u32 = 6;
 const PRESET_F_MIN_DRIVER: u32 = 58000;
 
 pub(crate) fn preset() -> u32 {
+    if let Some(model) = crate::full_pt::rr_model() {
+        return model;
+    }
     static PRESET: OnceLock<u32> = OnceLock::new();
     *PRESET.get_or_init(|| {
         let raw = std::env::var("LARP_RR_PRESET").unwrap_or_default();
@@ -579,13 +579,65 @@ fn has_evaluated() -> bool {
     LAST_TAKEN.load(Relaxed) != 0
 }
 
+/// The last picture made was made by Ray Reconstruction.
+pub(crate) fn made_the_last() -> bool {
+    LAST_TAKEN.load(Relaxed) == 2
+}
+
 pub(crate) fn switching(by_rr: bool) -> bool {
     let want = if by_rr { 2 } else { 1 };
     let last = LAST_TAKEN.load(Relaxed);
     last != 0 && last != want
 }
 
+/// Whether Ray Reconstruction is denoising, judged over runs rather than the last dispatch: SR
+/// takes over only after more than [`RR_STOCK_AFTER_FALLBACKS`] fallbacks in a row, and RR again
+/// after [`RR_RAW_AFTER_RECONSTRUCTIONS`] reconstructions in a row. A lone SR dispatch (a refused
+/// raw frame, a second view) then does not send Beer RR back to the title's denoisers and
+/// forward again, each switch restarting Ray Reconstruction's history. Adapted from
+/// larp-more-better v0.8.1 (GPL-3.0-or-later).
+const RR_STOCK_AFTER_FALLBACKS: u32 = 4;
+const RR_RAW_AFTER_RECONSTRUCTIONS: u32 = 16;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DenoiseRuns {
+    denoising: bool,
+    fallbacks: u32,
+    reconstructions: u32,
+}
+
+impl DenoiseRuns {
+    const fn new() -> Self {
+        Self { denoising: true, fallbacks: 0, reconstructions: 0 }
+    }
+
+    fn evaluated(&mut self, reconstructed: bool) -> bool {
+        if reconstructed {
+            self.fallbacks = 0;
+            self.reconstructions = self.reconstructions.saturating_add(1);
+            if !self.denoising && self.reconstructions >= RR_RAW_AFTER_RECONSTRUCTIONS {
+                self.denoising = true;
+            }
+        } else {
+            self.reconstructions = 0;
+            self.fallbacks = self.fallbacks.saturating_add(1);
+            if self.denoising && self.fallbacks > RR_STOCK_AFTER_FALLBACKS {
+                self.denoising = false;
+            }
+        }
+        self.denoising
+    }
+}
+
+static DENOISE_RUNS: Mutex<DenoiseRuns> = Mutex::new(DenoiseRuns::new());
+
+/// [`DenoiseRuns`]: whether Ray Reconstruction denoises, over runs of evaluations.
+pub(crate) fn denoising_sustained() -> bool {
+    DENOISE_RUNS.lock().unwrap_or_else(|e| e.into_inner()).denoising
+}
+
 pub(crate) fn took(by_rr: bool) {
+    DENOISE_RUNS.lock().unwrap_or_else(|e| e.into_inner()).evaluated(by_rr);
     let want = if by_rr { 2 } else { 1 };
     let before = LAST_TAKEN.swap(want, Relaxed);
     if before != 0 && before != want {
@@ -710,6 +762,8 @@ pub(crate) struct Guides {
     pub reactive: Option<ID3D12Resource>,
     /// Raw reflections: the picture without invalid values, in place of the title's.
     pub color: Option<ID3D12Resource>,
+    /// How quickly the denoiser follows the light (the path tracer's).
+    pub quick: Option<ID3D12Resource>,
     pub specular_mv: Option<ID3D12Resource>,
     pub packed: bool,
     pub converted: bool,
@@ -905,7 +959,7 @@ pub(crate) fn gather(
             Err(why) => return fallback(&why),
         };
         // The hit distance and reactive mask are made only where their input is.
-        let convert::Outputs { albedo, specular, normals, hit, reactive, color } = made;
+        let convert::Outputs { albedo, specular, normals, hit, reactive, color, quick } = made;
         return Some(Guides {
             check,
             water,
@@ -916,6 +970,7 @@ pub(crate) fn gather(
             hit,
             reactive,
             color,
+            quick,
             specular_mv,
             packed: true,
             converted: true,
@@ -957,6 +1012,7 @@ pub(crate) fn gather(
         hit,
         reactive: None,
         color: None,
+        quick: None,
         specular_mv,
         packed: map.roughness == Roughness::Packed,
         converted: false,
@@ -1056,9 +1112,13 @@ mod tests {
         assert_eq!(STALE_GAP.get(), None);
     }
 
+    static TOOK_TEST_LOCK: Mutex<()> = Mutex::new(());
+
     #[test]
     fn switching_triggers_reset_only_when_changing_mode() {
+        let _guard = TOOK_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         LAST_TAKEN.store(0, Relaxed);
+        *DENOISE_RUNS.lock().unwrap_or_else(|e| e.into_inner()) = DenoiseRuns::new();
         assert!(!has_evaluated());
         assert!(!switching(true) && !switching(false));
         took(false);
@@ -1070,6 +1130,70 @@ mod tests {
         assert!(!switching(true));
         assert!(switching(false));
         LAST_TAKEN.store(0, Relaxed);
+        *DENOISE_RUNS.lock().unwrap_or_else(|e| e.into_inner()) = DenoiseRuns::new();
+    }
+
+    #[test]
+    fn denoising_hands_back_only_after_a_sustained_sr_run() {
+        let mut runs = DenoiseRuns::new();
+        for _ in 0..RR_STOCK_AFTER_FALLBACKS {
+            assert!(runs.evaluated(false));
+        }
+        assert!(!runs.evaluated(false), "the fifth fallback in a row hands back");
+        for _ in 1..RR_RAW_AFTER_RECONSTRUCTIONS {
+            assert!(!runs.evaluated(true));
+        }
+        // An SR fallback before reaching the threshold resets the recovery streak.
+        assert!(!runs.evaluated(false));
+        for _ in 1..RR_RAW_AFTER_RECONSTRUCTIONS {
+            assert!(!runs.evaluated(true));
+        }
+        assert!(runs.evaluated(true), "sixteen reconstructions in a row take over again");
+        // Up to RR_STOCK_AFTER_FALLBACKS SR dispatches followed by RR stay in RR.
+        for _ in 0..4 {
+            for _ in 0..RR_STOCK_AFTER_FALLBACKS {
+                assert!(runs.evaluated(false));
+            }
+            assert!(runs.evaluated(true));
+        }
+        let mut alternating = DenoiseRuns::new();
+        for _ in 0..100 {
+            assert!(alternating.evaluated(false) && alternating.evaluated(true), "RR and SR in turn stay RR");
+        }
+    }
+
+    #[test]
+    fn took_preserves_denoising_across_lone_sr_and_clears_on_consecutive_sr() {
+        let _guard = TOOK_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        LAST_TAKEN.store(0, Relaxed);
+        *DENOISE_RUNS.lock().unwrap_or_else(|e| e.into_inner()) = DenoiseRuns::new();
+
+        took(true);
+        assert!(denoising_sustained());
+        // A lone SR dispatch keeps sustained RR denoising active.
+        took(false);
+        assert!(denoising_sustained());
+        took(true);
+        assert!(denoising_sustained());
+
+        // Five consecutive SR dispatches clear sustained RR denoising.
+        for _ in 0..RR_STOCK_AFTER_FALLBACKS {
+            took(false);
+            assert!(denoising_sustained());
+        }
+        took(false);
+        assert!(!denoising_sustained());
+
+        // Recovery requires RR_RAW_AFTER_RECONSTRUCTIONS consecutive RR dispatches.
+        for _ in 1..RR_RAW_AFTER_RECONSTRUCTIONS {
+            took(true);
+            assert!(!denoising_sustained());
+        }
+        took(true);
+        assert!(denoising_sustained());
+
+        LAST_TAKEN.store(0, Relaxed);
+        *DENOISE_RUNS.lock().unwrap_or_else(|e| e.into_inner()) = DenoiseRuns::new();
     }
 
     #[test]

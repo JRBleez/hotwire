@@ -179,6 +179,10 @@ pub(crate) struct HostPolicy {
     pub pipeline_worker_cap: Option<usize>,
     pub probe_large_heap: bool,
     pub radeon_descriptor_holds: bool,
+    /// Hold freed textures, copies, RT structures and streamed buffer space
+    /// until every command list recorded before the release has ended
+    /// (`LARP_HOLD_FREED`, off by default).
+    pub hold_freed: bool,
     pub cbv_stride_word: bool,
     pub tiles_after_copies: bool,
     /// Whether the copy queue's work runs beside the graphics queue's. Not
@@ -263,7 +267,8 @@ impl HostPolicy {
             } else {
                 SamplerPriming::Disabled
             },
-            compute_run_limit: if nvidia_wine {
+            // Off unless asked for. The hangs it is for (#111) are reported on Windows too.
+            compute_run_limit: if vendor == Vendor::Nvidia {
                 setting("LARP_COMPUTE_RUN").and_then(|v| v.trim().parse().ok()).unwrap_or(0)
             } else {
                 0
@@ -276,6 +281,7 @@ impl HostPolicy {
             pipeline_worker_cap: amd.then_some(8),
             probe_large_heap: probe_large_heap(wine, amd, setting("LARP_UNCAPPED_VIEWS").as_deref()),
             radeon_descriptor_holds: amd,
+            hold_freed: hold_freed_for(setting("LARP_HOLD_FREED").as_deref()),
             cbv_stride_word: amd,
             tiles_after_copies: new_tiles_after_copies(amd, setting("LARP_TILES_AFTER_COPIES").as_deref()),
             copy_queue_parallel: copy_queue_parallel(native_nvidia, setting("LARP_COPY_QUEUE_PARALLEL").as_deref()),
@@ -364,6 +370,7 @@ impl HostPolicy {
             (self.compiler_guard, "compiler-guard"),
             (!self.probe_large_heap, "portable-heap"),
             (self.radeon_descriptor_holds, "descriptor-holds"),
+            (self.hold_freed, "hold-freed"),
             (self.cbv_stride_word, "cbv-stride"),
             (self.tiles_after_copies, "tiles-after-copies"),
             (!self.copy_queue_parallel, "one-hardware-queue"),
@@ -615,6 +622,25 @@ fn rtas_copy_barrier_for(wine: bool, value: Option<&str>) -> bool {
     recording_switch("LARP_RTAS_COPY_BARRIER", value).unwrap_or(wine)
 }
 
+fn hold_freed_for(value: Option<&str>) -> bool {
+    recording_switch("LARP_HOLD_FREED", value).unwrap_or(false)
+}
+
+/// Whether textures, copies of title memory, ray tracing structures and the
+/// space of streamed buffers the title let go wait for the lists recorded by
+/// then as well as for the submissions running (`LARP_HOLD_FREED`,
+/// `crate::host::retire_held`, `crate::pieces`). Off by default: on for AMD
+/// cards in 1.1.2 Beta 1 and 2, a list that stayed live kept everything let
+/// go after it, 20 GB within a minute on an RX 9070 XT (#298, #370).
+pub(crate) fn hold_freed() -> bool {
+    if let Some(policy) = HOST.get() {
+        return policy.hold_freed;
+    }
+    // Before the host device is selected (offline probes or CPU-only tests),
+    // honor an explicit environment override without caching a fallback.
+    hold_freed_for(std::env::var("LARP_HOLD_FREED").ok().as_deref())
+}
+
 pub(crate) fn rtas_copy_barrier() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     let Some(wine) = crate::host::cached_wine() else { return false };
@@ -711,6 +737,20 @@ mod tests {
         assert!(!drop_unbuilt_for(true, Some(" OFF ")));
         assert!(drop_unbuilt_for(false, Some("1")));
         assert!(!drop_unbuilt_for(false, Some("invalid")));
+    }
+
+    #[test]
+    fn hold_freed_is_off_on_every_card_unless_asked_for() {
+        for off in [None, Some(""), Some("unknown"), Some("0"), Some("off"), Some("false"), Some("no"), Some(" OFF "), Some("0 ")] {
+            assert!(!hold_freed_for(off));
+        }
+        for on in ["1", "on", "true", "yes", " Yes ", " on"] {
+            assert!(hold_freed_for(Some(on)));
+        }
+        let amd_default = HostPolicy::defaults(Vendor::Amd, 0x744C, "RX 7900 XTX", false, || None);
+        let nv_default = HostPolicy::defaults(Vendor::Nvidia, 0x2484, "RTX 3070", false, || None);
+        assert!(!amd_default.hold_freed);
+        assert!(!nv_default.hold_freed);
     }
 
     #[test]
@@ -955,14 +995,14 @@ mod tests {
     }
 
     #[test]
-    fn compute_runs_are_unlimited_unless_enabled_on_nvidia_wine() {
+    fn compute_runs_are_unlimited_unless_enabled_on_nvidia() {
         for vendor in [Vendor::Nvidia, Vendor::Amd] {
             for wine in [true, false] {
                 for (value, limit) in [(None, 0), (Some(" 64 "), 64), (Some("0"), 0), (Some("-1"), 0), (Some("many"), 0)] {
                     let p = HostPolicy::detect(vendor, 0, "", wine, || None, |key| {
                         value.filter(|_| key == "LARP_COMPUTE_RUN").map(str::to_owned).ok_or(VarError::NotPresent)
                     });
-                    assert_eq!(p.compute_run_limit, if vendor == Vendor::Nvidia && wine { limit } else { 0 });
+                    assert_eq!(p.compute_run_limit, if vendor == Vendor::Nvidia { limit } else { 0 });
                 }
             }
         }
@@ -1452,6 +1492,7 @@ mod tests {
                 "let card = card(Vendor::from(desc.VendorId), crate::host::on_wine(), &model)",
             ),
             ("drivercache.rs", "if crate::host::on_wine() {"),
+            ("emptypages.rs", "if crate::host::on_wine() {"),
             (
                 "host.rs",
                 "fn driver_labels(vendor: u32, version: Option<u64>) -> (String, Option<String>) {",

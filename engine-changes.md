@@ -4,6 +4,14 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **The engine fixes of VODKA Continued 1.1.5** (`c978c885`; what was taken and what was kept is in ENGINE.md). Fewer
+  crashes at the start and in mission scripts, tighter video memory, less memory taken in the background, ray tracing
+  that reads triangle corners from NVIDIA's own structures (`LARP_RT_NVAPI_NATIVE=0` turns it off), quicker sound
+  decoding, 25 as a frame rate limit, first person in vehicles only, the F9 panel at the top or bottom centre.
+  - New in F10 and the launcher: Smooth lamp shadows (Hotwire: off by default, it costs frame rate) and AMD Anti-Lag 2.
+  - Without a frame rate limit of your own the engine now uses 60 in place of the game's 30.
+  - Not taken: the early search for controllers at the start (it needs their input code), path tracing's F10 page.
+  - CI fetches AMD's FidelityFX SDK files (checked by hash) for FSR frame generation's fixes.
 - **Submissions go to the card from their own thread, in parts** (`larp-gpu/src/submitahead.rs`, `host/sendprep.rs`):
   `LARP_SUBMIT_AHEAD` is on by default from 16 processor threads up, and while it is on
   `LARP_SEND_AS_PREPARED_MAX_INFLIGHT` defaults to 0 (the limit of two kept every batch whole during play). The two were

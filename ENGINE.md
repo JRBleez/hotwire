@@ -6,6 +6,11 @@ GPL-3.0-or-later) ported in. Both come from the same larp / VIctory code. All cr
 them and their contributors (see [CREDITS.md](CREDITS.md)).
 
 - Base: VODKA **0.9.2** (`git-subtree-split: 330ec3044bb28214297d22537148ecd81efd78fd`).
+- Merged on top: the engine fixes of **VODKA Continued 1.1.5** (`c978c885`), from
+  [git.gtahub.st/ClemEsBot1/vodka-continued](https://git.gtahub.st/ClemEsBot1/vodka-continued). Taken: `crates/`,
+  `apps/`, `shaders/`, `patches/`. Kept as Hotwire's: the F9 / F10 drawing (`larp-overlay`), the F10 menu
+  (`larp-hle/src/settings/menu`) and all keyboard, mouse and controller input (`gameinput`, `mouselook`,
+  `native_actions`). Left out: its second renderer (`native/`), its launcher and its multiplayer page.
 - The launcher compiles the engine's own settings table (`engine/crates/larp-game/src/settings.rs`), so its Game
   settings page always matches what hotwire-core reads.
 - Our version: [`hotwire-core.version`](hotwire-core.version). What we changed: [`engine-changes.md`](engine-changes.md).
