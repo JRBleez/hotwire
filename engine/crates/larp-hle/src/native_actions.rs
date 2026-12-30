@@ -37,6 +37,8 @@ use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
+use crate::hotwire_control_names;
+use crate::hotwire_direct;
 use crate::modules::gameinput::mnk;
 use crate::vehicle::Seat;
 
@@ -110,7 +112,7 @@ const HASH_SCRIPT_RT: u32 = joaat("INPUT_SCRIPT_RT");
 // Drill-specific controls identified by @Strykus in PR #1084.
 const DEFAULT_DRILL_SIGNATURE: [u32; 3] = [0x296A_FCEA, 0xB291_5FE0, 0x597C_337F];
 
-/// Button copy sources (`0x1020..=0x102c`) and analog combo sources (`0x2200..=0x220c`).
+/// Button copy sources (`0x1020..=0x103c`) and analog combo sources (`0x2200..=0x221c`).
 /// Never overlaps `0x1040`/`0x1041` (cursor buttons).
 const BUTTON_SRC_BASE: u32 = 0x1020;
 const COMBO_SRC_BASE: u32 = 0x2200;
@@ -306,7 +308,9 @@ const SLOT_AIRCRAFT_YAW_RIGHT: usize = 10;
 const SLOT_AIRCRAFT_FIRE: usize = 11;
 /// Hotwire: the wheel's next wheel (weapons/items) while its RB key is held.
 const SLOT_WHEEL_SWITCH_HUD: usize = 12;
-const SLOT_COUNT: usize = 13;
+/// Hotwire: from here on, one slot for each key of `hotwire-actions.ini` (`hotwire_direct.rs`).
+const SLOT_DIRECT: usize = 13;
+const SLOT_COUNT: usize = SLOT_DIRECT + hotwire_direct::MAX_KEYS;
 
 /// Existing-mapping actions to patch: `(control_hash, slot, label)`.
 const PATCH_TARGETS: [(u32, usize, &str); 16] = [
@@ -371,6 +375,11 @@ fn is_stick(src: u32) -> bool {
     matches!(src, LEFT_X | LEFT_Y | RIGHT_X | RIGHT_Y)
 }
 
+/// Hotwire: whether one of a mapping's sources is a controller button or trigger.
+fn takes_a_key(entries: &[(u32, u32, u32)]) -> bool {
+    entries.iter().any(|e| (0x3000..0x3010).contains(&e.0))
+}
+
 fn ptr_ok(at: u64) -> bool {
     at >= 0x1_0000 && (at >> 47) == 0 && (at & 3) == 0
 }
@@ -383,6 +392,7 @@ fn slot_for_hash(hash: u32) -> Option<usize> {
         .iter()
         .find(|&&(h, _, _)| h == hash)
         .map(|&(_, slot, _)| slot)
+        .or_else(|| hotwire_direct::index_for(hash).map(|index| SLOT_DIRECT + index))
 }
 
 fn label_for_hash(hash: u32) -> &'static str {
@@ -392,7 +402,9 @@ fn label_for_hash(hash: u32) -> &'static str {
     PATCH_TARGETS
         .iter()
         .find(|&&(h, _, _)| h == hash)
-        .map_or("INPUT_?", |&(_, _, lbl)| lbl)
+        .map(|&(_, _, lbl)| lbl)
+        .or_else(|| hotwire_control_names::name(hash))
+        .unwrap_or("INPUT_?")
 }
 
 // ---------------------------------------------------------------------------
@@ -797,6 +809,11 @@ pub fn install_for(blake3_hex: &str, base: usize) {
             return;
         }
     }
+    if let Some(dir) = mnk::bindings_path().as_deref().and_then(std::path::Path::parent) {
+        hotwire_direct::load(dir, mnk::holdable_key, |hash| {
+            slot_for_hash(hash).is_some() || CREATED_TARGETS.iter().any(|&(h, _, _)| h == hash)
+        });
+    }
     BASE.store(base, Ordering::Release);
     // SAFETY: prologue verified above; `INPUT_UPDATE` runs on the title's input-update thread.
     match unsafe { callhook::hook_entry(base + INPUT_UPDATE, &INPUT_UPDATE_PROLOGUE, input_update) } {
@@ -880,6 +897,7 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
                     active = context == StickContext::Minigame,
                     ?context,
                     control_hash = format_args!("{:#010x}", matched_hash.unwrap_or(0)),
+                    control = matched_hash.and_then(hotwire_control_names::name).unwrap_or("?"),
                     "native actions: right-stick minigame context switched"
                 );
             }
@@ -1054,6 +1072,7 @@ unsafe fn update_control_indices(header: Option<(usize, u64)>, st: &mut EngineSt
     st.camera_look_ctls.clear();
     st.aircraft_ctls.clear();
     st.jump_ctl = None;
+    hotwire_control_names::log_coverage((0..count).map(|i| unsafe { control_hash(cptr, i) }));
     for i in 0..count {
         let h = unsafe { control_hash(cptr, i) };
         if h == HASH_JUMP {
@@ -1357,29 +1376,7 @@ fn atlas_source(src: u32) -> String {
 
 /// A control's name where Hotwire knows its hash, else the hash.
 fn atlas_control(hash: u32) -> String {
-    const KNOWN: &[(&str, u32)] = &[
-        ("NEXT_WEAPON", HASH_NEXT_WEAPON),
-        ("PREV_WEAPON", HASH_PREV_WEAPON),
-        ("JUMP", HASH_JUMP),
-        ("HUD_QUICK_SELECT_NEXT_ITEM", HASH_HUD_QUICK_SELECT_NEXT_ITEM),
-        ("HUD_QUICK_SELECT_PREV_ITEM", HASH_HUD_QUICK_SELECT_PREV_ITEM),
-        ("HUD_QUICK_SELECT_NEXT_WHEEL", HASH_HUD_QUICK_SELECT_NEXT_WHEEL),
-        ("VEH_HEADLIGHT_NEXT", HASH_VEH_HEADLIGHT_NEXT),
-        ("QUICK_THROW_AIM", HASH_QUICK_THROW_AIM),
-        ("DETONATE", HASH_DETONATE),
-        ("SCOPED_DETONATE", HASH_SCOPED_DETONATE),
-        ("SWITCH_SHOULDER", HASH_SWITCH_SHOULDER),
-        ("DIVE", HASH_DIVE),
-        ("VEH_CAR_AIM", HASH_VEH_CAR_AIM),
-        ("VEH_BOAT_AIM", HASH_VEH_BOAT_AIM),
-        ("RADIO_STICK", RADIO_STICK_HASH),
-    ];
-    for &(name, h) in KNOWN {
-        if h == hash {
-            return name.to_owned();
-        }
-    }
-    format!("{hash:#010x}")
+    hotwire_control_names::name(hash).map_or_else(|| format!("{hash:#010x}"), str::to_owned)
 }
 
 /// Hotwire: the live (active, enabled) controls on these sources, as `(source, control hash)`,
@@ -1979,6 +1976,10 @@ unsafe fn bind_actions(
             continue;
         }
         if st.patched.get(&m) == Some(&cur_set) {
+            // Hotwire: like the aircraft's, a mapping the title turned on after it was patched.
+            if slot >= SLOT_DIRECT && unsafe { ((m + 0x41) as *const u8).read() } == 1 {
+                unsafe { ensure_aircraft_dispatch(base, m, cur_set, slot) };
+            }
             continue;
         }
 
@@ -1995,6 +1996,15 @@ unsafe fn bind_actions(
             let b = unsafe { ((at + 4) as *const u32).read_unaligned() };
             let c = unsafe { ((at + 8) as *const u32).read_unaligned() };
             entries.push((a, b, c));
+        }
+
+        // Hotwire: a key can press a button's control, not steer a stick's.
+        if slot >= SLOT_DIRECT && !takes_a_key(&entries) {
+            if !st.logged_hashes.contains(&hash) {
+                st.logged_hashes.push(hash);
+                tracing::warn!(action = label_for_hash(hash), "hotwire-actions.ini: this control is a stick's; no key put on it");
+            }
+            continue;
         }
 
         let vt = unsafe { (m as *const u64).read_unaligned() }.wrapping_sub(base as u64);
@@ -2335,11 +2345,11 @@ fn vk_down(vk: u8) -> bool {
 unsafe fn feed_slots(
     base: usize, cfg: mnk::NativeActionSettings, in_world: bool, seat: Seat, vehicle_seated: bool,
 ) {
-    let in_world = in_world
-        && cfg.enabled
+    let listening = cfg.enabled
         && our_window_in_front()
         && !mnk::menu_open()
         && !larp_gpu::pipeline::holding_input();
+    let in_world = in_world && listening;
     let unlocked = mnk::user_unlocked();
     let radial = in_world && crate::mouselook::radial_wheel_active();
     let cinematic = in_world && crate::vehicle::is_cinematic_camera_active();
@@ -2379,7 +2389,7 @@ unsafe fn feed_slots(
         Default::default()
     };
     let yaw_enabled = in_world && aircraft_yaw_bound();
-    let desired: [bool; SLOT_COUNT] = [
+    let fixed: [bool; SLOT_DIRECT] = [
         wheel_dir == Some(WheelDir::Down) && !radial && !vehicle_menu, // SLOT_WHEEL_NEXT_FOOT
         wheel_dir == Some(WheelDir::Up) && !radial && !vehicle_menu,   // SLOT_WHEEL_PREV_FOOT
         wheel_dir == Some(WheelDir::Down) && hud,     // SLOT_WHEEL_NEXT_HUD
@@ -2394,6 +2404,12 @@ unsafe fn feed_slots(
         aircraft_pad.fire && aircraft_fire_ready(), // SLOT_AIRCRAFT_FIRE
         radial && mnk::wheel_rb_held(),              // SLOT_WHEEL_SWITCH_HUD (Hotwire)
     ];
+    let mut desired = [false; SLOT_COUNT];
+    desired[..SLOT_DIRECT].copy_from_slice(&fixed);
+    // Hotwire: in menus too; the title only listens to the controls that are on.
+    for (down, &vk) in desired[SLOT_DIRECT..].iter_mut().zip(hotwire_direct::keys()) {
+        *down = listening && !unlocked && vk_down(vk);
+    }
 
     // SAFETY: verified `KBM_SET_SOURCE` prologue and `KBM_DEVICE` address.
     let set: extern "win64" fn(usize, *mut f32, u32, *const u32, f32) =
@@ -2821,6 +2837,22 @@ mod tests {
         assert_eq!(slot_for_hash(joaat("INPUT_CELLPHONE_CANCEL")), None);
         assert_ne!(button_src(SLOT_AIRCRAFT_YAW_LEFT), button_src(SLOT_AIRCRAFT_YAW_RIGHT));
         assert!(button_src(SLOT_COUNT - 1) < 0x1040, "custom sources must not overlap cursor buttons");
+    }
+
+    #[test]
+    fn a_key_goes_on_a_buttons_control_never_a_sticks() {
+        assert!(takes_a_key(&[(0x3007, NO_SOURCE, 0)]));
+        assert!(takes_a_key(&[(LEFT_TRIGGER, NO_SOURCE, 0), (LEFT_X, NO_SOURCE, 0)]));
+        assert!(!takes_a_key(&[(LEFT_X, NO_SOURCE, 0), (RIGHT_Y, NO_SOURCE, 0)]));
+        assert!(!takes_a_key(&[(button_src(0), NO_SOURCE, 0)]));
+    }
+
+    #[test]
+    fn logs_name_the_controls_they_can() {
+        assert_eq!(atlas_control(HASH_JUMP), "JUMP");
+        assert_eq!(atlas_control(0x2314_77f0), "0x231477f0");
+        assert_eq!(label_for_hash(HASH_DIVE), "INPUT_DIVE");
+        assert_eq!(label_for_hash(joaat("INPUT_VEH_ROOF")), "VEH_ROOF");
     }
 
     #[test]

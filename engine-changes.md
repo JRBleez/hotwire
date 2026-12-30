@@ -18,6 +18,15 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
   tested as one change on an i7-12700K and RTX 4070 Ti Super: 37.7 fps against 35.5 on average, different drives.
   Frame generation was off in those tests. `LARP_SUBMIT_AHEAD=0` in `hotwire-test-switches.ini` turns both off.
 - larp-gpu's own unit tests compile again (two of them had not followed the F9 counter).
+- **Names for the title's controls** (`hotwire_control_names.rs`, 748 names; `native_actions.rs`): the logs and the input
+  atlas name every control they can instead of 15 of them, and once a session the log says how many controls the title
+  has, how many have a name, and the hashes of the rest. Shared atlas data stays raw hashes. Names from Clancy and
+  PengVIn (GPL-3.0), a few found here.
+- **A key straight on one control** (`hotwire_direct.rs`, `native_actions.rs` `SLOT_DIRECT`; not tried in game yet): lines
+  such as `INPUT_VEH_ROOF = K` in an optional `hotwire-actions.ini` beside `hotwire-controls.ini`. Each key (16 at most)
+  is an input of its own on that control's mapping, as the headlights' and dive keys already are, so nothing else on the
+  same controller button is pressed. Hotwire never writes the file; without it nothing changes. Stick controls, mouse
+  wheel notches and controls `hotwire-controls.ini` already feeds are refused, with a log line.
 - **Moving the mouse in a shop steps the selection** (`gameinput/menumouse.rs`, `hold_in_shop` / `shop_motion`): the
   Pay 'n' Spray, mod shops, wardrobe and gun stores report no item positions, so there is nothing to hover yet. Until
   the real pointer, mouse motion is read each poll (the hidden pointer goes back to the middle) and each twelfth of
