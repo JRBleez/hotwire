@@ -1486,6 +1486,8 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let root = folder.path().canonicalize().unwrap();
         fs::write(root.join("hotwire-core.exe"), b"engine").unwrap();
+        fs::write(root.join("game_scarlett_master.exe"), b"game").unwrap();
+        fs::create_dir_all(root.join("shader-replace")).unwrap();
         let mut config = Config::default();
         config.paths.larp_exe = root.join("hotwire-core.exe");
         config.paths.game_dir = root.clone();
