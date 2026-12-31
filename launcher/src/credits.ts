@@ -152,6 +152,20 @@ export const MODS: Credit[] = [
     what: 'The story-mode mod menu Hotwire installs on request, built on the ViceHook SDK.',
     links: [{ key: 'credit-kerosene', label: 'kerosene.gg' }],
   },
+  {
+    name: 'aVIary',
+    by: 'CrumbleCode and the list\'s volunteers',
+    what: 'The signed mod list behind the mod browser, and the pack codes.',
+    license: 'MIT',
+    links: [{ key: 'credit-aviary', label: 'github.com/CrumbleCode/aVIary-registry' }],
+  },
+  {
+    name: 'VISE and ViceHook',
+    by: 'letilav0, and 0x000NULL',
+    what: 'The script loaders most mods run on, installed when a mod needs them.',
+    license: 'MIT',
+    links: [{ key: 'credit-vise', label: 'github.com/letilav0/VISE' }],
+  },
 ]
 
 /** People credited by name in LarpCity's own README, grouped as it groups them. */

@@ -17,6 +17,7 @@ import {
 } from './core'
 import { loadSettings, renderSettings, resetSettingsState, settingsDirty } from './page-settings'
 import { cancelCapture, captureKey, captureMouse, captureWheel, controlsDirty, forgetControls, loadControls, renderControls } from './page-controls'
+import { modsTab, renderModsTab, renderModsTabs } from './page-modstore'
 import { forgetMods, importFiles, refreshMods, renderModsSection, setDragOver } from './page-mods'
 import { autoCheck, renderUpdates, updateChip, updatesBadge, whatsNew } from './page-updates'
 import { loadSteam, renderSteamSection } from './page-steam'
@@ -541,14 +542,15 @@ function renderEasyRuntimes(): string {
 
 function renderMods(): string {
   if (!S.ready) return `<div class="card empty"><strong>Set up the engine first</strong>These files go next to the engine.</div>`
-  if (easy()) return renderEasyRuntimes()
+  if (modsTab() !== 'mine') return renderModsTabs() + renderModsTab()
+  if (easy()) return renderModsTabs() + renderEasyRuntimes()
   const prog = S.runtimeProgress
   const pk = S.packages.map(p => {
     const chip = p.status === 'Verified' ? '<span class="chip ok">Ready</span>' : p.status === 'Installed' ? '<span class="chip warn">Installed, not verified</span>' : '<span class="chip warn">Missing</span>'
     const busy = runtimesBusy && prog?.id === p.id
     return row(p.title, `${p.detail}${busy ? ` · ${prog?.message ?? ''}` : ''}`, `${chip}<button class="btn sm" data-action="rt-install" data-id="${esc(p.id)}"${runtimesBusy ? ' disabled' : ''}>${p.status === 'Missing' ? icons.download + ' Get' : icons.refresh + ' Repair'}</button>`)
   }).join('')
-  return `
+  return `${renderModsTabs()}
     <div class="section-h">Upscaler &amp; frame-generation files</div>
     <div class="small" style="margin:-4px 0 10px">Downloaded from the official sources and checked before they are used. They go next to ${esc(ENGINE_INFO[engine()].exe)}.</div>
     ${pk || '<div class="card empty">Checking...</div>'}
@@ -1227,7 +1229,7 @@ async function main(): Promise<void> {
     else if (p.type === 'leave') setDragOver(false)
     else if (p.type === 'drop') {
       setDragOver(false)
-      const files = p.paths.filter(f => /\.(asi|zip)$/i.test(f))
+      const files = p.paths.filter(f => /\.(asi|zip|dll|luau|7z|rar)$/i.test(f))
       if (!files.length || !S.ready) return
       if (S.page !== 'mods') void goto('mods')
       void importFiles(files)

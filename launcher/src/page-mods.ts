@@ -1,8 +1,10 @@
-/* Hotwire: Kerosene one-click install and .asi add-ons (part of the Mods & DLLs page). */
+/* Hotwire: Kerosene one-click install, installed mods and files you pick (part of the Mods & DLLs page).
+ * The mod browser and packs are in page-modstore.ts. */
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { S, confirmDialog, engine, esc, icons, notice, on, redraw, row, toggle, ENGINE_INFO } from './core'
-import type { KeroseneRelease, ModsStatus } from './types'
+import { fetchHelpers, installed, refreshInstalled, renderInstalled } from './page-modstore'
+import type { KeroseneRelease, ModImport, ModsStatus } from './types'
 
 let status: ModsStatus | undefined
 let latest: KeroseneRelease | undefined
@@ -13,7 +15,7 @@ let dragOver = false
 
 const FOREIGN = "Another mod's xinput1_4.dll"
 
-function errorText(error: unknown): string {
+export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
@@ -33,7 +35,7 @@ function newer(a: string, b: string): boolean {
   return false
 }
 
-function size(bytes: number): string {
+export function size(bytes: number): string {
   return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
 }
 
@@ -45,6 +47,7 @@ export async function refreshMods(checkLatest = false): Promise<void> {
     status = undefined
     notice(`Could not read the mods folder: ${errorText(error)}`, true)
   }
+  await refreshInstalled()
   if (S.page === 'mods') redraw()
   if (checkLatest || !latestAsked) void findLatest()
 }
@@ -83,7 +86,21 @@ async function withLoaderCheck<T>(call: (replace: boolean) => Promise<T>): Promi
   }
 }
 
-async function run(label: string, job: () => Promise<void>): Promise<void> {
+/** Whether something is being installed, or the game is running: nothing can change now. */
+export function modsLocked(): boolean {
+  return !!busy || !!S.process?.active
+}
+export const keroseneInstalled = (): boolean => !!status?.kerosene
+
+/** What's happening now, for every tab of the page. */
+export function renderModsBusy(): string {
+  const prog = S.runtimeProgress?.id === 'kerosene' ? S.runtimeProgress : undefined
+  return `${busy
+    ? `<div class="small mods-busy" role="status">${esc(prog ? `${prog.message}${prog.total ? ` · ${Math.round((prog.bytes / prog.total) * 100)}%` : prog.bytes ? ` · ${size(prog.bytes)}` : ''}` : busy)}</div>`
+    : ''}${S.process?.active ? '<div class="small warn-text">Close the game to install, update or remove mods.</div>' : ''}`
+}
+
+export async function run(label: string, job: () => Promise<void>): Promise<void> {
   if (busy) return
   busy = label
   S.runtimeProgress = undefined
@@ -99,39 +116,41 @@ async function run(label: string, job: () => Promise<void>): Promise<void> {
 }
 
 export async function importFiles(files: string[]): Promise<void> {
-  const picked = files.filter(f => /\.(asi|zip)$/i.test(f))
+  const picked = files.filter(f => /\.(asi|zip|dll|luau|7z|rar)$/i.test(f))
   if (!picked.length) {
-    notice('Hotwire installs .asi mods and .zip files that contain them.', true)
+    notice('Hotwire installs .zip, .asi, .dll and .luau mods.', true)
     return
   }
+  const inside = files.length === 1 ? 'this file' : 'these files'
+  if (!(await confirmDialog('Add mods from your own files?', `Mods run with full access to your PC, and nobody has checked ${inside} for you. Only add mods from people you trust.`, 'Add'))) return
+  let missing: string[] = []
   await run('Adding mods...', async () => {
-    const added = await withLoaderCheck(replace => invoke<string[]>('mods_import', { config: S.config, files: picked, replaceLoader: replace }))
-    if (added?.length) notice(`Added ${added.join(', ')}. ${S.process?.active ? '' : 'Start the game to use it.'}`)
+    const done = await withLoaderCheck(replace => invoke<ModImport>('mods_import', { config: S.config, files: picked, replaceLoader: replace }))
+    if (!done) return
+    missing = done.missing
+    const left = done.programs.length ? ` Left out, because Hotwire doesn't install programs: ${done.programs.join(', ')}.` : ''
+    if (done.added.length) notice(`Added ${done.added.join(', ')}.${left}`)
   })
+  if (missing.length) await fetchHelpers(missing)
 }
 
 /* ---------------------------------------------------------------- render */
 
 export function renderModsSection(): string {
   const st = status
-  const prog = S.runtimeProgress?.id === 'kerosene' ? S.runtimeProgress : undefined
-  const progText = busy
-    ? `<div class="small mods-busy">${esc(prog ? `${prog.message}${prog.total ? ` · ${Math.round((prog.bytes / prog.total) * 100)}%` : prog.bytes ? ` · ${size(prog.bytes)}` : ''}` : busy)}</div>`
-    : ''
   const dis = busy || S.process?.active ? ' disabled' : ''
-  const running = S.process?.active ? '<div class="small warn-text">Close the game to install, update or remove mods.</div>' : ''
 
   // ---- Kerosene card
   let chip: string
   let desc: string
   let buttons: string
-  const installed = st?.kerosene
-  const update = installed && latest && (installed === 'unknown' || newer(latest.version, installed))
+  const have = st?.kerosene
+  const update = have && latest && (have === 'unknown' || newer(latest.version, have))
   if (!st) {
     chip = '<span class="chip">Checking...</span>'
     desc = 'Free story-mode mod menu by ACDevkit: spawner, outfits, teleports, freecam and more.'
     buttons = ''
-  } else if (!installed) {
+  } else if (!have) {
     chip = '<span class="chip warn">Not installed</span>'
     desc = latest
       ? `Free story-mode mod menu by ACDevkit. One click downloads version ${latest.version} from its official GitHub page, checks it against Kerosene's published checksum and puts the files where ${ENGINE_INFO[engine()].name} loads them.`
@@ -139,9 +158,9 @@ export function renderModsSection(): string {
     buttons = `<button class="btn sm primary" data-action="ks-install" data-tip="Download and install the newest Kerosene"${dis}>${icons.download} Install</button>`
   } else {
     chip = update
-      ? `<span class="chip warn" data-tip="You have ${esc(installed)}">${esc(latest!.version)} available</span>`
-      : `<span class="chip ok">Installed ${esc(installed)}</span>`
-    desc = (update ? `You have ${installed}. ` : '') + (st.keroseneOn
+      ? `<span class="chip warn" data-tip="You have ${esc(have)}">${esc(latest!.version)} available</span>`
+      : `<span class="chip ok">Installed ${esc(have)}</span>`
+    desc = (update ? `You have ${have}. ` : '') + (st.keroseneOn
       ? 'Open it in game with F4. On a controller: RB + D-pad left (PlayStation: R1 + left). Your Kerosene settings, outfits and bookmarks are kept when you update.'
       : 'Switched off: the game starts without the mod menu. Switch it on to use it again.')
     buttons = update
@@ -167,11 +186,10 @@ export function renderModsSection(): string {
           ),
         )
         .join('')
-    : '<div class="card empty">No add-ons yet.</div>'
-  const needsHook = st && !st.viceHook && addons.length ? '<div class="small warn-text">Add-ons run on Kerosene\'s script hook. Install Kerosene above so they load.</div>' : ''
+    : installed().length ? '' : '<div class="card empty"><strong>No mods yet</strong>Find some under Browse or Packs, or drop files above.</div>'
 
   // ---- every mod at once
-  const master = st?.loader
+  const master = st && (st.loader || st.viceHook || addons.length || installed().length)
     ? row(
         'Mods',
         st.modsOn
@@ -185,18 +203,18 @@ export function renderModsSection(): string {
     ${master ? `<div class="section-h">All mods</div>${master}` : ''}
     <div class="section-h">Kerosene mod menu</div>
     ${row('Kerosene', desc, `${chip}${buttons}`)}
-    ${progText}${running}${foreign}${latestNote}
+    ${renderModsBusy()}${foreign}${latestNote}
     <div class="hstack" style="margin-top:8px">
       <button class="btn sm ghost" data-action="ks-zip" data-tip="Install Kerosene from a Kerosene-…-larp.zip you already downloaded"${dis}>${icons.folder} Install from a zip...</button>
       <button class="btn sm ghost" data-action="open-folder" data-which="mods" data-tip="Open the mods folder in Explorer">${icons.folder} Open mods folder</button>
       <button class="btn sm ghost" data-action="link" data-link="credit-kerosene" data-tip="Kerosene's website">kerosene.gg</button>
     </div>
-    <div class="section-h">Add-ons</div>
-    <div class="dropzone${dragOver ? ' over' : ''}" data-action="mod-pick" data-tip="Choose .asi or .zip files" tabindex="0">
+    <div class="section-h">Your mods</div>
+    <div class="dropzone${dragOver ? ' over' : ''}" data-action="mod-pick" data-tip="Choose mod files" tabindex="0">
       ${icons.download}
-      <div><strong>Drop mods here</strong><span>.asi files, or .zip files with an .asi inside. Or click to choose files.</span></div>
+      <div><strong>Drop mods here</strong><span>.zip, .asi, .dll or .luau files, or click to choose them. Hotwire works out where they go.</span></div>
     </div>
-    ${needsHook}
+    ${renderInstalled(dis)}
     ${list}
     <div class="small" style="margin-top:8px">Mods run with full access to your PC: only use ones you trust. Story mode only. Everything Hotwire replaces or removes goes into the Kerosene-backup folder first.</div>`
 }
@@ -237,7 +255,7 @@ on.action['ks-uninstall'] = async () => {
 
 on.action['mod-pick'] = async () => {
   if (busy || S.process?.active) return
-  const picked = await open({ multiple: true, filters: [{ name: 'Mods', extensions: ['asi', 'zip'] }] })
+  const picked = await open({ multiple: true, filters: [{ name: 'Mods', extensions: ['zip', 'asi', 'dll', 'luau'] }] })
   const files = Array.isArray(picked) ? picked : typeof picked === 'string' ? [picked] : []
   if (files.length) await importFiles(files)
 }

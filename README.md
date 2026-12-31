@@ -48,7 +48,7 @@
 - **Saves you can see.** Every save's mission, date and completion, with snapshots you can restore.
 - **Updates itself.** One click downloads a release, checks it and installs it. You can go back to an older one too.
 - **Crash catcher.** It says what happened and what to try, and saves a report you can send.
-- **Everything else:** changes that apply while you play, Add to Steam, Discord status, the Kerosene mod menu,
+- **Everything else:** changes that apply while you play, Add to Steam, Discord status, the Kerosene mod menu, a mod browser with packs,
   drag-and-drop mods, an FPS counter, themes and full controller navigation.
 
 ## Screenshots

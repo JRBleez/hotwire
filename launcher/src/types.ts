@@ -376,6 +376,82 @@ export interface ModsStatus {
   addons: ModAddon[]
 }
 
+/** mods.rs ImportResult */
+export interface ModImport {
+  added: string[]
+  missing: string[]
+  programs: string[]
+}
+
+/** modstore.rs Card: a mod in the mod browser. */
+export interface ModCard {
+  id: string
+  name: string
+  author: string
+  homepage: string
+  license: string
+  category: string[]
+  summary: string
+  description: string
+  howTo: string
+  image: string | null
+  version: string
+  released: string
+  bytes: number
+  downloads: number
+  stars: number
+  status: string
+  needs: string[]
+  hotkeys: string[]
+  /** Why it has to be installed from its own page. */
+  byHand: string | null
+  /** It changes the keyboard and mouse controls too. */
+  controls: boolean
+  helper: boolean
+}
+
+export interface NamedMod {
+  id: string
+  name: string
+}
+
+export interface InstalledMod {
+  id: string
+  name: string
+  author: string
+  version: string
+  enabled: boolean
+  ownFile: boolean
+  waiting: boolean
+  helper: boolean
+  update: string | null
+  missing: NamedMod[]
+}
+
+export interface SkippedMod extends NamedMod {
+  why: string
+}
+
+export interface ModPlan {
+  names: NamedMod[]
+  switchOff: NamedMod[]
+  skipped: SkippedMod[]
+  bytes: number
+  kerosene: boolean
+}
+
+export interface ModOutcome {
+  installed: string[]
+  switchedOff: string[]
+  failed: SkippedMod[]
+}
+
+export interface ModPack {
+  name: string
+  about: string
+  mods: string[]
+}
+
 export interface KeroseneRelease {
   version: string
   source: string
