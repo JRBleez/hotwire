@@ -114,8 +114,8 @@ fn swimming_falling_and_rented_rides_have_their_own_keys() {
     assert_eq!([C::LeftTrigger, C::RightTrigger].map(|c| of(ride, c)), [b'S', b'W'], "it still drives");
     // Flying names the aircraft's own keys.
     let fly = Now { seat: Seat::AircraftPilot, ..Now::FOOT };
-    assert_eq!([C::RightTrigger, C::LeftTrigger, C::RightShoulder].map(|c| of(fly, c)), [b'W', b'S', 0x20]);
-    assert_eq!([C::LeftStickUp, C::LeftStickLeft].map(|c| of(fly, c)), [b'I', b'J']);
+    assert_eq!([C::RightTrigger, C::LeftTrigger, C::RightShoulder].map(|c| of(fly, c)), [b'W', b'S', 0x01]);
+    assert_eq!([C::LeftStickUp, C::LeftStickLeft].map(|c| of(fly, c)), [0x68, 0x64]);
 }
 
 /// A key file from before a section existed: its keys work there, and nothing in it changes.

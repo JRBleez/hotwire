@@ -13,6 +13,44 @@ pub(crate) mod table;
 
 use table::Section;
 
+/// Flying with the mouse (`MouseFlight = 1`): the mouse moves a stick that springs back to the
+/// middle, up for nose up and sideways for roll.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct MouseFlight {
+    /// Held, the mouse looks around instead.
+    pub look: Vec<u8>,
+    sensitivity: f32,
+    invert: bool,
+}
+
+impl MouseFlight {
+    /// Time for the stick to spring about two thirds of the way back.
+    const SPRING_SECONDS: f32 = 0.35;
+
+    /// The stick after `counts` of mouse motion in `elapsed` (X right, Y as the pad's: up is
+    /// nose down).
+    pub(super) fn step(&self, from: [f32; 2], counts: [i32; 2], elapsed: std::time::Duration) -> [f32; 2] {
+        let keep = (-elapsed.as_secs_f32().min(0.25) / Self::SPRING_SECONDS).exp();
+        let up = if self.invert { -1.0 } else { 1.0 };
+        let x = from[0] * keep + counts[0] as f32 * self.sensitivity;
+        let y = from[1] * keep + counts[1] as f32 * self.sensitivity * up;
+        let (x, y) = super::normalize_unit_circle(x, y);
+        [x, y]
+    }
+
+    /// What the pad's stick gets: past the game's own dead zone as soon as the mouse moves it.
+    pub(super) fn stick(at: [f32; 2]) -> [f32; 2] {
+        const REST: f32 = 0.02;
+        const DEAD_ZONE: f32 = 0.2;
+        let size = at[0].hypot(at[1]);
+        if size < REST {
+            return [0.0; 2];
+        }
+        let scale = (DEAD_ZONE + (1.0 - DEAD_ZONE) * size.min(1.0)) / size;
+        [at[0] * scale, at[1] * scale]
+    }
+}
+
 /// The other situations' key sets, kept on the on-foot set.
 #[derive(Clone)]
 pub(super) struct Situations {
@@ -32,6 +70,9 @@ pub(super) struct Situations {
     swimming: Bindings,
     parachute: Bindings,
     rental: Bindings,
+    mouse_flight: Option<MouseFlight>,
+    /// The file as read, for the controls with a key of their own (`native_actions`).
+    controls: table::Controls,
 }
 
 pub(super) fn is_hotwire(text: &str) -> bool {
@@ -64,9 +105,24 @@ pub(super) fn parse(file: &str, live: bool) -> Result<Bindings, String> {
     if live && !foot.enabled {
         return Err("disabling keyboard input requires a restart".to_owned());
     }
+    // VODKA reads one key for each yaw direction; the second is Hotwire's.
+    let also = ["yaw_left", "yaw_right"]
+        .map(|id| controls.keys(Section::Flying, id).get(1).and_then(|k| key(k)).unwrap_or(0));
+    let with_yaw = |mut b: Bindings| {
+        b.aircraft_yaw_also = also;
+        b.resolve_flight();
+        b
+    };
+    let number = |name: &str| controls.setting(name).and_then(|v| v.trim().parse::<f32>().ok());
+    let on = |name: &str| controls.setting(name).and_then(super::flag).unwrap_or(false);
+    let mouse_flight = on("MouseFlight").then(|| MouseFlight {
+        look: controls.keys(Section::Flying, "free_look").iter().filter_map(|k| key(k)).collect(),
+        sensitivity: number("MouseFlightSensitivity").filter(|n| n.is_finite() && *n > 0.0).unwrap_or(0.0025).min(0.1),
+        invert: on("MouseFlightInvert"),
+    });
     foot.hotwire = Some(Box::new(Situations {
         driving: read(Section::Driving)?,
-        flying: read(Section::Flying)?,
+        flying: with_yaw(read(Section::Flying)?),
         menus: read(Section::Menus)?,
         map: decode_bindings(&controls.map_text()).map(|(b, ..)| b).map_err(|e| format!("Map: {e}"))?,
         wheel: read(Section::Wheel)?,
@@ -74,17 +130,24 @@ pub(super) fn parse(file: &str, live: bool) -> Result<Bindings, String> {
             .map(|(b, ..)| b)
             .map_err(|e| format!("Weapon wheel in a vehicle: {e}"))?,
         wheel_flying: decode_bindings(&controls.wheel_over_text(Section::Flying))
-            .map(|(b, ..)| b)
+            .map(|(b, ..)| with_yaw(b))
             .map_err(|e| format!("Weapon wheel in an aircraft: {e}"))?,
         shops: read(Section::Shops)?,
         swimming: read(Section::Swimming)?,
         parachute: read(Section::Parachute)?,
         rental: read(Section::Rental)?,
+        mouse_flight,
+        controls,
     }));
     Ok(foot)
 }
 
 impl Bindings {
+    /// Set when the mouse flies aircraft.
+    pub(super) fn mouse_flight(&self) -> Option<&MouseFlight> {
+        self.hotwire.as_ref()?.mouse_flight.as_ref()
+    }
+
     /// The key set for this seat (`menus`: the title's menus or map are up).
     /// A VODKA `bindings.ini` has one set for everything.
     pub(super) fn situation(&self, seat: Seat, menus: bool) -> &Bindings {
@@ -246,6 +309,21 @@ pub(super) fn prompt_keys(
         .collect()
 }
 
+/// Counts the key file's reloads, for what is worked out from it once ([`with_controls`]).
+pub(crate) fn revision() -> u64 {
+    super::CONFIG_REV.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// Runs `f` on the player's keys, if they come from `hotwire-controls.ini`.
+pub(crate) fn with_controls<T>(f: impl FnOnce(&table::Controls) -> T) -> Option<T> {
+    Some(f(&load_bindings()?.hotwire.as_ref()?.controls))
+}
+
+/// A key by its name, as the bindings read it (the mouse wheel's notches too).
+pub(crate) fn key_code(name: &str) -> Option<u8> {
+    key(name)
+}
+
 /// Keys come from `hotwire-controls.ini`.
 pub(super) fn active() -> bool {
     load_bindings().is_some_and(|b| b.hotwire.is_some())
@@ -319,7 +397,7 @@ mod tests {
         assert!(lean_key(driving, 0x10) && lean_key(driving, 0xA1));
         assert_eq!(pressing(&foot, LEFT_STICK), [0x11]);
         assert!(pressing(driving, LEFT_STICK).is_empty());
-        assert_eq!(driving.horn, b'G');
+        assert_eq!(driving.horn, b'E');
         assert_eq!(foot.horn, 0);
         assert_eq!(driving.handbrake, 0x20);
         assert_eq!(pressing(driving, X), [0x20]);
@@ -327,8 +405,8 @@ mod tests {
         assert_eq!(driving.axes[5], [b'W']);
         assert_eq!(flying.aircraft_yaw_left, b'A');
         assert!(!flying.flight.pitch[0].is_empty(), "nose down and up both set, so W / S work the throttle");
-        // Menus take the On foot keys too (Q / Mouse5 cover = RB).
-        assert_eq!(pressing(menus, RIGHT_SHOULDER), [b'Q', 0x06]);
+        // Q / E are the menus' tabs, so the cover key (Q, RB) isn't "next tab" there.
+        assert_eq!(pressing(menus, RIGHT_SHOULDER), [b'E']);
         // The game's PC actions read the on-foot set: every set carries them.
         assert_eq!(foot.native_actions.headlights, b'H');
         assert_eq!(foot.native_actions.quick_throw, b'G');
@@ -423,6 +501,29 @@ mod tests {
         let text = table::set_keys(&table::default_text(), Section::OnFoot, "jump", &["Space".into(), "Spcae".into()]).unwrap();
         let foot = parse(&text, true).expect("still reads");
         assert!(foot.buttons.contains(&(0x20, X)));
+    }
+
+    #[test]
+    fn the_mouse_flies_only_when_switched_on_and_springs_back() {
+        use std::time::Duration;
+        assert!(parse(&table::default_text(), false).unwrap().mouse_flight().is_none());
+        let text = table::set_setting(&table::default_text(), "MouseFlight", "1").unwrap();
+        let foot = parse(&text, false).unwrap();
+        let f = foot.mouse_flight().unwrap();
+        assert_eq!(f.look, [2]);
+        let poll = Duration::from_millis(8);
+        // Mouse up (negative) is nose up, which is the stick back (negative); right rolls right.
+        let at = f.step([0.0; 2], [40, -80], poll);
+        assert!(at[0] > 0.0 && at[1] < 0.0, "{at:?}");
+        let pad = MouseFlight::stick(at);
+        assert!(pad[0].hypot(pad[1]) > 0.2 && pad[0].hypot(pad[1]) <= 1.0, "{pad:?}");
+        let far = f.step(at, [30000, 0], poll);
+        assert!(far[0] <= 1.0);
+        let rest = (0..250).fold(far, |at, _| f.step(at, [0, 0], poll));
+        assert_eq!(MouseFlight::stick(rest), [0.0; 2], "two seconds later it is back in the middle");
+        let text = table::set_setting(&text, "MouseFlightInvert", "1").unwrap();
+        let foot = parse(&text, false).unwrap();
+        assert!(foot.mouse_flight().unwrap().step([0.0; 2], [0, -80], poll)[1] > 0.0);
     }
 
     #[test]

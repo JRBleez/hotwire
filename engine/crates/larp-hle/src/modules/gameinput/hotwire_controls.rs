@@ -191,8 +191,8 @@ use Section::{
     Swimming as S, Wheel as W,
 };
 
-/// Every action, with LarpCity's Classic PC feel as the defaults (Shift sprints,
-/// Ctrl crouches, Tab opens the weapon wheel).
+/// Every action, with GTA V's PC keys as the defaults, and Red Dead Redemption 2's where V has no
+/// such action (Shift sprints, Ctrl crouches, Tab opens the weapon wheel, E honks).
 pub const ACTIONS: &[Action] = &[
     // On foot
     act(O, "walk_forward", "Walk forward", "Forward", "", "MoveUp", "W"),
@@ -205,10 +205,10 @@ pub const ACTIONS: &[Action] = &[
     act(O, "reload", "Reload", "Reload", "", "B", "R"),
     act(O, "enter_vehicle", "Enter vehicle", "Enter vehicle", "Get in, or take, the nearest vehicle.", "Y", "F"),
     act(O, "weapon_wheel", "Weapon wheel", "Weapon wheel", "Hold to open the weapon and item wheel.", "LB", "Tab"),
-    act(O, "cover", "Take cover / next wheel panel", "Cover", "Takes cover on foot. With the weapon wheel open it moves to the next panel (weapons, outfits and so on).", "RB", "Q, Mouse5"),
+    act(O, "cover", "Take cover / next wheel panel", "Cover", "Takes cover on foot. With the weapon wheel open it moves to the next panel (weapons, outfits and so on).", "RB", "Q"),
     act(O, "aim", "Aim", "Aim", "", "LT", "Mouse2"),
     act(O, "shoot", "Shoot", "Shoot", "", "RT", "Mouse1"),
-    act(O, "focus", "Focus / special", "Focus", "Presses both sticks together.", "Focus", "CapsLock, Mouse4"),
+    act(O, "focus", "Focus / special", "Focus", "Presses both sticks together.", "Focus", "CapsLock"),
     one(O, "quick_throw", "Quick throw / detonate", "Quick throw", "Throws while aiming; sets off placed explosives.", "QuickThrow", "G"),
     one(O, "switch_shoulder", "Swap camera shoulder", "Shoulder", "While aiming, without jumping.", "SwitchShoulder", "X"),
     one(O, "dive", "Dive", "Dive", "Under water while swimming.", "Dive", "Ctrl"),
@@ -233,9 +233,9 @@ pub const ACTIONS: &[Action] = &[
     act(D, "steer_left", "Steer left", "Steer left", "", "MoveLeft", "A"),
     act(D, "steer_right", "Steer right", "Steer right", "", "MoveRight", "D"),
     one(D, "handbrake", "Handbrake", "Handbrake", "On boats this key jumps instead.", "Handbrake", "Space"),
-    act(D, "lean_forward", "Lean forward", "Lean fwd", "Bikes, and flips in the air.", "LeanForward", "Shift"),
-    act(D, "lean_back", "Lean back", "Lean back", "Bikes, and wheelies.", "LeanBack", "Ctrl"),
-    one(D, "horn", "Horn", "Horn", "", "Horn", "G"),
+    act(D, "lean_forward", "Lean forward", "Lean fwd", "Bikes, and flips in the air.", "LeanForward", "Shift, Num8"),
+    act(D, "lean_back", "Lean back", "Lean back", "Bikes, and wheelies.", "LeanBack", "Ctrl, Num5"),
+    one(D, "horn", "Horn", "Horn", "", "Horn", "E"),
     one(D, "headlights", "Headlights", "Headlights", "", "Headlights", "H"),
     act(D, "exit_vehicle", "Exit vehicle", "Exit", "", "Y", "F"),
     // Hotwire (25 Dec): in the cinematic camera the game asks to hold B for Auto Drive and the
@@ -253,6 +253,7 @@ pub const ACTIONS: &[Action] = &[
     },
     one(D, "aim", "Aim (drive-by)", "Aim", "Aims out of the window without braking.", "VehicleAim", "Mouse2"),
     act(D, "wheel", "Weapon / radio wheel", "Wheel", "", "LB", "Tab"),
+    act(D, "look_behind", "Look behind (vehicles)", "Look behind", "A key for vehicles only; your Everywhere look behind key works here too. On bikes a key that also leans only leans.", "RS", "none"),
     act(D, "vehicle_menu", "Radio / vehicle menu", "Radio", "Radio, indicators and the vehicle menu.", "DpadLeft", "Q"),
     // Rented scooters: the game's plain script buttons in place of the driving ones.
     act(R, "select", "Select (A)", "Select", "Whatever the ride's prompt with the A button asks.", "A", "E"),
@@ -264,25 +265,28 @@ pub const ACTIONS: &[Action] = &[
     // Flying
     act(F, "throttle_up", "Throttle up / climb", "Throttle", "", "MoveUp", "W"),
     act(F, "throttle_down", "Throttle down / descend", "Throttle down", "", "MoveDown", "S"),
-    one(F, "yaw_left", "Yaw left", "Yaw left", "Rudder.", "AircraftYawLeft", "A"),
-    one(F, "yaw_right", "Yaw right", "Yaw right", "", "AircraftYawRight", "D"),
-    act(F, "pitch_down", "Nose down", "Nose down", "Needs Nose up set too.", "AircraftPitchForward", "I, Num8"),
-    act(F, "pitch_up", "Nose up", "Nose up", "Needs Nose down set too.", "AircraftPitchBack", "K, Num5"),
-    act(F, "roll_left", "Roll left", "Roll left", "", "MoveLeft", "J, Num4"),
-    act(F, "roll_right", "Roll right", "Roll right", "", "MoveRight", "L, Num6"),
-    act(F, "fire", "Fire weapons", "Fire", "", "RB", "Space, Mouse1"),
+    // Two keys each: the second is `yaw_also` (`hotwire_mnk.rs`), VODKA reads one.
+    act(F, "yaw_left", "Yaw left", "Yaw left", "Rudder. Takes two keys.", "AircraftYawLeft", "A"),
+    act(F, "yaw_right", "Yaw right", "Yaw right", "Takes two keys.", "AircraftYawRight", "D"),
+    act(F, "pitch_down", "Nose down", "Nose down", "Needs Nose up set too.", "AircraftPitchForward", "Num8, I"),
+    act(F, "pitch_up", "Nose up", "Nose up", "Needs Nose down set too.", "AircraftPitchBack", "Num5, K"),
+    act(F, "roll_left", "Roll left", "Roll left", "", "MoveLeft", "Num4, J"),
+    act(F, "roll_right", "Roll right", "Roll right", "", "MoveRight", "Num6, L"),
+    act(F, "fire", "Fire weapons", "Fire", "", "RB", "Mouse1, Space"),
     one(F, "landing_gear", "Landing gear", "Gear", "", "AircraftGear", "G"),
+    act(F, "look_behind", "Look behind (aircraft)", "Look behind", "A key for aircraft only; your Everywhere look behind key works here too.", "RS", "none"),
+    act(F, "free_look", "Look around (hold)", "Look around", "With Fly with the mouse on: while held, the mouse looks around and the nose and roll level out.", "AircraftFreeLook", "Mouse2"),
     act(F, "exit_aircraft", "Exit aircraft", "Exit", "", "Y", "F"),
     act(F, "wheel", "Weapon / radio wheel", "Wheel", "", "LB", "Tab"),
     // Menus & map
-    act(M, "confirm", "Confirm", "Confirm", "", "A", "Enter, E"),
+    act(M, "confirm", "Confirm", "Confirm", "", "A", "Enter"),
     act(M, "back", "Back", "Back", "", "B", "Backspace, Esc"),
-    act(M, "up", "Up", "Up", "Moves through menus and the map's side list (the D-pad). The mouse moves the map.", "DpadUp", "W"),
-    act(M, "down", "Down", "Down", "", "DpadDown", "S"),
-    act(M, "left", "Left", "Left", "", "DpadLeft", "A"),
-    act(M, "right", "Right", "Right", "", "DpadRight", "D"),
-    act(M, "tab_left", "Previous tab", "Prev tab", "Your On foot weapon wheel key (LB) does this too.", "LB", "none"),
-    act(M, "tab_right", "Next tab", "Next tab", "Your On foot cover key (RB) does this too.", "RB", "none"),
+    act(M, "up", "Up", "Up", "Moves through menus and the map's side list (the D-pad). The mouse moves the map.", "DpadUp", "W, Up"),
+    act(M, "down", "Down", "Down", "", "DpadDown", "S, Down"),
+    act(M, "left", "Left", "Left", "", "DpadLeft", "A, Left"),
+    act(M, "right", "Right", "Right", "", "DpadRight", "D, Right"),
+    act(M, "tab_left", "Previous tab", "Prev tab", "Your On foot weapon wheel key (LB) does this too.", "LB", "Q"),
+    act(M, "tab_right", "Next tab", "Next tab", "Your On foot cover key (RB) does this too.", "RB", "E"),
     act(M, "option_x", "Option (X)", "Option X", "The menu's X button action.", "X", "X"),
     act(M, "option_y", "Option (Y)", "Option Y", "The menu's Y button action.", "Y", "F"),
     act(M, "zoom_out", "Zoom out / left trigger", "Zoom out", "The mouse wheel also zooms the map.", "LT", "PageDown"),
@@ -302,26 +306,26 @@ pub const ACTIONS: &[Action] = &[
     act(W, "item_left", "Item to the left", "Item left", "Steps left through a slot's items (the wheel's LT). Left click, so it goes the way you click.", "LT", "Mouse1"),
     act(W, "item_right", "Item to the right", "Item right", "Steps right through a slot's items (the wheel's RT). Right click.", "RT", "Mouse2"),
     // Shops and the wardrobe. The On foot keys still work; these take over their keys.
-    act(SH, "select", "Select / buy", "Select", "Buys, tries on or picks the highlighted item (the A button).", "A", "E"),
-    act(SH, "back", "Back", "Back", "Esc backs out of a shop or the wardrobe rather than pausing over it. Your On foot reload key (B) does this too.", "B", "Esc"),
+    act(SH, "select", "Select / buy", "Select", "Buys, tries on or picks the highlighted item (the A button).", "A", "E, Enter"),
+    act(SH, "back", "Back", "Back", "Esc backs out of a shop or the wardrobe rather than pausing over it. Your On foot reload key (B) does this too.", "B", "Backspace, Esc"),
     act(SH, "tab_left", "Previous tab", "Prev tab", "The tabs along the top: outfits, tops, bottoms... (LB). Tilting the mouse wheel left does this too. While a key is set here, your On foot keys for LB stop switching tabs in shops.", "LB", "Left"),
     act(SH, "tab_right", "Next tab", "Next tab", "(RB). Tilting the mouse wheel right does this too. While a key is set here, your On foot keys for RB stop switching tabs in shops.", "RB", "Right"),
-    act(SH, "up", "Up", "Up", "Moves through the items (the D-pad).", "DpadUp", "W"),
-    act(SH, "down", "Down", "Down", "", "DpadDown", "S"),
+    act(SH, "up", "Up", "Up", "Moves through the items (the D-pad).", "DpadUp", "W, Up"),
+    act(SH, "down", "Down", "Down", "", "DpadDown", "S, Down"),
     act(SH, "left", "Left", "Left", "Moves left through the items and colour grids (D-pad left).", "DpadLeft", "A"),
     act(SH, "right", "Right", "Right", "(D-pad right).", "DpadRight", "D"),
-    act(SH, "option_x", "Option (X)", "Option X", "The shop's X button action.", "X", "none"),
-    act(SH, "option_y", "Option (Y)", "Option Y", "The shop's Y button action (hold to inspect a gun).", "Y", "none"),
-    act(SH, "trigger_left", "Left trigger", "LT", "", "LT", "none"),
-    act(SH, "trigger_right", "Right trigger", "RT", "", "RT", "none"),
+    act(SH, "option_x", "Option (X)", "Option X", "The shop's X button action.", "X", "X"),
+    act(SH, "option_y", "Option (Y)", "Option Y", "The shop's Y button action (hold to inspect a gun).", "Y", "F"),
+    act(SH, "trigger_left", "Left trigger", "LT", "", "LT", "PageDown"),
+    act(SH, "trigger_right", "Right trigger", "RT", "", "RT", "PageUp"),
     // Everywhere
-    act(E, "pause", "Pause menu", "Pause", "", "Menu", "Esc"),
-    act(E, "camera", "Map", "Map", "Opens the map (the controller's View button).", "View", "V"),
+    act(E, "pause", "Pause menu", "Pause", "", "Menu", "Esc, P"),
+    act(E, "camera", "Map", "Map", "Opens the map (the controller's View button).", "View", "M"),
     act(E, "phone", "Phone", "Phone", "D-pad up.", "DpadUp", "Up"),
-    act(E, "quick_nav", "Quick navigation", "Quick nav", "D-pad down. Hold for markers and the camera overlay.", "DpadDown", "Down"),
+    act(E, "quick_nav", "Quick navigation", "Quick nav", "D-pad down. Hold for markers and the camera overlay.", "DpadDown", "Z, Down"),
     act(E, "dpad_left", "D-pad left", "D-pad left", "Radio and context menus.", "DpadLeft", "Left"),
     act(E, "interact", "Interact", "Interact", "D-pad right.", "DpadRight", "E, Right"),
-    act(E, "look_behind", "Look behind", "Look behind", "", "RS", "C, Mouse3"),
+    act(E, "look_behind", "Look behind", "Look behind", "", "RS", "C"),
     act(E, "confirm", "Confirm", "Confirm", "Phone and pop-ups the engine can't see as menus.", "A", "Enter"),
     act(E, "back", "Back / cancel", "Back", "", "B", "Backspace"),
     one(E, "mouse_stick", "Force mouse-as-stick (hold)", "Mouse as stick", "Optional. The engine switches the mouse to stick mode by itself in hotwiring, lockpicking, fishing and wheels; this is only for one it misses.", "RightStickMouse", "none"),
@@ -344,7 +348,17 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("SprintMode", "tap"),
     // VODKA 0.7.1: follow the game's on-foot pad layout. Off if your keys already account for it.
     ("AutoPadLayout", "1"),
+    // Hotwire's own (`hotwire_mnk.rs`): the mouse moves the nose and the roll in aircraft.
+    ("MouseFlight", "0"),
+    ("MouseFlightSensitivity", "0.0025"),
+    ("MouseFlightInvert", "0"),
 ];
+
+/// Settings and inputs the engine takes straight from this file; VODKA's text leaves them out.
+const HOTWIRE_ONLY: &[&str] = &["MouseFlight", "MouseFlightSensitivity", "MouseFlightInvert", "AircraftFreeLook"];
+
+#[path = "hotwire_keymap.rs"]
+pub mod keymap;
 
 /// Every VODKA name `vodka_text` writes, so none falls back to a VODKA default.
 const VODKA_NAMES: &[&str] = &[
@@ -679,7 +693,7 @@ impl Controls {
     pub fn vodka_text(&self, situation: Section) -> String {
         let used = self.used_in(situation);
         let mut out = String::from("# Made by Hotwire from hotwire-controls.ini\n");
-        for (name, default) in SETTINGS {
+        for (name, default) in SETTINGS.iter().filter(|(n, _)| !HOTWIRE_ONLY.contains(n)) {
             let value = self.settings.get(name).map_or(*default, String::as_str);
             out.push_str(&format!("{name} = {value}\n"));
         }
@@ -764,7 +778,7 @@ impl Controls {
         let wheel_used = self.used_in(Section::Wheel);
         let base_used = self.used_in(base);
         let mut out = String::from("# Made by Hotwire from hotwire-controls.ini (weapon wheel in a vehicle)\n");
-        for (name, default) in SETTINGS {
+        for (name, default) in SETTINGS.iter().filter(|(n, _)| !HOTWIRE_ONLY.contains(n)) {
             let value = self.settings.get(name).map_or(*default, String::as_str);
             out.push_str(&format!("{name} = {value}\n"));
         }
@@ -874,7 +888,11 @@ pub struct Issue {
 }
 
 /// Actions that never happen at the same moment, so sharing a key is fine.
-const SHARE_FINE: [(Section, &str); 2] = [(Section::OnFoot, "crouch"), (Section::OnFoot, "dive")];
+/// Look behind and lean back: a bike leans, everything else looks behind.
+const SHARE_FINE: [&[(Section, &str)]; 2] = [
+    &[(Section::OnFoot, "crouch"), (Section::OnFoot, "dive")],
+    &[(Section::Driving, "lean_forward"), (Section::Driving, "lean_back"), (Section::Driving, "look_behind")],
+];
 
 /// Overlaps a stock layout makes on purpose (the GTA V / FiveM layout): GTA V's horn on E,
 /// which takes over Interact (E on foot) while driving, as in V; and with the wheel open in a
@@ -916,7 +934,7 @@ impl Controls {
         // Clashes: one key twice in one situation (actions that never meet, like Crouch on
         // land and Dive under water, may share a key).
         for (section, key, ids) in self.clashes() {
-            if ids.iter().all(|id| SHARE_FINE.contains(&(section, *id))) {
+            if SHARE_FINE.iter().any(|fine| ids.iter().all(|id| fine.contains(&(section, *id)))) {
                 continue;
             }
             let names: Vec<&str> = ids.iter().map(|id| label_of(section, id)).collect();
@@ -1137,7 +1155,7 @@ mod tests {
                 Out::MouseOr { mouse, keys } => vec![mouse, keys],
             };
             for n in names {
-                assert!(VODKA_NAMES.contains(&n), "{}: {n} is not written", a.id);
+                assert!(VODKA_NAMES.contains(&n) || HOTWIRE_ONLY.contains(&n), "{}: {n} is not written", a.id);
             }
         }
     }
@@ -1180,9 +1198,9 @@ mod tests {
         assert_eq!(line(&driving, "A"), "Enter");
         assert_eq!(line(&foot, "LS"), "Ctrl");
         assert_eq!(line(&driving, "LS"), "none");
-        assert_eq!(line(&driving, "Horn"), "G");
+        assert_eq!(line(&driving, "Horn"), "E");
         assert_eq!(line(&foot, "Horn"), "none");
-        assert_eq!(line(&driving, "LeanForward"), "Shift");
+        assert_eq!(line(&driving, "LeanForward"), "Shift, Num8");
         assert_eq!(line(&driving, "Y"), "F");
         // Drive-by: the mouse fires through RT (VODKA turns it into RB at the wheel).
         assert_eq!(line(&driving, "RT"), "Mouse1");
@@ -1195,6 +1213,7 @@ mod tests {
     fn in_menus_a_key_does_what_it_does_on_foot_not_two_things() {
         // JRadBleez's file: C crouches on foot, and look behind is C, Mouse3 everywhere.
         let text = set_keys(&default_text(), Section::OnFoot, "crouch", &["C".into()]).unwrap();
+        let text = set_keys(&text, Section::Everywhere, "look_behind", &["C".into(), "Mouse3".into()]).unwrap();
         let c = parse(&text);
         let foot = c.vodka_text(Section::OnFoot);
         let menus = c.vodka_text(Section::Menus);
@@ -1229,19 +1248,19 @@ mod tests {
         let c = Controls::default();
         let flying = c.vodka_text(Section::Flying);
         assert_eq!(line(&flying, "AircraftYawLeft"), "A");
-        assert_eq!(line(&flying, "AircraftPitchForward"), "I, Num8");
-        assert_eq!(line(&flying, "MoveLeft"), "J, Num4");
-        assert_eq!(line(&flying, "RB"), "Space, Mouse1");
+        assert_eq!(line(&flying, "AircraftPitchForward"), "Num8, I");
+        assert_eq!(line(&flying, "MoveLeft"), "Num4, J");
+        assert_eq!(line(&flying, "RB"), "Mouse1, Space");
         assert_eq!(line(&flying, "DpadRight"), "E, Right");
         let menus = c.vodka_text(Section::Menus);
         // Menus take the On foot keys too: Shift (sprint, A) confirms, R (reload, B) goes back.
-        // E selects (A) by default, so it isn't Interact (D-pad right) in menus.
-        assert_eq!(line(&menus, "A"), "Enter, E, Shift");
+        // Q / E are the tabs, as in GTA V, so E isn't Interact (D-pad right) in menus.
+        assert_eq!(line(&menus, "A"), "Enter, Shift");
         // Esc goes back too (in the pause menu's map, back to the pause menu; at its top, out).
         assert_eq!(line(&menus, "B"), "Backspace, Esc, R");
         assert!(!line(&menus, "Menu").contains("Esc"), "Esc isn't Pause in menus");
-        assert_eq!(line(&menus, "LB"), "Tab");
-        assert_eq!(line(&menus, "RB"), "Q, Mouse5");
+        assert_eq!(line(&menus, "LB"), "Q, Tab");
+        assert_eq!(line(&menus, "RB"), "E");
         assert_eq!(line(&menus, "X"), "X, Space");
         assert_eq!(line(&menus, "DpadRight"), "D, Right");
         // W/A/S/D work the menus and the side list (the D-pad), never slide the map.
@@ -1250,7 +1269,7 @@ mod tests {
         // A key set in Menus takes over from the On foot one.
         let text = set_keys(&default_text(), Section::Menus, "tab_right", &["G".into()]).unwrap();
         let menus = parse(&text).vodka_text(Section::Menus);
-        assert_eq!(line(&menus, "RB"), "G, Q, Mouse5");
+        assert_eq!(line(&menus, "RB"), "G");
         assert!(!line(&menus, "X").contains('G') && line(&menus, "X") != "", "G is the tab key here, not quick throw");
     }
 
@@ -1287,10 +1306,10 @@ mod tests {
 
     #[test]
     fn a_wheel_key_over_the_horn_is_shadowed() {
-        let horn = parse(&default_text()).keys(Section::Driving, "horn").to_vec();
-        let Some(k) = horn.first() else { return };
+        let k = &"N".to_owned();
+        let text = set_keys(&default_text(), Section::Driving, "horn", &[k.clone()]).unwrap();
         let wheel = ACTIONS.iter().find(|a| a.section == Section::Wheel).unwrap();
-        let text = set_keys(&default_text(), Section::Wheel, wheel.id, &[k.clone()]).unwrap();
+        let text = set_keys(&text, Section::Wheel, wheel.id, &[k.clone()]).unwrap();
         let issues = parse(&text).interference();
         assert!(
             issues.iter().any(|i| i.kind == IssueKind::Shadowed
@@ -1415,7 +1434,7 @@ mod tests {
         // and the file is never rewritten for it.
         let mine = "[On foot]\nsprint = Shift\nreload = R\n[Menus & map]\nconfirm = Enter\n[Everywhere]\ninteract = E, Right\n";
         let c = parse(mine);
-        assert_eq!(c.keys(Section::Shops, "select"), ["E"]);
+        assert_eq!(c.keys(Section::Shops, "select"), ["E", "Enter"]);
         assert_eq!(c.keys(Section::Shops, "tab_left"), ["Left"]);
         assert_eq!(c.keys(Section::Menus, "confirm"), ["Enter"], "your Menus keys stay yours");
         assert_eq!(Section::from_header("Shops & wardrobe"), Some(Section::Shops));
@@ -1427,9 +1446,8 @@ mod tests {
     }
 
     #[test]
-    fn menus_take_e_to_select_by_default() {
-        let c = Controls::default();
-        assert_eq!(c.keys(Section::Menus, "confirm"), ["Enter", "E"]);
+    fn a_menus_key_on_e_selects_instead_of_interacting() {
+        let c = parse(&set_keys(&default_text(), Section::Menus, "confirm", &["Enter".into(), "E".into()]).unwrap());
         let text = c.vodka_text(Section::Menus);
         let line = |name: &str| text.lines().find(|l| l.starts_with(&format!("{name} = "))).unwrap().to_owned();
         assert!(line("A").contains('E'), "{}", line("A"));
@@ -1439,11 +1457,11 @@ mod tests {
     #[test]
     fn your_keys_survive_and_a_new_action_never_takes_a_key_you_use() {
         // A file from before `horn` existed, with G given to the headlights.
-        let mine = "[Driving]\nheadlights = G\ngas = Up\n[On foot]\nsprint = Mouse4\n";
+        let mine = "[Driving]\nheadlights = E\ngas = Up\n[On foot]\nsprint = Mouse4\n";
         let c = parse(mine);
         assert_eq!(c.keys(Section::Driving, "gas"), ["Up"]);
         assert_eq!(c.keys(Section::OnFoot, "sprint"), ["Mouse4"]);
-        assert!(c.keys(Section::Driving, "horn").is_empty(), "G is yours, so the new horn waits for a key");
+        assert!(c.keys(Section::Driving, "horn").is_empty(), "E is yours, so the new horn waits for a key");
         // Defaults that are still free arrive as usual.
         assert_eq!(c.keys(Section::Driving, "handbrake"), ["Space"]);
         // An Everywhere key in use blocks it in every situation, and the other way round.
@@ -1451,7 +1469,20 @@ mod tests {
         assert!(c.keys(Section::Driving, "headlights").is_empty());
         // Editing one row rewrites only that row.
         let edited = set_keys(mine, Section::Driving, "gas", &["W".into()]).unwrap();
-        assert_eq!(edited, "[Driving]\nheadlights = G\ngas = W\n[On foot]\nsprint = Mouse4\n");
+        assert_eq!(edited, "[Driving]\nheadlights = E\ngas = W\n[On foot]\nsprint = Mouse4\n");
+    }
+
+    #[test]
+    fn look_behind_may_share_lean_backs_key_and_mouse_flying_stays_out_of_vodkas_text() {
+        let text = set_keys(&default_text(), Section::Driving, "look_behind", &["Ctrl".into()]).unwrap();
+        let text = set_setting(&text, "mouseflight", "1").unwrap();
+        let c = parse(&text);
+        assert_eq!(c.interference(), Vec::new());
+        assert_eq!(c.setting("MouseFlight"), Some("1"));
+        assert_eq!(line(&c.vodka_text(Section::Driving), "RS"), "Ctrl, C");
+        for t in [c.vodka_text(Section::Flying), c.wheel_over_text(Section::Flying)] {
+            assert!(!t.contains("MouseFlight") && !t.contains("FreeLook"));
+        }
     }
 
     #[test]

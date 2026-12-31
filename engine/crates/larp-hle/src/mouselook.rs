@@ -150,6 +150,8 @@ static INVERT_Y: AtomicBool = AtomicBool::new(false);
 static CAPTURED: AtomicBool = AtomicBool::new(false);
 static RIGHT_STICK_OVERRIDE: AtomicBool = AtomicBool::new(false);
 static STICK_ROUTED: AtomicBool = AtomicBool::new(false);
+/// Hotwire: the mouse flies the aircraft, so moving it doesn't keep the camera from following.
+static FLYING: AtomicBool = AtomicBool::new(false);
 /// Only a tick in which every camera block disabled look routes the mouse
 /// to the stick. A live block unlocks it immediately (see TickLock).
 static LOOK_LOCKED_BY_BLOCK: AtomicBool = AtomicBool::new(false);
@@ -469,6 +471,11 @@ pub(crate) fn set_stick_routed(on: bool) {
     if STICK_ROUTED.swap(on, Ordering::Relaxed) != on {
         clear_motion();
     }
+}
+
+/// Hotwire: whether the mouse is the aircraft's stick now.
+pub(crate) fn set_flying(on: bool) {
+    FLYING.store(on, Ordering::Relaxed);
 }
 
 /// Returns and clears raw mouse deltas accumulated while [`set_stick_routed`] is active.
@@ -1121,7 +1128,9 @@ impl MouseBatch {
         if !self.moved || !captured() {
             return;
         }
-        crate::vehicle::note_mouse_motion();
+        if !FLYING.load(Ordering::Relaxed) {
+            crate::vehicle::note_mouse_motion();
+        }
         // The prompts go to keyboard/mouse once a hand moves the mouse, not
         // on a desk's knock.
         crate::modules::gameinput::mouse_moved(self.hand_counts, self.hand_packets);

@@ -16,7 +16,7 @@
 
 use std::cell::RefCell;
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::time::Instant;
 
 use larp_loader::callhook::{self, Regs};
@@ -501,6 +501,14 @@ pub(crate) unsafe fn wanted_stars(base: usize) -> Option<u8> {
     wanted_stars_of(unsafe { wanted_fields(base) })
 }
 
+/// Hotwire: the type of the vehicle `seat` last saw the player in (`u32::MAX`: none).
+static VEHICLE_TYPE: AtomicU32 = AtomicU32::new(u32::MAX);
+
+/// Hotwire: whether that is a quad, bike or bicycle, which the lean keys lean.
+pub(crate) fn leans() -> bool {
+    matches!(VEHICLE_TYPE.load(Ordering::Relaxed), 2 | 7 | 8)
+}
+
 /// Where the local player sits (`None` on foot, out of play, or unhooked).
 pub fn seat() -> Seat {
     static LAST: AtomicU8 = AtomicU8::new(0);
@@ -508,6 +516,7 @@ pub fn seat() -> Seat {
     let base = BASE.load(Ordering::Acquire);
     // SAFETY: `BASE` is set only for the image of build 1.0.2.1.
     let (seat, veh_type, wheelchair) = unsafe { seat_in(base) }.unwrap_or((Seat::None, None, false));
+    VEHICLE_TYPE.store(veh_type.unwrap_or(u32::MAX), Ordering::Relaxed);
     let code = seat as u8;
     if LAST.swap(code, Ordering::Relaxed) != code {
         tracing::debug!(?seat, ?veh_type, wheelchair, "vehicle controls: seat changed");

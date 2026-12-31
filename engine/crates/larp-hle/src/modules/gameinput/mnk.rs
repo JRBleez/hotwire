@@ -229,8 +229,8 @@ const AXES: [&str; 14] = [
 ];
 
 /// The wheel as two pseudo virtual keys (0x0E and 0x0F are unassigned).
-const WHEEL_UP: u8 = 0x0E;
-const WHEEL_DOWN: u8 = 0x0F;
+pub(crate) const WHEEL_UP: u8 = 0x0E;
+pub(crate) const WHEEL_DOWN: u8 = 0x0F;
 /// One notch, as `WM_MOUSEWHEEL` counts.
 const WHEEL_DELTA: i32 = 120;
 /// A notch presses its key this long, then lets go this long.
@@ -626,6 +626,8 @@ pub(crate) struct NativeActionSettings {
     // Filled only for the current pilot seat, never persisted as fixed keys.
     pub aircraft_yaw_left: u8,
     pub aircraft_yaw_right: u8,
+    /// Hotwire: a second key for each.
+    pub aircraft_yaw_also: [u8; 2],
 }
 
 impl Default for NativeActionSettings {
@@ -643,6 +645,7 @@ impl Default for NativeActionSettings {
             vehicle_aim: 2, // Mouse2
             aircraft_yaw_left: 0,
             aircraft_yaw_right: 0,
+            aircraft_yaw_also: [0; 2],
         }
     }
 }
@@ -806,6 +809,7 @@ fn pilot_native_settings(b: &Bindings, cfg: NativeActionSettings, seat: Seat, he
     let mut cfg = flight.native(cfg);
     if !quick_nav {
         [cfg.aircraft_yaw_left, cfg.aircraft_yaw_right] = flight.yaw;
+        cfg.aircraft_yaw_also = flight.yaw_also;
     }
     cfg
 }
@@ -849,6 +853,8 @@ struct Bindings {
     /// Aircraft yaw left / right keys (`Seat::AircraftPilot` -> `X` / `B`; default Q / E).
     aircraft_yaw_left: u8,
     aircraft_yaw_right: u8,
+    /// Hotwire: a second yaw left / right key (none in a VODKA `bindings.ini`).
+    aircraft_yaw_also: [u8; 2],
     aircraft_gear: u8,
     aircraft_fire: u8,
     flight: FlightControls,
@@ -910,6 +916,7 @@ const STOCK_AIRCRAFT_GEAR: u8 = b'G';
 struct FlightControls {
     pitch: [Vec<u8>; 2],
     yaw: [u8; 2],
+    yaw_also: [u8; 2],
     roll: [Vec<u8>; 2],
     fire: u8,
     gear: u8,
@@ -930,6 +937,7 @@ impl FlightControls {
         let tenkeyless = layout == FlightLayout::Tenkeyless;
         let extras = !drone && b.native_actions.aircraft_bumper_yaw;
         let yaw = if drone { STOCK_AIRCRAFT_YAW } else { [b.aircraft_yaw_left, b.aircraft_yaw_right] };
+        let yaw_also = if drone { [0; 2] } else { b.aircraft_yaw_also };
         let gear = if drone { STOCK_AIRCRAFT_GEAR } else { b.aircraft_gear };
         let fire = if extras { b.aircraft_fire } else { 0 };
         let overlaps = |a, b| key_sides(a).iter().any(|side| key_sides(b).contains(side));
@@ -939,7 +947,7 @@ impl FlightControls {
             if matches!(vk, 0x74 | 0x75 | 0x77 | 0xDB | 0xDD) || super::shortcut(vk) {
                 return true;
             }
-            yaw.into_iter().chain([b.right_stick_mouse])
+            yaw.into_iter().chain(yaw_also).chain([b.right_stick_mouse])
                 .chain(b.axes[..if include_look { 10 } else { 6 }].iter().flatten().copied())
                 .chain(b.focus.iter().copied())
                 .any(|other| overlaps(vk, other))
@@ -1001,6 +1009,7 @@ impl FlightControls {
         // Apply legacy pitch, throttle and gear exclusions before claiming the
         // shared steering keys for separate roll. A/D can then still supply yaw.
         flight.yaw = yaw.map(|vk| flight.remaining(vk));
+        flight.yaw_also = yaw_also.map(|vk| flight.remaining(vk));
         for (direction, keys) in flight.roll.iter_mut().enumerate() {
             for &vk in roll[direction] {
                 if !axis_occupied(vk) && !overlaps(vk, flight.gear) && !overlaps(vk, flight.fire)
@@ -1056,11 +1065,6 @@ impl FlightControls {
         cfg.reserve_wheel_down = remaining(WHEEL_DOWN) == 0;
         cfg
     }
-}
-
-/// Hotwire: a key by its name, if it is one that can be held (not the mouse wheel).
-pub(crate) fn holdable_key(name: &str) -> Option<u8> {
-    key(name).filter(|&vk| !matches!(vk, WHEEL_UP | WHEEL_DOWN))
 }
 
 fn key(name: &str) -> Option<u8> {
@@ -1444,6 +1448,7 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool, bool), String> {
         horn: b'N',
         aircraft_yaw_left: STOCK_AIRCRAFT_YAW[0],
         aircraft_yaw_right: STOCK_AIRCRAFT_YAW[1],
+        aircraft_yaw_also: [0; 2],
         aircraft_gear: STOCK_AIRCRAFT_GEAR,
         aircraft_fire: 0,
         flight: FlightControls::default(),
@@ -2707,6 +2712,8 @@ struct Mouse {
     pos_stick: [f32; 2],
     /// 0 = inactive, 1 = radial wheel, 2 = Alt right-stick, 3 = locked-camera minigame.
     pos_mode: u8,
+    /// Hotwire: where the mouse holds the aircraft's stick (`hotwire::MouseFlight`).
+    flight_stick: [f32; 2],
     last: Option<Instant>,
     last_motion: Option<Instant>,
     centered: bool,
@@ -2861,6 +2868,10 @@ struct GameplayControls {
     blocked_triggers: [bool; 2],
     sprint_tap_release: bool,
     aircraft_native_yaw: bool,
+    /// Hotwire: a bike or the like, whose lean keys only lean (elsewhere one can look behind).
+    leans: bool,
+    /// Hotwire: the mouse as the aircraft's stick (`hotwire::MouseFlight`).
+    flight_stick: [f32; 2],
 }
 
 // Read from the original mask, so swaps and cycles cannot cascade.
@@ -2941,7 +2952,11 @@ fn eval_pad_at(
     let horn_active = driving_buttons && !quick_nav_held && b.horn != 0;
     let handbrake_active = driving_shortcuts && seat == Seat::Driver && b.handbrake != 0;
     let piloting = flying && !quick_nav_held;
-    let [yaw_left_vk, yaw_right_vk] = if piloting { flight.yaw } else { [0; 2] };
+    let yaw_vks: [u8; 4] = if piloting {
+        [flight.yaw[0], flight.yaw[1], flight.yaw_also[0], flight.yaw_also[1]]
+    } else {
+        [0; 4]
+    };
     let shoot_fallback_vk = if piloting {
         if flight.fire != 0 { flight.fire } else { flight.fire_fallback }
     } else {
@@ -2978,11 +2993,10 @@ fn eval_pad_at(
         .buttons
         .iter()
         .filter(|&&(vk, bit)| {
-            !(driving_buttons && lean_key(b, vk))
+            !(driving_buttons && lean_key(b, vk) && (bit != RIGHT_STICK || gameplay_controls.leans))
                 && !(horn_active && vk == b.horn)
                 && !(handbrake_active && vk == b.handbrake)
-                && !(yaw_left_vk != 0 && vk == yaw_left_vk)
-                && !(yaw_right_vk != 0 && vk == yaw_right_vk)
+                && !(vk != 0 && yaw_vks.contains(&vk))
                 && !(shoot_fallback_vk != 0 && vk == shoot_fallback_vk)
                 && !(piloting && flight.fire != 0 && bit == RIGHT_SHOULDER)
                 && !(suppress_shoulder_vk != 0 && vk == suppress_shoulder_vk)
@@ -3001,7 +3015,7 @@ fn eval_pad_at(
         vehicle_actions |= A;
     }
     if piloting && !gameplay_controls.aircraft_native_yaw {
-        for (vk, button) in flight.yaw.into_iter().zip([X, B]) {
+        for (vk, button) in yaw_vks.into_iter().zip([X, B, X, B]) {
             if vk != 0 && held(vk) {
                 buttons |= button;
             }
@@ -3013,12 +3027,11 @@ fn eval_pad_at(
     let axis_any = |vks: &[u8], skip_vk: &[u8]| -> f32 {
         u8::from(vks.iter().copied().any(|vk| !skip_vk.contains(&vk) && other_held(vk))) as f32
     };
-    let yaw_skip = [yaw_left_vk, yaw_right_vk];
     let trigger = |i: usize| {
         if gameplay_controls.blocked_triggers[i] {
             0.0
         } else {
-            axis_any(&b.axes[i], if piloting { &yaw_skip } else { &[] })
+            axis_any(&b.axes[i], if piloting { &yaw_vks } else { &[] })
         }
     };
     let lt_base = trigger(0);
@@ -3121,11 +3134,16 @@ fn eval_pad_at(
         }
         // A side-specific horn or handbrake consumes just that side. A
         // generic Shift/Ctrl binding consumes both physical keys.
+        // Hotwire: a lean key that looks behind too leans only on a bike.
+        let looks = |vk: u8| {
+            !gameplay_controls.leans
+                && b.buttons.iter().any(|&(key, bit)| bit == RIGHT_STICK && key_sides(key).contains(&vk))
+        };
         let lean_held = |lean: &[u8]| {
             driving_buttons
                 && lean.iter().any(|&generic| {
                     !driving_key(generic)
-                        && key_sides(generic).into_iter().any(|vk| !driving_key(vk) && key_held(keys, vk))
+                        && key_sides(generic).into_iter().any(|vk| !driving_key(vk) && !looks(vk) && key_held(keys, vk))
                 })
         };
         // Hotwire: with the wheel free in the driver's seat, a notch is a tap of
@@ -3154,7 +3172,8 @@ fn eval_pad_at(
     if in_world && b.focus.iter().copied().any(other_held) {
         buttons |= LEFT_STICK | RIGHT_STICK;
     }
-    let (left_x, left_y) = normalize_unit_circle(move_right - move_left, left_y);
+    let [fly_x, fly_y] = if flying { gameplay_controls.flight_stick } else { [0.0; 2] };
+    let (left_x, left_y) = normalize_unit_circle(move_right - move_left + fly_x, left_y + fly_y);
     let (look_x, look_y) = normalize_unit_circle(look_right - look_left, look_up - look_down);
     PadState {
         buttons,
@@ -3242,6 +3261,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
         capture_changed(&CURSOR_CAPTURED, false);
         crate::mouselook::set_right_stick_override(false);
         crate::mouselook::set_stick_routed(false);
+        crate::mouselook::set_flying(false);
         if m.window != 0 {
             super::menumouse::cancel();
         }
@@ -3335,9 +3355,20 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
         context == StickContext::Radio,
     );
     let positional_stick = pos_mode != 0;
-    crate::mouselook::set_stick_routed(native_eligible && positional_stick);
+    // Hotwire: with "Fly with the mouse" on the mouse is the aircraft's stick, except while the
+    // look around key is held.
+    let mouse_flight = b.mouse_flight().filter(|f| {
+        native_eligible && !positional_stick && !radial_wheel && actual_seat == Seat::AircraftPilot
+            && crate::vehicle::keyboard_driving() && !force_on_foot_mode() && !f.look.iter().copied().any(held)
+    });
+    crate::mouselook::set_flying(mouse_flight.is_some());
+    crate::mouselook::set_stick_routed((native_eligible && positional_stick) || mouse_flight.is_some());
     let native = native_eligible && !positional_stick;
     let elapsed = m.last.map_or(Duration::from_millis(8), |last| now.duration_since(last));
+    m.flight_stick = match mouse_flight {
+        Some(f) => f.step(m.flight_stick, crate::mouselook::take_stick_delta(), elapsed),
+        None => [0.0; 2],
+    };
     if native {
         m.velocity = [0.0; 2];
         m.stick = [0.0; 2];
@@ -3434,6 +3465,8 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     let mut gameplay_controls = GameplayControls::default();
     gameplay_controls.aircraft_native_yaw = b.native_actions.enabled
         && seat == Seat::AircraftPilot && crate::native_actions::aircraft_yaw_bound();
+    gameplay_controls.leans = crate::vehicle::leans();
+    gameplay_controls.flight_stick = hotwire::MouseFlight::stick(m.flight_stick);
     // Menus, quick navigation, F5 and physical pads retain their own icons.
     let route_driving = routes_driving(seat, in_world, radial_wheel, quick_nav, any_cinematic);
     let selected = if (on_foot && b.auto_pad_layout) || route_driving {
@@ -5869,6 +5902,40 @@ pub(crate) mod tests {
                 assert_eq!(press(&keys[..1]), RIGHT);
             }
         }
+    }
+
+    /// Hotwire: Left Ctrl looks behind in cars and leans on bikes, the second yaw keys turn, and
+    /// the mouse's stick adds to the keys'.
+    #[test]
+    fn hotwires_look_behind_second_yaw_keys_and_mouse_stick() {
+        use super::hotwire::table::{default_text, set_keys, Section};
+        let set = |text: String, section, id, keys: &[&str]| {
+            set_keys(&text, section, id, &keys.iter().map(|k| k.to_string()).collect::<Vec<_>>()).unwrap()
+        };
+        let text = set(default_text(), Section::Driving, "look_behind", &["LCtrl"]);
+        let text = set(text, Section::Flying, "yaw_left", &["A", "Q"]);
+        let text = set(text, Section::Flying, "yaw_right", &["D", "E"]);
+        let foot = super::hotwire::parse(&text, false).unwrap();
+        let press = |seat, controls: GameplayControls, held: &[u8]| {
+            let keys: Vec<_> = held.iter().copied().map(ks).collect();
+            eval_pad(
+                foot.situation(seat, false), |vk| key_held(&keys, vk), &keys, seat, false, false, UiMode::None,
+                PadState::default(), 0, [0.0; 2], controls,
+            )
+        };
+        let bike = GameplayControls { leans: true, ..Default::default() };
+        let car = press(Seat::Driver, GameplayControls::default(), &[0xA2]);
+        assert_eq!((car.buttons, car.left_y), (RIGHT_STICK, 0.0));
+        assert_eq!(press(Seat::Driver, GameplayControls::default(), &[0xA3]).left_y, -1.0, "right Ctrl still leans");
+        let lean = press(Seat::Driver, bike, &[0xA2]);
+        assert_eq!((lean.buttons, lean.left_y), (0, -1.0));
+        // Q and E turn like A and D (X and B until the title's own yaw takes them), and nothing else.
+        assert_eq!(press(Seat::AircraftPilot, GameplayControls::default(), &[b'Q', b'A']).buttons, X);
+        assert_eq!(press(Seat::AircraftPilot, GameplayControls::default(), &[b'E']).buttons, B);
+        let native = GameplayControls { aircraft_native_yaw: true, flight_stick: [0.5, -0.5], ..Default::default() };
+        let fly = press(Seat::AircraftPilot, native, &[b'E', b'W']);
+        assert_eq!((fly.buttons, fly.right_trigger, fly.left_x, fly.left_y), (0, 1.0, 0.5, -0.5));
+        assert_eq!(press(Seat::Driver, native, &[]).left_x, 0.0, "only in the air");
     }
 
     #[test]

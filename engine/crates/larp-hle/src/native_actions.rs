@@ -40,6 +40,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindow
 use crate::hotwire_control_names;
 use crate::hotwire_direct;
 use crate::modules::gameinput::mnk;
+use crate::modules::gameinput::mnk::hotwire::table::keymap::Place;
 use crate::vehicle::Seat;
 
 /// The build these RVAs belong to (preferred base `0x140000000`).
@@ -116,6 +117,11 @@ const DEFAULT_DRILL_SIGNATURE: [u32; 3] = [0x296A_FCEA, 0xB291_5FE0, 0x597C_337F
 /// Never overlaps `0x1040`/`0x1041` (cursor buttons).
 const BUTTON_SRC_BASE: u32 = 0x1020;
 const COMBO_SRC_BASE: u32 = 0x2200;
+/// Hotwire: the same two kinds for `SLOT_DIRECT` on. The title keeps its sources in a hash map and
+/// tells buttons from axes by the top four bits only, so any number it doesn't use itself will do;
+/// its own keyboard is `0x00..=0xff`, its mouse `0x1008..=0x100b`, `0x1040..` and `0x2000..`.
+const DIRECT_BUTTON_SRC: u32 = 0x1100;
+const DIRECT_COMBO_SRC: u32 = 0x2300;
 
 /// How often (in input-update frames, ~60 Hz) to scan for newly created context mappings.
 const SCAN_CADENCE: u64 = 30;
@@ -308,9 +314,9 @@ const SLOT_AIRCRAFT_YAW_RIGHT: usize = 10;
 const SLOT_AIRCRAFT_FIRE: usize = 11;
 /// Hotwire: the wheel's next wheel (weapons/items) while its RB key is held.
 const SLOT_WHEEL_SWITCH_HUD: usize = 12;
-/// Hotwire: from here on, one slot for each key of `hotwire-actions.ini` (`hotwire_direct.rs`).
+/// Hotwire: from here on, the controls with a key of their own (`hotwire_direct.rs`).
 const SLOT_DIRECT: usize = 13;
-const SLOT_COUNT: usize = SLOT_DIRECT + hotwire_direct::MAX_KEYS;
+const SLOT_COUNT: usize = SLOT_DIRECT + hotwire_direct::MAX_SLOTS;
 
 /// Existing-mapping actions to patch: `(control_hash, slot, label)`.
 const PATCH_TARGETS: [(u32, usize, &str); 16] = [
@@ -364,11 +370,24 @@ pub const fn joaat(name: &str) -> u32 {
 }
 
 const fn button_src(slot: usize) -> u32 {
-    BUTTON_SRC_BASE + slot as u32
+    if slot >= SLOT_DIRECT { DIRECT_BUTTON_SRC + (slot - SLOT_DIRECT) as u32 } else { BUTTON_SRC_BASE + slot as u32 }
 }
 
 const fn combo_src(slot: usize) -> u32 {
-    COMBO_SRC_BASE + slot as u32
+    if slot >= SLOT_DIRECT { DIRECT_COMBO_SRC + (slot - SLOT_DIRECT) as u32 } else { COMBO_SRC_BASE + slot as u32 }
+}
+
+/// Hotwire: an input of a control with a key of its own (left out of the atlas, so the same
+/// situation reads the same whatever keys a player has).
+fn is_direct_src(src: u32) -> bool {
+    let within = |base: u32| (base..base + hotwire_direct::MAX_SLOTS as u32).contains(&src);
+    within(DIRECT_BUTTON_SRC) || within(DIRECT_COMBO_SRC)
+}
+
+/// Hotwire: a control the on-foot or driving pad layout is read from. An input of its own would
+/// hide its button from that, and its key already follows the layout.
+fn sets_the_layout(hash: u32) -> bool {
+    [FOOT, DRIVING, CAR, BOAT].iter().any(|table| table.iter().any(|&(h, _)| h == hash))
 }
 
 fn is_stick(src: u32) -> bool {
@@ -694,6 +713,77 @@ fn note_special(now: Special) {
     }
 }
 
+/// Hotwire: what else on foot takes the mouse wheel, by the live controls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+enum WheelWanted {
+    /// Nothing: the wheel changes weapon.
+    No,
+    /// A scope's zoom, while aiming.
+    Aiming,
+    /// A minigame's own.
+    Always,
+}
+
+static WHEEL_WANTED: AtomicU8 = AtomicU8::new(0);
+
+impl WheelWanted {
+    const ZOOM: [u32; 4] = [
+        joaat("INPUT_SNIPER_ZOOM_IN_SECONDARY"),
+        joaat("INPUT_SNIPER_ZOOM_OUT_SECONDARY"),
+        joaat("INPUT_SNIPER_ZOOM_IN_ALTERNATE"),
+        joaat("INPUT_SNIPER_ZOOM_OUT_ALTERNATE"),
+    ];
+    const MINIGAMES: [u32; 5] = [
+        joaat("INPUT_MINIGAME_ARCADE_HUNTER_WEAPON_NEXT"),
+        joaat("INPUT_MINIGAME_ARCADE_HUNTER_WEAPON_PREV"),
+        joaat("INPUT_MINIGAME_ARCADE_TWINSHOOTER_WEAPON_NEXT"),
+        joaat("INPUT_MINIGAME_FISHING_REEL_SPEED_UP"),
+        joaat("INPUT_MINIGAME_FISHING_REEL_SPEED_DOWN"),
+    ];
+
+    fn by(live: &[(u32, u32)]) -> Self {
+        let any = |of: &[u32]| live.iter().any(|(_, hash)| of.contains(hash));
+        if any(&Self::MINIGAMES) {
+            Self::Always
+        } else if any(&Self::ZOOM) {
+            Self::Aiming
+        } else {
+            Self::No
+        }
+    }
+
+    /// Whether it has the wheel now.
+    fn now(aiming: impl FnOnce() -> bool) -> bool {
+        match WHEEL_WANTED.load(Ordering::Acquire) {
+            0 => false,
+            1 => aiming(),
+            _ => true,
+        }
+    }
+}
+
+/// Hotwire: where the player is for the controls with a key of their own.
+fn place_of(world: bool, paused: bool, shop: bool, wheel: bool, seat: Seat, special: Special) -> Option<Place> {
+    if paused {
+        return Some(if shop { Place::Shops } else { Place::Menus });
+    }
+    if !world {
+        return None;
+    }
+    if wheel {
+        return Some(Place::Wheel);
+    }
+    match (seat, special) {
+        (_, Special::Swimming) => Some(Place::Swimming),
+        (_, Special::Parachute) => Some(Place::Parachute),
+        (Seat::None | Seat::Passenger, _) => Some(Place::Foot),
+        (Seat::Driver | Seat::BoatDriver, _) => Some(Place::Driving),
+        (Seat::AircraftPilot, _) => Some(Place::Flying),
+        (Seat::DronePilot, _) => None,
+    }
+}
+
 pub(crate) fn right_stick_context(seat: impl FnOnce() -> crate::vehicle::Seat) -> StickContext {
     StickContext::resolve(STICK_CONTEXT.load(Ordering::Acquire), seat)
 }
@@ -810,8 +900,10 @@ pub fn install_for(blake3_hex: &str, base: usize) {
         }
     }
     if let Some(dir) = mnk::bindings_path().as_deref().and_then(std::path::Path::parent) {
-        hotwire_direct::load(dir, mnk::holdable_key, |hash| {
-            slot_for_hash(hash).is_some() || CREATED_TARGETS.iter().any(|&(h, _, _)| h == hash)
+        hotwire_direct::load(dir, |hash| {
+            slot_for_hash(hash).is_some()
+                || CREATED_TARGETS.iter().any(|&(h, _, _)| h == hash)
+                || sets_the_layout(hash)
         });
     }
     BASE.store(base, Ordering::Release);
@@ -906,7 +998,9 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
             // `HOTWIRE_INPUT_ATLAS=0` off). It replaces the driver's seat probe of 25 Dec.
             // Swimming, parachute and rental keys: every 5 frames (about a tenth of a second).
             if frame % 5 == 0 {
-                note_special(if world { Special::of(&live_inputs(base as u64, header, 0x3000..0x3010)) } else { Special::None });
+                let live = if world { live_inputs(base as u64, header, 0x3000..0x3010) } else { Vec::new() };
+                note_special(Special::of(&live));
+                WHEEL_WANTED.store(WheelWanted::by(&live) as u8, Ordering::Release);
             }
             if frame % 15 == 0 && atlas_on() {
                 let situation = AtlasSituation {
@@ -985,8 +1079,16 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
             // Hotwire: each of these works only in its own situation with hotwire-controls.ini
             // (the pilot's keys among them, as VODKA's).
             let cfg = mnk::hotwire::situation_native_actions(cfg, seat, vk_down);
+            let place = place_of(
+                world,
+                paused,
+                paused && crate::modules::gameinput::menumouse::in_shop(),
+                in_world && crate::mouselook::radial_wheel_active(),
+                seat,
+                if in_world { special(seat) } else { Special::None },
+            );
             // SAFETY: verified `KBM_SET_SOURCE` & `KBM_DEVICE` on input-update thread.
-            unsafe { feed_slots(base, cfg, in_world, seat, vehicle_aim_seat.is_some()) };
+            unsafe { feed_slots(base, cfg, in_world, seat, vehicle_aim_seat.is_some(), place) };
         }
     });
 }
@@ -1458,7 +1560,8 @@ fn hotwire_input_atlas(base: u64, header: Option<(usize, u64)>, situation: &Atla
         lines: 0,
         checks: 0,
     });
-    let live = live_inputs(base, header, 0..u32::MAX);
+    let mut live = live_inputs(base, header, 0..u32::MAX);
+    live.retain(|&(source, _)| !is_direct_src(source));
     if live.is_empty() {
         return;
     }
@@ -1948,7 +2051,7 @@ unsafe fn bind_actions(
 
     // Register every KBM source record before using the source map to patch mappings.
     if !st.sources_registered {
-        for slot in 0..SLOT_COUNT {
+        for slot in 0..SLOT_DIRECT + hotwire_direct::count() {
             for key in [button_src(slot), combo_src(slot)] {
                 let mut out = [0u8; 0x40];
                 find_insert(base + SOURCES_CAP, out.as_mut_ptr(), &key);
@@ -2002,7 +2105,7 @@ unsafe fn bind_actions(
         if slot >= SLOT_DIRECT && !takes_a_key(&entries) {
             if !st.logged_hashes.contains(&hash) {
                 st.logged_hashes.push(hash);
-                tracing::warn!(action = label_for_hash(hash), "hotwire-actions.ini: this control is a stick's; no key put on it");
+                tracing::info!(action = label_for_hash(hash), "hotwire: this control is a stick's; no key put on it");
             }
             continue;
         }
@@ -2342,8 +2445,25 @@ fn vk_down(vk: u8) -> bool {
     }
 }
 
+/// Hotwire: for each control with a key of its own, whether its key was down when the player came
+/// to a place it works in. Such a press belongs to the last place (Enter in the pause menu, F to get
+/// in a car) and does nothing here until let go.
+static SLOT_CARRIED: [AtomicBool; hotwire_direct::MAX_SLOTS] =
+    [const { AtomicBool::new(false) }; hotwire_direct::MAX_SLOTS];
+
+fn own_key(here: bool, pressed: bool, carried: &AtomicBool) -> bool {
+    if !here {
+        carried.store(pressed, Ordering::Relaxed);
+        return false;
+    }
+    if !pressed {
+        carried.store(false, Ordering::Relaxed);
+    }
+    pressed && !carried.load(Ordering::Relaxed)
+}
+
 unsafe fn feed_slots(
-    base: usize, cfg: mnk::NativeActionSettings, in_world: bool, seat: Seat, vehicle_seated: bool,
+    base: usize, cfg: mnk::NativeActionSettings, in_world: bool, seat: Seat, vehicle_seated: bool, place: Option<Place>,
 ) {
     let listening = cfg.enabled
         && our_window_in_front()
@@ -2365,6 +2485,11 @@ unsafe fn feed_slots(
         wheel_pulse().clear();
         None
     };
+
+    // Hotwire: a scope's zoom or a minigame has the wheel, not the weapon change.
+    let direct = hotwire_direct::live();
+    let wheel_elsewhere =
+        place == Some(Place::Foot) && WheelWanted::now(|| direct.aim.iter().any(|&vk| vk_down(vk)));
 
     let vehicle_aim_allowed = in_world
         && vehicle_seated
@@ -2390,8 +2515,8 @@ unsafe fn feed_slots(
     };
     let yaw_enabled = in_world && aircraft_yaw_bound();
     let fixed: [bool; SLOT_DIRECT] = [
-        wheel_dir == Some(WheelDir::Down) && !radial && !vehicle_menu, // SLOT_WHEEL_NEXT_FOOT
-        wheel_dir == Some(WheelDir::Up) && !radial && !vehicle_menu,   // SLOT_WHEEL_PREV_FOOT
+        wheel_dir == Some(WheelDir::Down) && !radial && !vehicle_menu && !wheel_elsewhere, // SLOT_WHEEL_NEXT_FOOT
+        wheel_dir == Some(WheelDir::Up) && !radial && !vehicle_menu && !wheel_elsewhere, // SLOT_WHEEL_PREV_FOOT
         wheel_dir == Some(WheelDir::Down) && hud,     // SLOT_WHEEL_NEXT_HUD
         wheel_dir == Some(WheelDir::Up) && hud,       // SLOT_WHEEL_PREV_HUD
         in_world && vk_down(cfg.headlights),          // SLOT_HEADLIGHTS
@@ -2399,23 +2524,29 @@ unsafe fn feed_slots(
         in_world && vk_down(cfg.switch_shoulder),     // SLOT_SWITCH_SHOULDER
         in_world && vk_down(cfg.dive),                // SLOT_DIVE
         vehicle_aim,                                 // SLOT_VEHICLE_AIM
-        yaw_enabled && (aircraft_pad.yaw_left || vk_down(cfg.aircraft_yaw_left)), // SLOT_AIRCRAFT_YAW_LEFT
-        yaw_enabled && (aircraft_pad.yaw_right || vk_down(cfg.aircraft_yaw_right)), // SLOT_AIRCRAFT_YAW_RIGHT
+        yaw_enabled && (aircraft_pad.yaw_left || vk_down(cfg.aircraft_yaw_left) || vk_down(cfg.aircraft_yaw_also[0])), // SLOT_AIRCRAFT_YAW_LEFT
+        yaw_enabled && (aircraft_pad.yaw_right || vk_down(cfg.aircraft_yaw_right) || vk_down(cfg.aircraft_yaw_also[1])), // SLOT_AIRCRAFT_YAW_RIGHT
         aircraft_pad.fire && aircraft_fire_ready(), // SLOT_AIRCRAFT_FIRE
         radial && mnk::wheel_rb_held(),              // SLOT_WHEEL_SWITCH_HUD (Hotwire)
     ];
     let mut desired = [false; SLOT_COUNT];
     desired[..SLOT_DIRECT].copy_from_slice(&fixed);
     // Hotwire: in menus too; the title only listens to the controls that are on.
-    for (down, &vk) in desired[SLOT_DIRECT..].iter_mut().zip(hotwire_direct::keys()) {
-        *down = listening && !unlocked && vk_down(vk);
+    let key_down = |vk: u8| match vk {
+        mnk::WHEEL_UP => wheel_dir == Some(WheelDir::Up) && (wheel_elsewhere || place != Some(Place::Foot)),
+        mnk::WHEEL_DOWN => wheel_dir == Some(WheelDir::Down) && (wheel_elsewhere || place != Some(Place::Foot)),
+        _ => vk_down(vk),
+    };
+    for ((down, keys), carried) in desired[SLOT_DIRECT..].iter_mut().zip(&direct.slots).zip(&SLOT_CARRIED) {
+        let here = listening && !unlocked && place.is_some_and(|p| keys.places & p as u16 != 0);
+        *down = own_key(here, keys.vks.iter().any(|&vk| key_down(vk)), carried);
     }
 
     // SAFETY: verified `KBM_SET_SOURCE` prologue and `KBM_DEVICE` address.
     let set: extern "win64" fn(usize, *mut f32, u32, *const u32, f32) =
         unsafe { std::mem::transmute(base + KBM_SET_SOURCE) };
 
-    for (slot, &down) in desired.iter().enumerate() {
+    for (slot, &down) in desired.iter().enumerate().take(SLOT_DIRECT + direct.slots.len()) {
         let value = if down { 1.0f32 } else { 0.0f32 };
 
         if SLOT_USES_BUTTON[slot].load(Ordering::Acquire) {
@@ -2440,6 +2571,23 @@ unsafe fn feed_slots(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_of_its_own_works_only_in_its_place_and_only_when_pressed_there() {
+        let carried = AtomicBool::new(false);
+        assert!(own_key(true, true, &carried));
+        // Held into another place and back: nothing until it is let go.
+        assert!(!own_key(false, true, &carried));
+        assert!(!own_key(true, true, &carried));
+        assert!(!own_key(true, false, &carried));
+        assert!(own_key(true, true, &carried));
+        let on = |seat, wheel| place_of(true, false, false, wheel, seat, Special::None);
+        assert_eq!(on(Seat::Passenger, false), Some(Place::Foot));
+        assert_eq!(on(Seat::Driver, true), Some(Place::Wheel));
+        assert_eq!(on(Seat::AircraftPilot, false), Some(Place::Flying));
+        assert_eq!(place_of(true, true, true, false, Seat::None, Special::None), Some(Place::Shops));
+        assert_eq!(place_of(false, false, false, false, Seat::None, Special::None), None);
+    }
 
     #[test]
     fn layout_scan_uses_active_single_pad_inputs_and_prefers_the_original_button() {
@@ -2836,7 +2984,15 @@ mod tests {
         }
         assert_eq!(slot_for_hash(joaat("INPUT_CELLPHONE_CANCEL")), None);
         assert_ne!(button_src(SLOT_AIRCRAFT_YAW_LEFT), button_src(SLOT_AIRCRAFT_YAW_RIGHT));
-        assert!(button_src(SLOT_COUNT - 1) < 0x1040, "custom sources must not overlap cursor buttons");
+        let ours: Vec<u32> = (0..SLOT_COUNT).flat_map(|slot| [button_src(slot), combo_src(slot)]).collect();
+        for (i, src) in ours.iter().enumerate() {
+            assert!(!ours[..i].contains(src), "{src:#x} twice");
+            // The title's own mouse and cursor buttons, and the class it goes by.
+            assert!(!(0x1000..0x1020).contains(src) && !(0x1040..0x1100).contains(src) && !(0x2000..0x2200).contains(src));
+            assert!(matches!(src & 0xf000, 0x1000 | 0x2000), "{src:#x}");
+        }
+        assert!(!is_direct_src(button_src(SLOT_DIRECT - 1)) && is_direct_src(button_src(SLOT_DIRECT)));
+        assert!(is_direct_src(combo_src(SLOT_COUNT - 1)));
     }
 
     #[test]
