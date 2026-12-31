@@ -47,6 +47,7 @@ It lives in `launcher/src/credits.ts`. Keep the two in step.
 - **Kerosene** by ACDevkit, built on the ViceHook SDK. Downloaded from [kerosene.gg](https://kerosene.gg/), never bundled.
 - **aVIary** by CrumbleCode and the list's volunteers (MIT): the signed mod list behind the mod browser, and the pack codes. [github.com/CrumbleCode/aVIary-registry](https://github.com/CrumbleCode/aVIary-registry)
 - **PortWatch** by its team and testers: players' reports on which mods work, shown in the mod browser. [portwatch-vi.xyz](https://portwatch-vi.xyz/mods/)
+- **FasterMP** by the FasterMP team (GPL-3.0-or-later): the multiplayer mod. Downloaded from its own site when a player installs it, never bundled. [fastermp.app](https://fastermp.app)
 - **VISE** by letilav0 (MIT) and **ViceHook** by 0x000NULL (MIT): the script loaders most mods run on. Downloaded when a mod needs them, never bundled. [github.com/letilav0/VISE](https://github.com/letilav0/VISE), [github.com/0x000NULL/vicehook](https://github.com/0x000NULL/vicehook)
 
 ## LarpCity contributors (as LarpCity's README credits them)

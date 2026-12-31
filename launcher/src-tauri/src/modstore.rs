@@ -36,7 +36,10 @@ use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 use zip::ZipArchive;
 
-use crate::mods::{self, Layout};
+use crate::{
+    fastermp,
+    mods::{self, Layout},
+};
 
 const LIST_URL: &str = "https://raw.githubusercontent.com/CrumbleCode/aVIary-registry/published/index.json";
 /// The key aVIary signs its list with (`OFFICIAL_PUBLIC_KEY` in its `crates/core/src/crypto.rs`).
@@ -183,6 +186,10 @@ impl Entry {
     /// Why Hotwire can't install it itself, if so.
     fn by_hand(&self) -> Option<&'static str> {
         let Some(v) = self.newest() else { return Some("Its download is gone") };
+        // Installed from its authors' signed release (`fastermp.rs`), not by the list.
+        if self.id == fastermp::ID {
+            return None;
+        }
         if self.category.iter().any(|c| c == "coop" || c == "multiplayer") {
             return Some("Multiplayer mods are set up on their own page");
         }
@@ -238,6 +245,12 @@ impl List {
             .into_iter()
             .filter_map(|m| serde_json::from_value::<Entry>(m).ok())
             .filter(|m| good_id(&m.id) && !m.adult())
+            .map(|mut m| {
+                if m.id == fastermp::ID {
+                    m.name = fastermp::NAME.to_owned();
+                }
+                m
+            })
             .collect();
         Ok(Self { mods })
     }
@@ -255,7 +268,7 @@ fn signed(body: &[u8], signature: &str) -> Result<()> {
     VerifyingKey::from_bytes(&key)?.verify_strict(body, &Signature::from_bytes(&sig)).ok().context(bad)
 }
 
-fn fetch(client: &reqwest::blocking::Client, url: &str, limit: u64) -> Result<Vec<u8>> {
+pub fn fetch(client: &reqwest::blocking::Client, url: &str, limit: u64) -> Result<Vec<u8>> {
     let mut body = Vec::new();
     client.get(url).send()?.error_for_status()?.take(limit + 1).read_to_end(&mut body)?;
     ensure!(body.len() as u64 <= limit, "{url} is bigger than expected");
@@ -555,7 +568,7 @@ fn is_program(path: &Path) -> bool {
     PROGRAMS.contains(&extension(path).as_str())
 }
 
-fn hash_file(path: &Path) -> Result<String> {
+pub fn hash_file(path: &Path) -> Result<String> {
     mods::sha256_of(&mut fs::File::open(path).with_context(|| format!("Reading {}", path.display()))?)
 }
 
@@ -821,8 +834,29 @@ impl<'a> Store<'a> {
 
     /* ------------------------------------------------------------ changes */
 
+    /// Takes over a FasterMP that was put in the mods folder by hand, where it is.
+    fn claim(&self, id: &str) -> Result<()> {
+        if id != fastermp::ID || !fastermp::present(self.layout) || !self.loose_fastermp(&read_state(self.root())?)? {
+            return Ok(());
+        }
+        let found = fastermp::by_hand(self.layout)?;
+        self.transition(|s| {
+            s.mods.insert(id.to_owned(), found);
+            Ok(())
+        })
+        .map(drop)
+    }
+
+    /// The FasterMP in the mods folder isn't one the store put there.
+    fn loose_fastermp(&self, state: &State) -> Result<bool> {
+        let owned = self.owned(state)?;
+        Ok(!state.mods.contains_key(fastermp::ID)
+            && !fastermp::FILES.iter().any(|f| owned.contains(&self.layout.mods_dir.join(f).to_string_lossy().to_ascii_lowercase())))
+    }
+
     /// Switches a mod on (with what it needs) or off.
     pub fn set_enabled(&self, id: &str, on: bool) -> Result<()> {
+        self.claim(id)?;
         self.with_mods_on(|| {
             self.transition(|s| {
                 ensure!(s.mods.contains_key(id), "That mod isn't installed");
@@ -835,6 +869,7 @@ impl<'a> Store<'a> {
 
     /// Takes a mod out. Files you changed, and files of a mod you added yourself, go to the backup folder.
     pub fn remove(&self, id: &str) -> Result<()> {
+        self.claim(id)?;
         let state = read_state(self.root())?;
         let m = state.mods.get(id).context("That mod isn't installed")?;
         let users: Vec<&str> = state.mods.values().filter(|o| o.needs.iter().any(|n| n == id)).map(|o| o.name.as_str()).collect();
@@ -851,7 +886,8 @@ impl<'a> Store<'a> {
             let mut writer = mods::Writer::new(self.layout, "removed");
             for f in &m.files {
                 let path = self.off_path(id, &f.to)?;
-                if path.is_file() && (m.own_file || hash_file(&path)? != f.sha256) {
+                // FasterMP replaces its own files when it updates; nobody's settings are in them.
+                if path.is_file() && id != fastermp::ID && (m.own_file || hash_file(&path)? != f.sha256) {
                     writer.stash(&path)?;
                 }
             }
@@ -967,7 +1003,14 @@ impl<'a> Store<'a> {
             }
         }
         plan.kerosene = plan.install.iter().any(|id| id == KEROSENE);
-        plan.bytes = plan.install.iter().filter_map(|id| list.get(id)?.newest()).map(|v| v.asset.size).sum();
+        plan.bytes = plan
+            .install
+            .iter()
+            .filter_map(|id| {
+                let size = list.get(id)?.newest()?.asset.size;
+                Some(if id == fastermp::ID { fastermp::known().map_or(size, |r| r.bytes) } else { size })
+            })
+            .sum();
         plan.names = plan
             .install
             .iter()
@@ -1027,6 +1070,7 @@ impl<'a> Store<'a> {
                 let result = match broken {
                     Some(n) => Err(anyhow::anyhow!("It needs {}, which couldn't be installed", n.id)),
                     None if id == KEROSENE => kerosene(),
+                    None if id == fastermp::ID => self.install_fastermp(tell),
                     None => self.install_one(list, entry, tell),
                 };
                 match result {
@@ -1037,6 +1081,18 @@ impl<'a> Store<'a> {
             Ok(())
         })?;
         Ok(out)
+    }
+
+    fn install_fastermp(&self, tell: &dyn Fn(&str, u64, Option<u64>)) -> Result<()> {
+        self.claim(fastermp::ID)?;
+        let work = self.root().join("hotwire-mods");
+        fs::create_dir_all(&work)?;
+        let staged = tempfile::Builder::new().prefix("new-").tempdir_in(&work)?;
+        let fresh = fastermp::stage(&staged.path().join("mod"), tell)?;
+        let was_on = read_state(self.root())?.mods.get(fastermp::ID).is_none_or(|m| m.enabled);
+        self.adopt(fastermp::ID, &staged.path().join("mod"), fresh, was_on)?;
+        fastermp::unpin(self.layout);
+        Ok(())
     }
 
     fn install_one(&self, list: &List, entry: &Entry, tell: &dyn Fn(&str, u64, Option<u64>)) -> Result<()> {
@@ -1099,11 +1155,18 @@ impl<'a> Store<'a> {
         let name = guess.name.unwrap_or(stem);
         let slug: String = name.to_ascii_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
         let slug = slug.trim_matches('-').chars().take(50).collect::<String>();
-        let id = format!("file-{}", if slug.is_empty() { "mod" } else { &slug });
+        let mut id = format!("file-{}", if slug.is_empty() { "mod" } else { &slug });
+        // FasterMP from its own zip is the same mod as from the list.
+        let fastermp = fastermp::FILES.iter().all(|n| files.iter().any(|f| f.to.eq_ignore_ascii_case(&format!("{{mods}}/{n}"))));
+        let name = if fastermp { fastermp::NAME.to_owned() } else { name };
+        if fastermp {
+            id = fastermp::ID.to_owned();
+            self.claim(&id)?;
+        }
         let fresh = Installed {
             name: name.clone(),
-            version: guess.version.unwrap_or_default(),
-            own_file: true,
+            version: guess.version.filter(|_| !fastermp).unwrap_or_default(),
+            own_file: !fastermp,
             needs: guess.needs.clone(),
             hooked: guess.needs.iter().any(|n| n == "vicehook"),
             files,
@@ -1134,8 +1197,12 @@ impl<'a> Store<'a> {
     /* ------------------------------------------------------------- status */
 
     /// The store's mods for the page, with what's newer in `list`.
-    pub fn view(&self, list: Option<&List>) -> Result<Vec<InstalledView>> {
-        let state = read_state(self.root())?;
+    /// `online`: a FasterMP put there by hand is switched on (`fastermp::on`).
+    pub fn view(&self, list: Option<&List>, online: bool) -> Result<Vec<InstalledView>> {
+        let mut state = read_state(self.root())?;
+        if fastermp::present(self.layout) && self.loose_fastermp(&state)? {
+            state.mods.insert(fastermp::ID.to_owned(), Installed { enabled: online, ..fastermp::by_hand(self.layout)? });
+        }
         let kerosene = mods::status(self.layout).kerosene.is_some();
         Ok(state
             .mods
@@ -1146,6 +1213,7 @@ impl<'a> Store<'a> {
                     .and_then(Entry::newest)
                     .filter(|v| !m.own_file && v.version != m.version && numbers(&v.version) >= numbers(&m.version))
                     .map(|v| v.version.clone());
+                let (version, update) = if id == fastermp::ID { self.fastermp_build(&state, m) } else { (m.version.clone(), update) };
                 let missing = m
                     .needs
                     .iter()
@@ -1160,7 +1228,7 @@ impl<'a> Store<'a> {
                     id: id.clone(),
                     name: m.name.clone(),
                     author: m.author.clone(),
-                    version: m.version.clone(),
+                    version,
                     enabled: m.enabled,
                     own_file: m.own_file,
                     waiting: id == "vicehook" && state.hosted,
@@ -1170,6 +1238,20 @@ impl<'a> Store<'a> {
                 }
             })
             .collect())
+    }
+
+    /// FasterMP's build, by its files (it updates itself in game), and the newer one if there is one.
+    fn fastermp_build(&self, state: &State, m: &Installed) -> (String, Option<String>) {
+        let places: Vec<PathBuf> = m.files.iter().filter_map(|f| self.place(state, fastermp::ID, m, f).ok()).collect();
+        // One that's there by hand is in the mods folder, on or not.
+        let dir = places.first().filter(|p| p.is_file()).and_then(|p| p.parent()).unwrap_or(&self.layout.mods_dir);
+        let same = m.files.iter().zip(&places).all(|(f, p)| hash_file(p).is_ok_and(|h| h == f.sha256));
+        let newest = fastermp::known();
+        match newest {
+            Some(r) if r.is_in(dir) => (r.version(), None),
+            Some(r) if !fastermp::pinned(self.layout) => (if same { m.version.clone() } else { String::new() }, Some(r.version())),
+            _ => (if same { m.version.clone() } else { String::new() }, None),
+        }
     }
 
     /// `.asi` files the store placed, lower case, so the plain add-on list leaves them out.
@@ -1251,7 +1333,7 @@ fn joined(lines: &[String], newline: &str, was: &str) -> String {
     out
 }
 
-fn hex(hash: Sha256) -> String {
+pub fn hex(hash: Sha256) -> String {
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -1772,6 +1854,12 @@ pub fn cards(list: &List, reports: &Reports) -> Vec<Card> {
                 controls: CONTROL_MODS.contains(&e.id.as_str()),
                 helper: e.kind == "framework",
             };
+            if e.id == fastermp::ID {
+                card.author = fastermp::NAME.to_owned();
+                if let Some(release) = fastermp::known() {
+                    (card.version, card.bytes) = (release.version(), release.bytes);
+                }
+            }
             if e.id == "vicehook" {
                 // Its sample menu is left out (`LEFT_OUT`).
                 card.summary = "Loads .asi mods. Many mods need it.".to_owned();
@@ -1934,7 +2022,7 @@ mod tests {
         install(&store, "a", &["vise"], false, &[("{exe}/scripts/a.luau", b"a", false)]).unwrap();
         assert!(store.remove("vise").unwrap_err().to_string().contains("needed by A"));
         store.set_enabled("vise", false).unwrap();
-        assert_eq!(store.view(None).unwrap().iter().find(|m| m.id == "a").unwrap().missing[0].id, "vise");
+        assert_eq!(store.view(None, false).unwrap().iter().find(|m| m.id == "a").unwrap().missing[0].id, "vise");
         store.set_enabled("a", true).unwrap();
         assert!(read_state(dir.path()).unwrap().mods["vise"].enabled);
     }
@@ -2113,6 +2201,49 @@ mod tests {
 
     /// Goes online: `cargo test live_ -- --ignored`. The real list, every starter pack, and the rules
     /// of every version Hotwire would install.
+    /// FasterMP updates itself and may have been put there by hand; the page keeps up with both.
+    #[test]
+    fn fastermp_is_managed_like_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let layout = layout(&root);
+        let store = Store::new(&layout);
+        let shown = |online: bool| store.view(None, online).unwrap().into_iter().find(|m| m.id == fastermp::ID);
+        assert!(shown(true).is_none());
+        fastermp::pretend(Some(fastermp::release_of(216, b"client 216", b"host 216")));
+        put(&root, "mods/sixm.dll", b"client 216");
+        put(&root, "mods/sixm_host.dll", b"host 216");
+        // Looking changes nothing.
+        let m = shown(true).unwrap();
+        assert_eq!((m.name.as_str(), m.version.as_str(), m.enabled, m.update), ("FasterMP", "build 216", true, None));
+        assert!(!shown(false).unwrap().enabled);
+        assert!(read_state(&root).unwrap().mods.is_empty());
+        // Off moves it out of the engine's reach, on brings it back.
+        store.set_enabled(fastermp::ID, false).unwrap();
+        assert!(!fastermp::present(&layout));
+        let m = shown(true).unwrap();
+        assert_eq!((m.version.as_str(), m.enabled), ("build 216", false));
+        store.set_enabled(fastermp::ID, true).unwrap();
+        assert!(fastermp::present(&layout));
+        // A newer build is offered, unless FasterMP is staying on a server's build.
+        fastermp::pretend(Some(fastermp::release_of(217, b"client 217", b"host 216")));
+        assert_eq!(shown(true).unwrap().update.as_deref(), Some("build 217"));
+        put(&root, "mods/sixm-server-build.txt", b"216");
+        assert_eq!(shown(true).unwrap().update, None);
+        fastermp::unpin(&layout);
+        // It updated itself in game.
+        put(&root, "mods/sixm.dll", b"client 217");
+        let m = shown(true).unwrap();
+        assert_eq!((m.version.as_str(), m.update), ("build 217", None));
+        store.remove(fastermp::ID).unwrap();
+        assert!(!fastermp::present(&layout) && shown(true).is_none());
+        // Its own zip is the same mod, and is on.
+        let file = zip(dir.path(), "sixm-mod-p11.zip", &[("sixm.dll", b"client 217"), ("sixm_host.dll", b"host 216"), ("INSTALL.txt", b"read me")]);
+        assert_eq!(store.import(&file).unwrap().name, "FasterMP");
+        let m = shown(false).unwrap();
+        assert_eq!((m.version.as_str(), m.enabled, m.own_file), ("build 217", true, false));
+    }
+
     #[test]
     #[ignore = "goes online"]
     fn live_list_and_packs() {

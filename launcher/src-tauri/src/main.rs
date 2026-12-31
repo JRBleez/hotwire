@@ -14,6 +14,7 @@ mod displays;
 mod layouts;
 mod engines;
 mod enhance;
+mod fastermp;
 mod hotwire_update;
 mod hardware;
 mod mods;
@@ -364,9 +365,12 @@ async fn store_installed(state: State<'_, Launcher>, config: Config) -> Reply<Ve
     let cache = state.base.join("cache");
     off_thread(move || {
         let layout = mods::Layout::for_config(&config)?;
-        let installed = !modstore::read_state(&layout.root)?.mods.is_empty();
-        let list = if installed { modstore::load_list(&cache, false).ok() } else { None };
-        modstore::Store::new(&layout).view(list.as_ref())
+        let mods = modstore::read_state(&layout.root)?.mods;
+        let list = if mods.is_empty() { None } else { modstore::load_list(&cache, false).ok() };
+        if mods.contains_key(fastermp::ID) || fastermp::present(&layout) {
+            let _ = fastermp::newest();
+        }
+        modstore::Store::new(&layout).view(list.as_ref(), fastermp::on(&layout, &config.paths.game_dir))
     })
     .await
 }
@@ -377,6 +381,9 @@ async fn store_plan(state: State<'_, Launcher>, config: Config, ids: Vec<String>
     let cache = state.base.join("cache");
     off_thread(move || {
         let layout = mods::Layout::for_config(&config)?;
+        if ids.iter().any(|id| id == fastermp::ID) {
+            let _ = fastermp::newest();
+        }
         modstore::Store::new(&layout).plan(&modstore::load_list(&cache, false)?, &ids)
     })
     .await
@@ -763,6 +770,7 @@ const COMMUNITY_LINKS: &[(&str, &str)] = &[
     ("credit-kerosene", "https://kerosene.gg/"),
     ("credit-portwatch", "https://portwatch-vi.xyz/mods/"),
     ("credit-aviary", "https://github.com/CrumbleCode/aVIary-registry"),
+    ("credit-fastermp", "https://fastermp.app"),
     ("credit-vise", "https://github.com/letilav0/VISE"),
 ];
 
