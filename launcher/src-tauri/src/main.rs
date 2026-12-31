@@ -350,7 +350,11 @@ async fn off_thread<T: Send + 'static>(job: impl FnOnce() -> Result<T> + Send + 
 #[tauri::command]
 async fn store_list(state: State<'_, Launcher>, fresh: bool) -> Reply<Vec<modstore::Card>> {
     let cache = state.base.join("cache");
-    off_thread(move || Ok(modstore::cards(&modstore::load_list(&cache, fresh)?))).await
+    off_thread(move || {
+        let list = modstore::load_list(&cache, fresh)?;
+        Ok(modstore::cards(&list, &modstore::load_reports(&cache)))
+    })
+    .await
 }
 
 /// Hotwire: what the mod browser installed, with updates when the list can be read.
@@ -748,6 +752,7 @@ const COMMUNITY_LINKS: &[(&str, &str)] = &[
     ("credit-mfg", "https://github.com/dashdogy/MFG-Unlocker"),
     ("credit-tequila", "https://github.com/recompdev/tequila"),
     ("credit-kerosene", "https://kerosene.gg/"),
+    ("credit-portwatch", "https://portwatch-vi.xyz/mods/"),
     ("credit-aviary", "https://github.com/CrumbleCode/aVIary-registry"),
     ("credit-vise", "https://github.com/letilav0/VISE"),
 ];

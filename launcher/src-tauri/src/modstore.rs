@@ -291,6 +291,108 @@ pub fn load_list(cache: &Path, fresh: bool) -> Result<List> {
     online().or_else(|error| kept().map_err(|_| error.context("Couldn't get the mod list")))
 }
 
+/* ----------------------------------------------------------------- reports */
+
+/// PortWatch's public list of mods, with which engines its testers saw them work on.
+const REPORTS_URL: &str = "https://portwatch-vi.xyz/data/mods.json";
+const REPORTS_MAX: u64 = 8 << 20;
+
+/// Players who tried a mod, and how many of them say it works.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct Tally {
+    pub works: u32,
+    pub of: u32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct Report {
+    /// On engines built from the same source as Hotwire's.
+    pub near: Tally,
+    /// On every engine.
+    pub all: Tally,
+}
+
+/// By repository, `owner/name` in lower case. Only the numbers are used, never the list's text.
+#[derive(Debug, Clone, Default)]
+pub struct Reports(BTreeMap<String, Report>);
+
+impl Reports {
+    pub fn parse(bytes: &[u8]) -> Result<Self> {
+        #[derive(Deserialize)]
+        struct Raw {
+            mods: Vec<serde_json::Value>,
+        }
+        #[derive(Deserialize)]
+        struct Mod {
+            repo: String,
+            /// Left out for GitHub.
+            forge: Option<String>,
+            #[serde(default)]
+            works: Vec<Works>,
+        }
+        #[derive(Deserialize)]
+        struct Works {
+            build: String,
+            yes: u32,
+            n: u32,
+        }
+        let raw: Raw = serde_json::from_slice(bytes).context("PortWatch's reports can't be read")?;
+        let mut out = BTreeMap::new();
+        let mut twice = BTreeSet::new();
+        for m in raw.mods.into_iter().filter_map(|m| serde_json::from_value::<Mod>(m).ok()).filter(|m| m.forge.is_none()) {
+            let mut report = Report::default();
+            for w in m.works.iter().filter(|w| w.yes <= w.n && w.n < 100_000) {
+                let near = w.build.starts_with(BUILD);
+                for tally in [Some(&mut report.all), near.then_some(&mut report.near)].into_iter().flatten() {
+                    tally.works += w.yes;
+                    tally.of += w.n;
+                }
+            }
+            let repo = m.repo.to_ascii_lowercase();
+            if out.insert(repo.clone(), report).is_some() {
+                twice.insert(repo);
+            }
+        }
+        // Several mods from one repository: the reports can't be told apart.
+        out.retain(|repo, report| !twice.contains(repo) && report.all.of > 0);
+        Ok(Self(out))
+    }
+
+    fn get(&self, homepage: &str) -> Option<Report> {
+        self.0.get(&github_repo(homepage)?).copied()
+    }
+}
+
+/// `https://github.com/Owner/Name/...` -> `owner/name`.
+fn github_repo(page: &str) -> Option<String> {
+    let page = page.to_ascii_lowercase();
+    let mut parts = page.strip_prefix("https://github.com/")?.split(['/', '#', '?']);
+    let (owner, name) = (parts.next()?, parts.next()?);
+    let name = name.strip_suffix(".git").unwrap_or(name);
+    (!owner.is_empty() && !name.is_empty()).then(|| format!("{owner}/{name}"))
+}
+
+/// The players' reports, asked for at most every six hours. They're an extra: without them the list
+/// shows no reports, and nothing fails.
+pub fn load_reports(cache: &Path) -> Reports {
+    let file = cache.join("mod-reports.json");
+    let kept = || Reports::parse(&fs::read(&file).ok()?).ok();
+    let young = fs::metadata(&file)
+        .and_then(|m| m.modified())
+        .is_ok_and(|t| SystemTime::now().duration_since(t).is_ok_and(|age| age < Duration::from_secs(6 * 3600)));
+    if young && let Some(reports) = kept() {
+        return reports;
+    }
+    let online = || -> Result<Reports> {
+        let body = fetch(&mods::client_for(Duration::from_secs(15))?, REPORTS_URL, REPORTS_MAX)?;
+        let reports = Reports::parse(&body)?;
+        fs::create_dir_all(cache)?;
+        fs::write(&file, &body)?;
+        Ok(reports)
+    };
+    online().ok().or_else(kept).unwrap_or_default()
+}
+
 /* ------------------------------------------------------------------- state */
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -1616,6 +1718,8 @@ pub struct Card {
     pub stars: u64,
     /// `works`, `untested` or `broken` on engines like Hotwire's.
     pub status: String,
+    /// PortWatch's testers.
+    pub report: Option<Report>,
     pub needs: Vec<String>,
     pub hotkeys: Vec<String>,
     pub by_hand: Option<String>,
@@ -1632,13 +1736,19 @@ fn neutral(text: &str) -> String {
     out
 }
 
-pub fn cards(list: &List) -> Vec<Card> {
+pub fn cards(list: &List, reports: &Reports) -> Vec<Card> {
+    // A repository with several mods in the list: its reports could be about any of them.
+    let mut per_repo: BTreeMap<String, usize> = BTreeMap::new();
+    for repo in list.mods.iter().filter_map(|e| github_repo(&e.homepage)) {
+        *per_repo.entry(repo).or_default() += 1;
+    }
+    let alone = |page: &str| github_repo(page).is_some_and(|repo| per_repo.get(&repo) == Some(&1));
     list.mods
         .iter()
         .filter(|e| !e.name.to_ascii_lowercase().contains("vodka"))
         .filter_map(|e| {
             let v = e.newest()?;
-            Some(Card {
+            let mut card = Card {
                 id: e.id.clone(),
                 name: e.name.clone(),
                 author: e.author.clone(),
@@ -1655,12 +1765,21 @@ pub fn cards(list: &List) -> Vec<Card> {
                 downloads: e.downloads.unwrap_or(0),
                 stars: e.stars.unwrap_or(0),
                 status: v.builds.get(BUILD).cloned().unwrap_or_else(|| "untested".to_owned()),
+                report: reports.get(&e.homepage).filter(|_| alone(&e.homepage)),
                 needs: e.requires.iter().map(|n| list.get(&n.id).map_or(n.id.clone(), |r| r.name.clone())).collect(),
                 hotkeys: e.claims.hotkeys.clone(),
                 by_hand: e.by_hand().map(str::to_owned),
                 controls: CONTROL_MODS.contains(&e.id.as_str()),
                 helper: e.kind == "framework",
-            })
+            };
+            if e.id == "vicehook" {
+                // Its sample menu is left out (`LEFT_OUT`).
+                card.summary = "Loads .asi mods. Many mods need it.".to_owned();
+                card.description = card.summary.clone();
+                card.how_to = "There's nothing to open: other mods run on it. For a menu, install Kerosene.".to_owned();
+                card.hotkeys.clear();
+            }
+            Some(card)
         })
         .collect()
 }
@@ -1960,6 +2079,33 @@ mod tests {
     }
 
     #[test]
+    fn players_reports_are_counted_per_mod() {
+        let reports = Reports::parse(&serde_json::to_vec(&serde_json::json!({ "mods": [
+            { "repo": "Ann/Cam", "works": [{ "build": "vodka-continued", "yes": 3, "n": 4 }, { "build": "suspect", "yes": 1, "n": 1 }, { "build": "darner", "yes": 9, "n": 1 }] },
+            { "repo": "ann/none", "works": [] },
+            { "repo": "ann/two", "works": [{ "build": "suspect", "yes": 1, "n": 1 }] },
+            { "repo": "Ann/Two", "works": [{ "build": "suspect", "yes": 0, "n": 1 }] },
+            { "repo": "ann/lab", "forge": "gitlab", "works": [{ "build": "suspect", "yes": 1, "n": 1 }] },
+            { "repo": "ann/shared", "works": [{ "build": "suspect", "yes": 1, "n": 1 }] },
+            { "odd": true }
+        ] })).unwrap()).unwrap();
+        let on = |id: &str, page: &str| {
+            let mut e = entry(id, &[], &[]);
+            e["homepage"] = page.into();
+            e
+        };
+        let l = list(serde_json::json!([
+            on("cam", "https://github.com/ann/CAM/"), on("none", "https://github.com/ann/none"), on("two", "https://github.com/ann/two"),
+            on("lab", "https://github.com/ann/lab"), on("s1", "https://github.com/ann/shared"), on("s2", "https://github.com/ann/shared/tree/main/s2"),
+            on("else", "https://example.com/ann/cam")
+        ]));
+        let cards = cards(&l, &reports);
+        let got: Vec<_> = cards.iter().filter_map(|c| Some((c.id.as_str(), c.report?))).collect();
+        assert_eq!(got, [("cam", Report { near: Tally { works: 3, of: 4 }, all: Tally { works: 4, of: 5 } })]);
+        assert!(Reports::parse(b"<html>").is_err());
+    }
+
+    #[test]
     fn a_list_that_was_changed_is_refused() {
         assert!(signed(b"{}", "AAAA").is_err());
         assert!(signed(b"{}", &B64.encode([7u8; 64])).is_err());
@@ -1994,6 +2140,13 @@ mod tests {
                 token(&canonical(&r.to)).unwrap_or_else(|x| panic!("{id}: {x}"));
             }
             ok += 1;
+        }
+        let shown = cards(&l, &load_reports(dir.path()));
+        let reported = shown.iter().filter(|c| c.report.is_some()).count();
+        assert!(reported > 50, "{reported} mods with reports");
+        println!("{reported} of {} with players' reports", shown.len());
+        if let Ok(file) = std::env::var("HOTWIRE_LIVE_CARDS") {
+            fs::write(file, serde_json::to_vec(&shown).unwrap()).unwrap();
         }
         println!("{ok} can be installed, {by_hand} by hand");
     }

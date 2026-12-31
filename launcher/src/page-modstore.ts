@@ -3,10 +3,10 @@
 import { invoke } from '@tauri-apps/api/core'
 import { S, confirmDialog, esc, icons, notesDialog, notice, on, redraw, row, seg, select, toggle } from './core'
 import { errorText, keroseneInstalled, modsLocked, renderModsBusy, run, size } from './page-mods'
-import type { InstalledMod, ModCard, ModOutcome, ModPack, ModPlan } from './types'
+import type { InstalledMod, ModCard, ModOutcome, ModPack, ModPlan, ModTally } from './types'
 
 type Tab = 'mine' | 'browse' | 'packs'
-type Sort = 'popular' | 'new' | 'name'
+type Sort = 'popular' | 'works' | 'new' | 'name'
 
 let tab: Tab = 'mine'
 let cards: ModCard[] | undefined
@@ -41,6 +41,35 @@ export const installed = (): InstalledMod[] => mine
 
 function count(n: number): string {
   return n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n)
+}
+
+type Verdict = 'works' | 'broken' | 'mixed' | 'elsewhere' | 'broken-elsewhere' | ''
+
+const agree = (t: ModTally): Verdict => (t.works * 4 >= t.of * 3 ? 'works' : t.works * 4 <= t.of ? 'broken' : 'mixed')
+
+/** What's known: players on an engine like Hotwire's first, then the list's own check, then other engines. */
+function verdict(c: ModCard): Verdict {
+  if (c.report?.near.of) return agree(c.report.near)
+  if (c.status === 'works' || c.status === 'broken') return c.status
+  if (!c.report) return ''
+  const v = agree(c.report.all)
+  return v === 'works' ? 'elsewhere' : v === 'broken' ? 'broken-elsewhere' : 'mixed'
+}
+
+function reportText(c: ModCard): string {
+  const said = (t: ModTally) => `${t.works} of ${t.of} ${t.of === 1 ? 'tester says' : 'testers say'} it works`
+  if (!c.report) return c.status === 'works' ? "aVIary's volunteers saw it work on an engine like Hotwire's." : c.status === 'broken' ? "aVIary's volunteers saw it fail on an engine like Hotwire's." : 'Nobody has reported on it yet.'
+  const near = c.report.near.of ? `On engines like Hotwire's, ${said(c.report.near)}. ` : "Nobody has reported on an engine like Hotwire's yet. "
+  return `${near}On all engines, ${said(c.report.all)} (PortWatch).`
+}
+
+function verdictChip(c: ModCard): string {
+  const v = verdict(c)
+  if (!v) return ''
+  const t = c.report?.near.of ? c.report.near : c.report?.all
+  const n = t ? ` ${t.works}/${t.of}` : ''
+  const [kind, label] = v === 'works' ? ['ok', 'Works'] : v === 'broken' ? ['bad', 'Reported broken'] : v === 'mixed' ? ['warn', 'Mixed reports'] : v === 'elsewhere' ? ['info', 'Works on other engines'] : ['warn', 'Broken on other engines']
+  return `<span class="chip ${kind}" data-tip="${esc(reportText(c))}">${label}${n}</span>`
 }
 
 const nameOf = (id: string): string => cards?.find(c => c.id === id)?.name ?? id
@@ -89,8 +118,8 @@ async function install(ids: string[], title: string): Promise<void> {
   if (helpers.length) parts.push(`Also installs what ${picked.length === 1 ? 'it needs' : 'they need'}: ${helpers.map(n => n.name).join(', ')}.`)
   if (p.switchOff.length) parts.push(`Switches off ${p.switchOff.map(n => n.name).join(', ')}, because they can't run together.`)
   if (p.skipped.length) parts.push(`Stays out: ${p.skipped.map(s => `${s.name} (${s.why})`).join('; ')}.`)
-  const broken = picked.filter(n => cards?.find(c => c.id === n.id)?.status === 'broken')
-  if (broken.length) parts.push(`Players report that ${broken.map(n => n.name).join(', ')} doesn't work on this kind of engine.`)
+  const broken = picked.filter(n => { const c = cards?.find(m => m.id === n.id); return !!c && verdict(c).startsWith('broken') })
+  if (broken.length) parts.push(`Players report problems with ${broken.map(n => n.name).join(', ')}.`)
   const controls = picked.filter(n => cards?.find(c => c.id === n.id)?.controls)
   if (controls.length) parts.push(`${controls.map(n => n.name).join(', ')} brings its own controls, which can clash with yours. Your key settings in Hotwire aren't changed.`)
   parts.push('Mods run with full access to your PC. Story mode only.')
@@ -156,7 +185,9 @@ function matches(): ModCard[] {
     const text = `${c.name} ${c.author} ${c.summary} ${c.category.join(' ')}`.toLowerCase()
     return words.every(w => text.includes(w))
   })
-  if (sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name))
+  const rank = (c: ModCard) => ['works', 'elsewhere', '', 'mixed', 'broken-elsewhere', 'broken'].indexOf(verdict(c))
+  if (sort === 'works') list.sort((a, b) => rank(a) - rank(b) || (b.report?.near.of ?? 0) - (a.report?.near.of ?? 0) || b.downloads - a.downloads)
+  else if (sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name))
   else if (sort === 'new') list.sort((a, b) => b.released.localeCompare(a.released) || b.downloads - a.downloads)
   else list.sort((a, b) => b.downloads - a.downloads)
   return list
@@ -165,7 +196,7 @@ function matches(): ModCard[] {
 function card(c: ModCard, dis: string): string {
   const got = mine.find(m => m.id === c.id)
   const chips = [
-    c.status === 'works' ? '<span class="chip ok">Works</span>' : c.status === 'broken' ? '<span class="chip bad">Reported broken</span>' : '',
+    verdictChip(c),
     c.helper ? '<span class="chip info">Helper</span>' : '',
     c.controls ? '<span class="chip warn" data-tip="It brings its own keyboard and mouse controls">Changes controls</span>' : '',
   ].join('')
@@ -197,12 +228,12 @@ function renderBrowse(dis: string): string {
     <div class="mod-tools">
       <input class="text" id="mod-search" type="search" placeholder="Search ${cards.length} mods" aria-label="Search mods" data-input="store-search" value="${esc(search)}" autocomplete="off" spellcheck="false">
       ${select('store-category', category, CATEGORIES)}
-      ${select('store-sort', sort, [['popular', 'Most downloaded'], ['new', 'Newest'], ['name', 'Name']])}
+      ${select('store-sort', sort, [['popular', 'Most downloaded'], ['works', 'Best reports'], ['new', 'Newest'], ['name', 'Name']])}
       <button class="icon-btn" data-action="store-refresh" aria-label="Get the newest list" data-tip="Get the newest list">${icons.refresh}</button>
     </div>
     ${list.length ? `<div class="mod-grid">${list.slice(0, shown).map(c => card(c, dis)).join('')}</div>` : '<div class="card empty"><strong>No mods found</strong>Try another word or category.</div>'}
     ${list.length > shown ? `<div class="hstack" style="justify-content:center;margin-top:14px"><button class="btn sm" data-action="store-more">Show more (${list.length - shown} left)</button></div>` : ''}
-    <div class="small" style="margin-top:12px">The list is made by aVIary's volunteers. Hotwire checks its signature, and every download against the fingerprint in the list. Few mods have been tried on Hotwire itself.</div>`
+    <div class="small" style="margin-top:12px">The list is made by aVIary's volunteers. Hotwire checks its signature, and every download against the fingerprint in the list. The works and broken marks come from players on PortWatch and aVIary, not from tests on Hotwire itself.</div>`
 }
 
 function packCard(p: ModPack, which: string, dis: string, extra = ''): string {
@@ -300,6 +331,7 @@ on.action['store-details'] = async t => {
   const clash = c.hotkeys.filter(k => OUR_KEYS.includes(k.toUpperCase()))
   const lines = [
     `<p>${esc(c.description || c.summary)}</p>`,
+    `<h4>Does it work?</h4><p>${esc(reportText(c))}</p>`,
     c.howTo ? `<h4>How to use it</h4><p>${esc(c.howTo)}</p>` : '',
     c.hotkeys.length ? `<h4>Keys</h4><p>${esc(c.hotkeys.join(', '))}${clash.length ? `. Hotwire uses ${esc(clash.join(' and '))} for its own panels, so change it in one of them.` : ''}</p>` : '',
     c.needs.length ? `<h4>Needs</h4><p>${esc(c.needs.map(nameOf).join(', '))}</p>` : '',

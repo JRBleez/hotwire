@@ -383,6 +383,12 @@ export interface ModImport {
   programs: string[]
 }
 
+/** Players who tried a mod, and how many of them say it works. */
+export interface ModTally {
+  works: number
+  of: number
+}
+
 /** modstore.rs Card: a mod in the mod browser. */
 export interface ModCard {
   id: string
@@ -401,6 +407,8 @@ export interface ModCard {
   downloads: number
   stars: number
   status: string
+  /** PortWatch's testers: on engines like Hotwire's, and on every engine. */
+  report: { near: ModTally, all: ModTally } | null
   needs: string[]
   hotkeys: string[]
   /** Why it has to be installed from its own page. */

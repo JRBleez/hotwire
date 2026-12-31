@@ -160,6 +160,12 @@ export const MODS: Credit[] = [
     links: [{ key: 'credit-aviary', label: 'github.com/CrumbleCode/aVIary-registry' }],
   },
   {
+    name: 'PortWatch',
+    by: 'The PortWatch team and its testers',
+    what: "Players' reports on which mods work, shown in the mod browser.",
+    links: [{ key: 'credit-portwatch', label: 'portwatch-vi.xyz' }],
+  },
+  {
     name: 'VISE and ViceHook',
     by: 'letilav0, and 0x000NULL',
     what: 'The script loaders most mods run on, installed when a mod needs them.',
