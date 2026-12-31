@@ -142,7 +142,16 @@ pub fn test_switches(game_dir: &Path) -> Vec<(String, String)> {
     let Ok(text) = fs::read_to_string(game_dir.join(TEST_SWITCHES_FILE)) else {
         return Vec::new();
     };
-    parse_test_switches(&text)
+    let mut switches = parse_test_switches(&text);
+    // FasterMP is switched on the Mods page.
+    switches.retain(|(key, _)| key != crate::fastermp::ONLINE_ENV);
+    switches
+}
+
+/// The test switches ask for FasterMP: how it was switched on before it was on the Mods page.
+pub fn switched_online(game_dir: &Path) -> bool {
+    fs::read_to_string(game_dir.join(TEST_SWITCHES_FILE))
+        .is_ok_and(|text| parse_test_switches(&text).iter().any(|(k, v)| k == crate::fastermp::ONLINE_ENV && v == "1"))
 }
 
 fn parse_test_switches(text: &str) -> Vec<(String, String)> {
@@ -479,8 +488,12 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     }
     child.env("LARP_OVERLAY_THEME", overlay_theme_env(&config.theme, &config.menu_accent));
     // Hotwire: every mod switched off. The engine loads the mods folder itself, so a renamed loader isn't enough.
-    if crate::mods::Layout::for_config(config).is_ok_and(|layout| !crate::mods::mods_on(&layout)) {
-        child.env("LARP_NO_MODS", "1");
+    if let Ok(layout) = crate::mods::Layout::for_config(config) {
+        if !crate::mods::mods_on(&layout) {
+            child.env("LARP_NO_MODS", "1");
+        }
+        // The engine loads FasterMP only when it's told to.
+        child.env(crate::fastermp::ONLINE_ENV, if crate::fastermp::on(&layout, &paths.game_dir) { "1" } else { "0" });
     }
 
     let launch = &config.launch;
@@ -1503,6 +1516,44 @@ mod tests {
         assert!(no_mods(&config));
         crate::mods::set_mods_on(&layout, true).unwrap();
         assert!(!no_mods(&config));
+    }
+
+    /// Hotwire: FasterMP loads when it's on under Mods. The old test switch counts only for a copy
+    /// that was put there by hand and isn't on that page's books yet.
+    #[test]
+    fn fastermp_follows_the_mods_page() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().canonicalize().unwrap();
+        fs::write(root.join("hotwire-core.exe"), b"engine").unwrap();
+        fs::write(root.join("game_scarlett_master.exe"), b"game").unwrap();
+        fs::create_dir_all(root.join("shader-replace")).unwrap();
+        fs::create_dir_all(root.join("mods")).unwrap();
+        let mut config = Config::default();
+        config.paths.larp_exe = root.join("hotwire-core.exe");
+        config.paths.game_dir = root.clone();
+        config.paths.data_dir = root.clone();
+        config.paths.cache_dir = root.clone();
+        let online = || {
+            let child = prepare_command(&config, &root, Kind::Play).unwrap();
+            child.get_envs().any(|(key, value)| key == "VODKA_PLAY_ONLINE" && value.is_some_and(|v| v == "1"))
+        };
+        fs::write(root.join(TEST_SWITCHES_FILE), "VODKA_PLAY_ONLINE=1\nLARP_CARD_TIMES=1\n").unwrap();
+        assert!(!online(), "it isn't there");
+        for name in crate::fastermp::FILES {
+            fs::write(root.join("mods").join(name), b"MZ").unwrap();
+        }
+        assert!(online());
+        assert_eq!(test_switches(&root).len(), 1, "the line is the Mods page's now");
+        let layout = crate::mods::Layout::for_config(&config).unwrap();
+        let store = crate::modstore::Store::new(&layout);
+        store.set_enabled(crate::fastermp::ID, false).unwrap();
+        assert!(!online(), "off wins over the old switch");
+        fs::remove_file(root.join(TEST_SWITCHES_FILE)).unwrap();
+        store.set_enabled(crate::fastermp::ID, true).unwrap();
+        assert!(online());
+        store.remove(crate::fastermp::ID).unwrap();
+        assert!(!online());
+        assert!(!root.join("mods/sixm.dll").exists());
     }
 
     #[test]

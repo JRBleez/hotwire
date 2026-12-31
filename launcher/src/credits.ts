@@ -166,6 +166,13 @@ export const MODS: Credit[] = [
     links: [{ key: 'credit-portwatch', label: 'portwatch-vi.xyz' }],
   },
   {
+    name: 'FasterMP',
+    by: 'The FasterMP team',
+    what: 'The multiplayer mod Hotwire installs on request, from its own site.',
+    license: 'GPL-3.0',
+    links: [{ key: 'credit-fastermp', label: 'fastermp.app' }],
+  },
+  {
     name: 'VISE and ViceHook',
     by: 'letilav0, and 0x000NULL',
     what: 'The script loaders most mods run on, installed when a mod needs them.',

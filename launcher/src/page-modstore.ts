@@ -24,6 +24,8 @@ let shown = 24
 const PAGE = 24
 /** Keys Hotwire's own panels use. */
 const OUR_KEYS = ['F9', 'F10']
+/** FasterMP's id in the list: the one mod that plays online (fastermp.rs). */
+const FASTERMP = 'sixm'
 const CATEGORIES: [string, string][] = [
   ['', 'Everything'],
   ['gameplay', 'Gameplay'],
@@ -34,6 +36,7 @@ const CATEGORIES: [string, string][] = [
   ['music', 'Music and radio'],
   ['menus', 'Menus'],
   ['tools', 'Tools'],
+  ['coop', 'Multiplayer'],
 ]
 
 export const modsTab = (): Tab => tab
@@ -122,7 +125,13 @@ async function install(ids: string[], title: string): Promise<void> {
   if (broken.length) parts.push(`Players report problems with ${broken.map(n => n.name).join(', ')}.`)
   const controls = picked.filter(n => cards?.find(c => c.id === n.id)?.controls)
   if (controls.length) parts.push(`${controls.map(n => n.name).join(', ')} brings its own controls, which can clash with yours. Your key settings in Hotwire aren't changed.`)
-  parts.push('Mods run with full access to your PC. Story mode only.')
+  for (const n of picked) {
+    const clash = cards?.find(c => c.id === n.id)?.hotkeys.filter(k => OUR_KEYS.includes(k.toUpperCase())) ?? []
+    if (clash.length) parts.push(`${n.name} uses ${clash.join(' and ')}, and so does Hotwire.${n.id === FASTERMP ? ' To pick another key for FasterMP, type /rebinds in its chat.' : ' Change it in one of them.'}`)
+  }
+  const online = picked.some(n => n.id === FASTERMP)
+  if (online) parts.push('FasterMP plays online. Servers are run by other players: they see your internet address and send scripts to your game, so join ones you trust. Back up your story saves first.')
+  parts.push(`Mods run with full access to your PC.${online ? '' : ' Story mode only.'}`)
   if (!(await confirmDialog(title, parts.join('\n\n'), 'Install'))) return
   await run('Installing...', async () => {
     const done = await invoke<ModOutcome>('store_install', { config: S.config, ids: p.names.filter(n => ids.includes(n.id)).map(n => n.id) })
@@ -154,7 +163,7 @@ export function renderInstalled(dis: string): string {
     .map(m => {
       const about = [
         m.helper ? 'Helper other mods run on' : '',
-        m.author ? `by ${m.author}` : '',
+        m.id === FASTERMP ? 'Online play. In game, F8 opens the servers' : m.author ? `by ${m.author}` : '',
         m.ownFile ? 'from your own file' : m.version,
         m.waiting ? 'VISE runs its own copy' : m.enabled ? '' : 'switched off',
       ].filter(Boolean).join(' · ')
@@ -355,7 +364,8 @@ on.toggle['store-on'] = async (_t, value, id) => {
 on.action['store-remove'] = async t => {
   const m = mine.find(x => x.id === t.dataset.id)
   if (!m || modsLocked()) return
-  if (!(await confirmDialog('Remove this mod?', `Remove ${m.name}? Settings you changed are kept in the Kerosene-backup folder.`, 'Remove'))) return
+  const kept = m.id === FASTERMP ? 'Your FasterMP name and settings stay on this PC.' : 'Settings you changed are kept in the Kerosene-backup folder.'
+  if (!(await confirmDialog('Remove this mod?', `Remove ${m.name}? ${kept}`, 'Remove'))) return
   await run('Removing...', async () => {
     await invoke('store_remove', { config: S.config, id: m.id })
     notice(`${m.name} is removed.`)

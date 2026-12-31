@@ -216,7 +216,7 @@ export function renderModsSection(): string {
     </div>
     ${renderInstalled(dis)}
     ${list}
-    <div class="small" style="margin-top:8px">Mods run with full access to your PC: only use ones you trust. Story mode only. Everything Hotwire replaces or removes goes into the Kerosene-backup folder first.</div>`
+    <div class="small" style="margin-top:8px">Mods run with full access to your PC: only use ones you trust. Apart from FasterMP they're for story mode only. Everything Hotwire replaces or removes goes into the Kerosene-backup folder first.</div>`
 }
 
 export function setDragOver(over: boolean): void {
