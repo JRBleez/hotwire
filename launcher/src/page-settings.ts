@@ -389,3 +389,80 @@ document.addEventListener('pointerup', ev => {
   setCounterSpot(x, y)
   redraw()
 })
+
+/* ---------------------------------------------------------------- the Couch layout (couch.ts) */
+
+/** One setting as the Couch layout shows it: a row with a value, and its choices. */
+export interface CouchSetting {
+  key: string
+  label: string
+  about: string
+  value: string
+  choices: [string, string][]
+  /** Written to settings.ini, which the running game owns. */
+  ini: boolean
+  restart: boolean
+}
+
+const COUCH_TABS: Record<string, string[]> = {
+  essentials: ['essentials'], display: ['display'], upscale: ['upscale'], textures: ['textures'], lighting: ['lighting'],
+}
+
+/** A tab's settings; `all` is every one, grouped by category. */
+export function couchSettings(tab: string): { group: string, items: CouchSetting[] }[] {
+  const make = (def: Definition): CouchSetting => {
+    const value = saved(def)
+    const choices = ['default', ...def.choices.filter(c => c !== 'default')]
+    if (!choices.includes(value)) choices.push(value)
+    const detail = def.defaultDetail ? (def.key === 'resolution' ? resolutionName(def.defaultDetail) : label(def.defaultDetail)) : ''
+    const name = (c: string) => c === 'default' ? `Default${detail ? ` (${detail})` : ''}` : def.key === 'resolution' ? resolutionName(c) : label(c)
+    return {
+      key: def.key, label: def.label, about: cleanDesc(def.description), value,
+      choices: choices.map(c => [c, name(c)]),
+      ini: !def.launchOnly, restart: def.launchOnly || /next start/i.test(def.description),
+    }
+  }
+  if (tab === 'pad') {
+    const pad = S.definitions.filter(d => d.key.startsWith('controller_'))
+    return [
+      { group: 'PlayStation controller', items: pad.filter(d => !d.key.includes('_remap_')).map(make) },
+      { group: 'What each button does', items: pad.filter(d => d.key.includes('_remap_')).map(make) },
+    ].filter(g => g.items.length)
+  }
+  const cats = tab === 'all' ? CATS.filter(([id]) => id !== 'essentials') : CATS.filter(([id]) => COUCH_TABS[tab]?.includes(id))
+  return cats
+    .map(([id, name]) => ({ group: name, items: S.definitions.filter(d => id === 'essentials' ? ESSENTIAL.has(d.key) : category(d) === id).map(make) }))
+    .filter(g => g.items.length)
+}
+
+/** Saves one setting right away (the Couch layout has no Save button). */
+export async function saveCouchSetting(key: string, value: string): Promise<void> {
+  const def = S.definitions.find(d => d.key === key)
+  if (!def) return
+  delete pending[key]
+  const field = def.launchOnly ? LAUNCH_KEYS[key] : undefined
+  if (field) {
+    S.config.launch[field] = value
+    await saveConfig()
+  } else {
+    S.values = await invoke<Values>('save_settings', { dataDir: S.config.paths.dataDir, changes: { [key]: value } })
+  }
+}
+
+/** "4K, DLSS Quality, 60 FPS cap": what was chosen, without what's at default. */
+export function pictureSummary(): string {
+  const get = (key: string): string => {
+    const def = S.definitions.find(d => d.key === key)
+    const v = def ? saved(def) : 'default'
+    return v === 'default' ? '' : v
+  }
+  const size = /\(([^)]+)\)/.exec(resolutionName(get('resolution')))?.[1].split(', ')
+  const up = get('upscaler')
+  const mode = get('upscaler_mode')
+  const cap = get('frame_rate')
+  return [
+    size ? (size[1]?.length < 4 ? size[1] : size[0]) : get('resolution').replace('x', '×'),
+    up && up !== 'off' ? `${label(up)}${mode ? ` ${label(mode)}` : ''}` : '',
+    cap ? `${cap} FPS cap` : '',
+  ].filter(Boolean).join(', ')
+}

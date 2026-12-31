@@ -72,6 +72,8 @@ struct Bootstrap {
     default_launch: LaunchOptions,
     definitions: Vec<settings::Definition>,
     notice: Option<String>,
+    /// Hotwire: Steam's Big Picture (or a Steam Deck) started this, for the Automatic layout.
+    big_picture: bool,
 }
 
 #[tauri::command]
@@ -89,6 +91,7 @@ fn bootstrap(state: State<'_, Launcher>) -> Bootstrap {
         default_launch: LaunchOptions::default(),
         definitions: settings::definitions(),
         notice,
+        big_picture: steam::from_big_picture(),
     }
 }
 
@@ -929,6 +932,17 @@ fn open_logs(state: State<'_, Launcher>) -> Reply<()> {
     })())
 }
 
+/// Hotwire: puts the PC to sleep (the Couch layout's menu).
+#[tauri::command]
+fn pc_sleep() -> Reply<()> {
+    #[cfg(windows)]
+    std::thread::spawn(|| unsafe {
+        // Returns when the PC wakes, so it stays off the command's thread.
+        let _ = windows::Win32::System::Power::SetSuspendState(false, false, false);
+    });
+    Ok(())
+}
+
 /// The build's identity (`build.rs`), kept in the executable as
 /// `VODKA-BUILD-ID:<id>;` for scripts/build-release.ps1 to check.
 #[used]
@@ -1032,6 +1046,7 @@ fn main() {
             engine_installed,
             open_release_page,
             open_logs,
+            pc_sleep,
             open_link,
             pc_checks,
             pc_fix,

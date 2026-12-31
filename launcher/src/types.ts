@@ -100,7 +100,13 @@ export interface Config {
   lastSeenVersion?: string
   /** Hotwire: Easy mode (fewer pages, plain words) rather than Advanced. New installs start in Easy. */
   easyMode?: boolean
+  /** Hotwire: the window's layout: `desktop` (default), `couch` (controller and TV) or `auto` (Couch from Steam Big Picture). */
+  layout?: LayoutChoice
+  /** Hotwire: the one-time question about the Couch layout was answered. */
+  couchAsked?: boolean
 }
+
+export type LayoutChoice = 'desktop' | 'couch' | 'auto'
 
 export type EngineId = 'hotwire'
 
@@ -123,6 +129,8 @@ export interface Bootstrap {
   defaultLaunch: LaunchOptions
   definitions: Definition[]
   notice: string | null
+  /** Hotwire: Steam's Big Picture (or a Steam Deck) started this. */
+  bigPicture?: boolean
 }
 
 export interface UpdateInfo {

@@ -187,6 +187,13 @@ pub struct Config {
     /// Hotwire: Easy mode (fewer pages, plain words) rather than Advanced.
     #[serde(default, rename = "easyMode", skip_serializing_if = "Option::is_none")]
     pub easy_mode: Option<bool>,
+    /// Hotwire: the window's layout: `desktop` (also when unset), `couch` (controller and TV) or
+    /// `auto` (Couch when Steam's Big Picture starts Hotwire).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<String>,
+    /// Hotwire: the one-time question about the Couch layout was answered.
+    #[serde(default, rename = "couchAsked", skip_serializing_if = "Option::is_none")]
+    pub couch_asked: Option<bool>,
     /// Hotwire: the version whose "What's new" was shown last.
     #[serde(default, rename = "lastSeenVersion", skip_serializing_if = "Option::is_none")]
     pub last_seen_version: Option<String>,
@@ -254,6 +261,8 @@ impl Default for Config {
             nv_heap_dismissed: None,
             last_seen_version: None,
             easy_mode: None,
+            layout: None,
+            couch_asked: None,
         }
     }
 }
