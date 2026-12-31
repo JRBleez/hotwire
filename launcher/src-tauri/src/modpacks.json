@@ -1,0 +1,22 @@
+[
+  {
+    "name": "Handy extras",
+    "about": "Small additions that stay out of the way: collectibles on the map, room for more cars and outfits, and no more screen filter.",
+    "mods": ["leonida-map-tracker", "allgarages99", "more-saved-outfits", "extended-trunk-outfits", "keep-headphones", "nofilter"]
+  },
+  {
+    "name": "Cars and garages",
+    "about": "Turn signals and tougher crashes, a speedometer, a garage in Pegassi Tower, and an app to buy and sell cars.",
+    "mods": ["loronso-driving-pack", "evail-drivehud", "vicegarage", "vicegarage-pics", "palmshift", "allgarages99"]
+  },
+  {
+    "name": "More to do",
+    "about": "Bank jobs, a street-dealing career, property to rent out, and 911 on your phone.",
+    "mods": ["bank-heist", "vicehustling", "rent-mod", "helpme"]
+  },
+  {
+    "name": "Clothes and looks",
+    "about": "More saved outfits, over 100 pairs of gloves, free haircuts at the safehouse mirror, makeup that stays on, and a menu for outfits and body types.",
+    "mods": ["more-saved-outfits", "glove-compartment", "mirror-styles", "persistent-makeup", "outfit-body-manager"]
+  }
+]

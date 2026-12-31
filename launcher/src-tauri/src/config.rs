@@ -181,6 +181,9 @@ pub struct Config {
     /// so settings copied from another PC are noticed.
     #[serde(default, rename = "tunedFor", skip_serializing_if = "Option::is_none")]
     pub tuned_for: Option<String>,
+    /// Hotwire: the graphics card the Enhancements question was answered on, so it's asked once per card.
+    #[serde(default, rename = "enhancedFor", skip_serializing_if = "Option::is_none")]
+    pub enhanced_for: Option<String>,
     /// Hotwire: Easy mode (fewer pages, plain words) rather than Advanced.
     #[serde(default, rename = "easyMode", skip_serializing_if = "Option::is_none")]
     pub easy_mode: Option<bool>,
@@ -247,6 +250,7 @@ impl Default for Config {
             auto_check_updates: true,
             include_test_builds: false,
             tuned_for: None,
+            enhanced_for: None,
             nv_heap_dismissed: None,
             last_seen_version: None,
             easy_mode: None,

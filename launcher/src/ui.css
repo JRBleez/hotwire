@@ -468,6 +468,23 @@ body.pad :focus { outline: 3px solid var(--accent) !important; outline-offset: 2
 .mods-busy{margin:6px 0 0;color:var(--accent,#e5383b)}
 .warn-text{margin-top:6px;color:var(--warn)}
 
+/* ---------- mod browser ---------- */
+.mod-tabs { margin: 0 0 16px; }
+.mod-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; }
+.mod-tools .text { flex: 1 1 220px; min-width: 0; }
+.mod-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 12px; }
+.mod-card { display: flex; flex-direction: column; overflow: hidden; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius); }
+.mod-pic { position: relative; aspect-ratio: 16 / 7; display: grid; place-items: center; background: var(--surface); color: var(--fg-subtle); }
+.mod-pic svg { width: 30px; height: 30px; }
+.mod-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--surface); }
+.mod-body { display: flex; flex-direction: column; gap: 6px; flex: 1; padding: 12px 14px 14px; min-width: 0; }
+.mod-body h3 { margin: 0; font-size: 14.5px; overflow-wrap: anywhere; }
+.mod-body p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--fg-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.mod-body .hstack { margin-top: auto; padding-top: 6px; }
+.mod-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.mod-pack-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
+.mod-pack-list li { padding: 3px 10px; font-size: 12.5px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); }
+
 /* ---------- updates ---------- */
 .lead { color: var(--fg-muted); font-size: 13.5px; line-height: 1.5; margin: 0 0 14px; max-width: 760px; }
 .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 11.5px; word-break: break-all; }
@@ -475,6 +492,12 @@ body.pad :focus { outline: 3px solid var(--accent) !important; outline-offset: 2
 .chip-btn:hover, .chip-btn:focus-visible { border-color: var(--warn); outline: none; }
 .upd-card { padding: 18px 20px; }
 .upd-card.active { border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.enh-why { color: var(--fg-subtle); }
+.faq > .enh-others { padding: 0 10px 10px; }
+.enh-pick { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start; padding: 9px 2px; cursor: pointer; }
+.enh-pick + .enh-pick { border-top: 1px solid var(--border); }
+.enh-pick input { margin: 3px 0 0; width: 16px; height: 16px; accent-color: var(--accent); }
+.enh-pick .small { display: block; }
 .upd-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .upd-title { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
 .upd-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 14px 0 6px; }

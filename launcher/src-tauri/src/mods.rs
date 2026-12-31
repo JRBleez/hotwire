@@ -7,6 +7,11 @@
 //! `mods\` holds `ViceHook.dll` (the script hook), `Kerosene.asi` (the menu), `Kerosene\` (its data,
 //! including the user's own settings, which release zips never contain) and any add-on `.asi` files.
 //! Everything Hotwire replaces or removes is moved into `Kerosene-backup\<time>\` first.
+//!
+//! Hotwire's engine loads `mods\*.dll` and `mods\*.asi` itself, so the loader DLL is only one way in:
+//! switching every mod off also leaves a marker ([`Layout::off_marker`]) that makes the launcher start
+//! the game with `LARP_NO_MODS=1`. While VISE is on (see `modstore`), Kerosene and the add-ons that run
+//! on ViceHook live in `plugins\` instead ([`Layout::hook_dir`]).
 
 use std::{
     fs,
@@ -62,8 +67,18 @@ impl Layout {
         self.loader_dir.join("xinput1_4.dll.off")
     }
 
+    /// Hotwire: there while every mod is switched off.
+    fn off_marker(&self) -> PathBuf {
+        self.root.join("hotwire-mods-off.txt")
+    }
+
+    /// Where ViceHook mods (Kerosene and its add-ons) are now.
+    fn hook_dir(&self) -> PathBuf {
+        if crate::modstore::hosted(&self.root) { self.root.join("plugins") } else { self.mods_dir.clone() }
+    }
+
     fn backup_dir(&self, what: &str) -> PathBuf {
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
         self.root.join("Kerosene-backup").join(format!("{what}-{stamp}"))
     }
 }
@@ -113,41 +128,49 @@ struct Progress<'a> {
     total: Option<u64>,
 }
 
-fn progress(app: &AppHandle, message: &str, bytes: u64, total: Option<u64>) {
+pub fn progress(app: &AppHandle, message: &str, bytes: u64, total: Option<u64>) {
     let _ = app.emit("runtime-progress", Progress { id: PROGRESS_ID, message, bytes, total });
 }
 
 /* ------------------------------------------------------------------ status */
 
 pub fn status(layout: &Layout) -> ModsStatus {
-    let asi = layout.mods_dir.join("Kerosene.asi");
-    let asi_off = layout.mods_dir.join("Kerosene.asi.off");
+    let hosted = crate::modstore::hosted(&layout.root);
+    let asi = layout.hook_dir().join("Kerosene.asi");
+    let asi_off = layout.hook_dir().join("Kerosene.asi.off");
     let kerosene_on = asi.is_file();
     let kerosene = [&asi, &asi_off]
         .into_iter()
         .find(|p| p.is_file())
         .map(|p| asi_version(p).unwrap_or_else(|| "unknown".to_owned()));
-    let vice_hook = layout.mods_dir.join("ViceHook.dll").is_file();
-    let mods_on = layout.loader().is_file();
-    let loader = mods_on || layout.loader_off().is_file();
+    let vice_hook = hosted || layout.mods_dir.join("ViceHook.dll").is_file();
+    let loader = layout.loader().is_file() || layout.loader_off().is_file();
     ModsStatus {
         mods_dir: layout.mods_dir.clone(),
         loader_dir: layout.loader_dir.clone(),
         kerosene,
         kerosene_on,
-        mods_on,
+        mods_on: mods_on(layout),
         vice_hook,
         loader,
-        foreign_loader: loader && !vice_hook,
-        addons: addons(&layout.mods_dir),
+        foreign_loader: loader && !vice_hook && !layout.root.join("vise_core.dll").is_file(),
+        addons: addons(layout),
     }
 }
 
-fn addons(dir: &Path) -> Vec<Addon> {
-    let mut out: Vec<Addon> = fs::read_dir(dir)
-        .into_iter()
+/// The `.asi` files the player put there; the mod browser's own are listed with their mod.
+fn addons(layout: &Layout) -> Vec<Addon> {
+    let owned = crate::modstore::Store::new(layout).owned_paths();
+    let mut dirs = vec![layout.mods_dir.clone()];
+    if layout.hook_dir() != layout.mods_dir {
+        dirs.push(layout.hook_dir());
+    }
+    let mut out: Vec<Addon> = dirs
+        .iter()
+        .filter_map(|dir| fs::read_dir(dir).ok())
         .flatten()
         .flatten()
+        .filter(|entry| !owned.contains(&entry.path().to_string_lossy().to_ascii_lowercase()))
         .filter_map(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
             let lower = name.to_ascii_lowercase();
@@ -243,13 +266,24 @@ fn version_key(v: &str) -> Option<(u32, u32, u32, u8, u32)> {
 
 /* ----------------------------------------------------------------- release */
 
-fn client() -> Result<Client> {
-    Ok(Client::builder()
+pub fn client() -> Result<Client> {
+    client_for(Duration::from_secs(600))
+}
+
+/// A client that gives one download at most `limit`.
+pub fn client_for(limit: Duration) -> Result<Client> {
+    let builder = Client::builder()
         .https_only(true)
         .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(600))
-        .user_agent(concat!("Hotwire/", env!("CARGO_PKG_VERSION")))
-        .build()?)
+        .timeout(limit)
+        .user_agent(concat!("Hotwire/", env!("CARGO_PKG_VERSION")));
+    // Only the online tests, which may run behind a proxy with its own certificate.
+    #[cfg(test)]
+    let builder = match std::env::var("SSL_CERT_FILE") {
+        Ok(file) => reqwest::Certificate::from_pem_bundle(&fs::read(file)?)?.into_iter().fold(builder, |b, cert| b.add_root_certificate(cert)),
+        Err(_) => builder,
+    };
+    Ok(builder.build()?)
 }
 
 /// The newest Kerosene release with a LarpCity/VODKA zip and its SHA-256 list (GitHub, else the mirror).
@@ -351,7 +385,7 @@ fn download(app: &AppHandle, client: &Client, url: &str, label: &str, limit: u64
     Ok(file)
 }
 
-fn sha256_of(file: &mut fs::File) -> Result<String> {
+pub fn sha256_of(file: &mut fs::File) -> Result<String> {
     file.seek(SeekFrom::Start(0))?;
     let mut hash = Sha256::new();
     std::io::copy(file, &mut hash)?;
@@ -385,7 +419,7 @@ fn is_kerosene_zip<R: Read + Seek>(archive: &mut ZipArchive<R>) -> bool {
 }
 
 /// A path inside the zip, as plain relative components (no `..`, no drive or root).
-fn clean_rel(name: &str) -> Option<PathBuf> {
+pub fn clean_rel(name: &str) -> Option<PathBuf> {
     let path = Path::new(name);
     let mut out = PathBuf::new();
     for c in path.components() {
@@ -398,7 +432,7 @@ fn clean_rel(name: &str) -> Option<PathBuf> {
     (!out.as_os_str().is_empty()).then_some(out)
 }
 
-struct Writer {
+pub struct Writer {
     root: PathBuf,
     backup: PathBuf,
     total: u64,
@@ -406,12 +440,12 @@ struct Writer {
 }
 
 impl Writer {
-    fn new(layout: &Layout, what: &str) -> Self {
+    pub fn new(layout: &Layout, what: &str) -> Self {
         Self { root: layout.root.clone(), backup: layout.backup_dir(what), total: 0, backed_up: false }
     }
 
     /// Moves an existing file or folder into the backup folder, keeping its path under the engine root.
-    fn stash(&mut self, path: &Path) -> Result<()> {
+    pub fn stash(&mut self, path: &Path) -> Result<()> {
         if !path.exists() {
             return Ok(());
         }
@@ -481,6 +515,10 @@ fn install_zip_file(layout: &Layout, file: &mut fs::File, replace_loader: bool) 
         (&mut asi).take(MAX_ENTRY).read_to_end(&mut bytes)?;
         version_in(&bytes).unwrap_or_else(|| "unknown".to_owned())
     };
+    // VISE has a loader and a ViceHook of its own; a ViceHook from the mod browser is newer than this one.
+    let hosted = crate::modstore::hosted(&layout.root);
+    let own_hook = !hosted && !crate::modstore::read_state(&layout.root)?.mods.contains_key("vicehook");
+    let hook_dir = layout.hook_dir();
     let mut writer = Writer::new(layout, "kerosene");
     for i in 0..archive.len() {
         let entry = archive.by_index(i)?;
@@ -492,7 +530,9 @@ fn install_zip_file(layout: &Layout, file: &mut fs::File, replace_loader: bool) 
         let first = parts.next().map(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         let rest: PathBuf = parts.collect();
         let dest = match first.as_str() {
-            "mods" if !rest.as_os_str().is_empty() => layout.mods_dir.join(&rest),
+            "mods" if rest == Path::new("ViceHook.dll") && !own_hook => continue,
+            "bin" if hosted => continue,
+            "mods" if !rest.as_os_str().is_empty() => hook_dir.join(&rest),
             "bin" if rest == Path::new("xinput1_4.dll") => layout.loader(),
             // Kerosene's SDL3 is only for engines that ship none; never replace the engine's own.
             "sdl3" if rest == Path::new("SDL3.dll") => {
@@ -502,7 +542,7 @@ fn install_zip_file(layout: &Layout, file: &mut fs::File, replace_loader: bool) 
                 }
                 dest
             }
-            "licenses" if !rest.as_os_str().is_empty() => layout.mods_dir.join("Kerosene").join("licenses").join(&rest),
+            "licenses" if !rest.as_os_str().is_empty() => hook_dir.join("Kerosene").join("licenses").join(&rest),
             _ => continue,
         };
         writer.write(entry, &dest)?;
@@ -522,13 +562,21 @@ pub fn install_from_zip(layout: &Layout, path: &Path, replace_loader: bool) -> R
 pub fn uninstall(layout: &Layout) -> Result<PathBuf> {
     let st = status(layout);
     ensure!(st.kerosene.is_some() || st.vice_hook, "Kerosene isn't installed for this engine");
+    let state = crate::modstore::read_state(&layout.root)?;
+    let needed: Vec<&str> = state.mods.values().filter(|m| m.needs.iter().any(|n| n == "kerosene")).map(|m| m.name.as_str()).collect();
+    ensure!(needed.is_empty(), "Kerosene is needed by {}. Remove those first, or switch Kerosene off instead", needed.join(", "));
     let mut writer = Writer::new(layout, "uninstalled");
-    if st.loader && st.vice_hook {
+    if st.loader && st.vice_hook && !state.hosted {
         writer.stash(&layout.loader())?;
         writer.stash(&layout.loader_off())?;
     }
-    for name in ["Kerosene.asi", "Kerosene.asi.off", "ViceHook.dll", "Kerosene"] {
-        writer.stash(&layout.mods_dir.join(name))?;
+    for name in ["Kerosene.asi", "Kerosene.asi.off", "Kerosene"] {
+        writer.stash(&layout.hook_dir().join(name))?;
+    }
+    // Its script hook stays while other mods run on it.
+    if !state.mods.values().any(|m| m.hooked) && !state.mods.contains_key("vicehook") {
+        writer.stash(&layout.mods_dir.join("ViceHook.dll"))?;
+        writer.stash(&layout.mods_dir.join("ViceHook.dll.off"))?;
     }
     Ok(writer.backup)
 }
@@ -543,50 +591,64 @@ fn plain_name(name: &str) -> Result<&str> {
     Ok(name)
 }
 
-/// Switches every mod on or off at once: the loader that loads them is `xinput1_4.dll`, kept
-/// as `xinput1_4.dll.off` while off (Kerosene, its script hook and the add-ons stay put).
+/// Whether mods load at all.
+pub fn mods_on(layout: &Layout) -> bool {
+    // (Hotwire up to 0.8.3 only renamed the loader.)
+    !layout.off_marker().is_file() && (layout.loader().is_file() || !layout.loader_off().is_file())
+}
+
+/// Switches every mod on or off at once. The marker makes the launcher start the game with
+/// `LARP_NO_MODS=1`, since the engine loads the mods folder itself; the loader DLL (Kerosene's or
+/// VISE's `xinput1_4.dll`) is kept as `xinput1_4.dll.off` meanwhile. Nothing else moves.
 pub fn set_mods_on(layout: &Layout, on: bool) -> Result<()> {
-    let (dll, off) = (layout.loader(), layout.loader_off());
+    let (dll, off, marker) = (layout.loader(), layout.loader_off(), layout.off_marker());
     if on {
         if dll.is_file() {
             // Both: the plain one is newer (an install while off); the old copy goes.
             if off.is_file() {
                 fs::remove_file(&off).with_context(|| format!("Removing {}", off.display()))?;
             }
-            return Ok(());
+        } else if off.is_file() {
+            fs::rename(&off, &dll).with_context(|| format!("Renaming {}", off.display()))?;
         }
-        ensure!(off.is_file(), "There's no mod loader to switch on; install Kerosene first");
-        fs::rename(&off, &dll).with_context(|| format!("Renaming {}", off.display()))
-    } else {
-        if !dll.is_file() {
-            return Ok(());
+        if marker.is_file() {
+            fs::remove_file(&marker).with_context(|| format!("Removing {}", marker.display()))?;
         }
+        return Ok(());
+    }
+    if dll.is_file() {
         if off.is_file() {
             fs::remove_file(&off).with_context(|| format!("Removing {}", off.display()))?;
         }
-        fs::rename(&dll, &off).with_context(|| format!("Renaming {}", dll.display()))
+        fs::rename(&dll, &off).with_context(|| format!("Renaming {}", dll.display()))?;
     }
+    fs::write(&marker, "Hotwire: every mod is switched off (Mods, All mods). Hotwire removes this file when you switch them on.\r\n")
+        .with_context(|| format!("Writing {}", marker.display()))
 }
 
 /// An install puts the files back on: a switched-off Kerosene or loader is switched on first,
 /// so the new files don't land beside an `.off` copy.
 fn switch_on_for_install(layout: &Layout) -> Result<()> {
-    let asi = layout.mods_dir.join("Kerosene.asi");
-    let asi_off = layout.mods_dir.join("Kerosene.asi.off");
+    let asi = layout.hook_dir().join("Kerosene.asi");
+    let asi_off = layout.hook_dir().join("Kerosene.asi.off");
     if asi_off.is_file() && !asi.exists() {
         fs::rename(&asi_off, &asi).with_context(|| format!("Renaming {}", asi_off.display()))?;
     }
-    if layout.loader_off().is_file() {
-        set_mods_on(layout, true)?;
-    }
-    Ok(())
+    set_mods_on(layout, true)
+}
+
+/// The folder a plain add-on is in (`mods`, or `plugins` while VISE runs it).
+fn dir_of(layout: &Layout, name: &str) -> PathBuf {
+    let hook = layout.hook_dir();
+    if hook.join(name).exists() || hook.join(format!("{name}.off")).exists() { hook } else { layout.mods_dir.clone() }
 }
 
 pub fn set_enabled(layout: &Layout, name: &str, enabled: bool) -> Result<()> {
     let name = plain_name(name)?;
     ensure!(name.to_ascii_lowercase().ends_with(".asi"), "Only .asi add-ons can be switched on and off");
-    let on = layout.mods_dir.join(name);
-    let off = layout.mods_dir.join(format!("{name}.off"));
+    let dir = dir_of(layout, name);
+    let on = dir.join(name);
+    let off = dir.join(format!("{name}.off"));
     let (from, to) = if enabled { (off, on) } else { (on, off) };
     if !from.exists() {
         return Ok(());
@@ -599,115 +661,60 @@ pub fn remove(layout: &Layout, name: &str) -> Result<()> {
     let name = plain_name(name)?;
     ensure!(!CORE_FILES.iter().any(|c| c.eq_ignore_ascii_case(name)), "Uninstall Kerosene instead");
     let mut writer = Writer::new(layout, "removed");
-    for path in [layout.mods_dir.join(name), layout.mods_dir.join(format!("{name}.off"))] {
+    let dir = dir_of(layout, name);
+    for path in [dir.join(name), dir.join(format!("{name}.off"))] {
         writer.stash(&path)?;
     }
     ensure!(writer.backed_up, "{name} isn't in the mods folder");
     Ok(())
 }
 
-/// Imports `.asi` files and `.zip` files that contain them into the mods folder. A Kerosene release
-/// zip is installed as Kerosene. Returns what was added.
-pub fn import(layout: &Layout, files: &[PathBuf], replace_loader: bool) -> Result<Vec<String>> {
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportResult {
+    pub added: Vec<String>,
+    /// Helpers (list ids) the new mods need that aren't there yet.
+    pub missing: Vec<String>,
+    /// Programs that came with a mod and were left out.
+    pub programs: Vec<String>,
+}
+
+/// Installs mods from files the player picked. A Kerosene release zip is installed as Kerosene;
+/// everything else goes through the mod store, which works out where its files belong.
+pub fn import(layout: &Layout, files: &[PathBuf], replace_loader: bool) -> Result<ImportResult> {
     ensure!(!files.is_empty(), "Pick at least one file");
-    let mut added = Vec::new();
+    let mut out = ImportResult::default();
     for path in files {
         let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         let shown = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        ensure!(path.is_file(), "{} isn't a file", path.display());
         match ext.as_str() {
-            "asi" => {
+            "asi" | "dll" | "luau" | "zip" => {
                 ensure!(!CORE_FILES.iter().any(|c| c.eq_ignore_ascii_case(&shown)), "To install or update Kerosene itself, use its Install button or its release zip");
-                ensure!(path.is_file(), "{} isn't a file", path.display());
-                let mut writer = Writer::new(layout, "replaced");
-                writer.write(fs::File::open(path)?, &layout.mods_dir.join(&shown))?;
-                // An add-on's data folder next to it (Foo.asi + Foo\) comes along.
-                if let (Some(stem), Some(parent)) = (path.file_stem(), path.parent()) {
-                    let folder = parent.join(stem);
-                    if folder.is_dir() {
-                        copy_dir(&mut writer, &folder, &layout.mods_dir.join(stem), 0)?;
+                if ext == "zip" {
+                    let mut file = fs::File::open(path).with_context(|| format!("Opening {}", path.display()))?;
+                    let mut archive = ZipArchive::new(&mut file).with_context(|| format!("{shown} isn't a zip Hotwire can open"))?;
+                    if is_kerosene_zip(&mut archive) {
+                        drop(archive);
+                        let version = install_zip_file(layout, &mut file, replace_loader)?;
+                        out.added.push(format!("Kerosene {version}"));
+                        continue;
                     }
                 }
-                added.push(shown);
-            }
-            "zip" => {
-                let mut file = fs::File::open(path).with_context(|| format!("Opening {}", path.display()))?;
-                ensure!(file.metadata()?.len() <= MAX_ZIP, "{shown} is too big for a mod");
-                let mut archive = ZipArchive::new(&mut file).with_context(|| format!("{shown} isn't a zip Hotwire can open"))?;
-                if is_kerosene_zip(&mut archive) {
-                    drop(archive);
-                    let version = install_zip_file(layout, &mut file, replace_loader)?;
-                    added.push(format!("Kerosene {version}"));
-                } else {
-                    added.extend(import_addon_zip(layout, &mut archive, &shown)?);
+                let one = crate::modstore::Store::new(layout).import(path).with_context(|| format!("Installing {shown}"))?;
+                out.added.push(one.name);
+                out.programs.extend(one.programs);
+                for need in one.missing {
+                    if !out.missing.contains(&need) {
+                        out.missing.push(need);
+                    }
                 }
             }
-            _ => bail!("{shown}: Hotwire installs .asi mods and .zip files that contain them"),
+            "7z" | "rar" => bail!("{shown}: Hotwire can't open .{ext} files. Unpack it, zip the folder (right-click, Compress to ZIP file) and drop that here"),
+            _ => bail!("{shown}: Hotwire installs .zip, .asi, .dll and .luau mods"),
         }
     }
-    Ok(added)
-}
-
-fn copy_dir(writer: &mut Writer, from: &Path, to: &Path, depth: usize) -> Result<()> {
-    ensure!(depth < 8, "That mod's folder is nested too deep");
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        let dest = to.join(entry.file_name());
-        if kind.is_dir() {
-            copy_dir(writer, &entry.path(), &dest, depth + 1)?;
-        } else if kind.is_file() {
-            writer.write(fs::File::open(entry.path())?, &dest)?;
-        }
-    }
-    Ok(())
-}
-
-/// Finds the folder in the zip that holds the mod's .asi files (a `mods/` folder when there is one,
-/// else the shallowest folder with an .asi) and unpacks that folder into the mods folder.
-fn import_addon_zip<R: Read + Seek>(layout: &Layout, archive: &mut ZipArchive<R>, shown: &str) -> Result<Vec<String>> {
-    ensure!(archive.len() <= MAX_ENTRIES, "{shown} has too many files");
-    let names: Vec<PathBuf> = (0..archive.len())
-        .filter_map(|i| archive.by_index(i).ok().filter(|e| !e.is_dir()).and_then(|e| clean_rel(e.name())))
-        .collect();
-    let is_asi = |p: &Path| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("asi"));
-    let mods_root = names.iter().find_map(|p| {
-        let comps: Vec<_> = p.components().collect();
-        comps.iter().position(|c| c.as_os_str().eq_ignore_ascii_case("mods")).map(|i| comps[..=i].iter().collect::<PathBuf>())
-    });
-    let base = match mods_root {
-        Some(root) if names.iter().any(|p| p.starts_with(&root) && is_asi(p)) => root,
-        _ => names
-            .iter()
-            .filter(|p| is_asi(p))
-            .min_by_key(|p| p.components().count())
-            .map(|p| p.parent().map(Path::to_owned).unwrap_or_default())
-            .with_context(|| format!("{shown} has no .asi mod in it"))?,
-    };
-    let mut writer = Writer::new(layout, "replaced");
-    let mut added = Vec::new();
-    for i in 0..archive.len() {
-        let entry = archive.by_index(i)?;
-        if entry.is_dir() {
-            continue;
-        }
-        let Some(rel) = clean_rel(entry.name()) else { continue };
-        let Ok(inner) = rel.strip_prefix(&base) else { continue };
-        if inner.as_os_str().is_empty() {
-            continue;
-        }
-        let top = inner.components().next().map(|c| c.as_os_str().to_string_lossy().into_owned()).unwrap_or_default();
-        // Never let an add-on overwrite Kerosene's own files or its folder.
-        if CORE_FILES.iter().any(|c| c.eq_ignore_ascii_case(&top)) || top.eq_ignore_ascii_case("Kerosene") {
-            continue;
-        }
-        let inner = inner.to_owned();
-        if inner.components().count() == 1 && is_asi(&inner) {
-            added.push(top.clone());
-        }
-        writer.write(entry, &layout.mods_dir.join(&inner))?;
-    }
-    ensure!(!added.is_empty(), "{shown} has no .asi mod Hotwire could install");
-    Ok(added)
+    Ok(out)
 }
 
 /// Kerosene's extra hotkeys (clean screen, Ghost Observer, noclip, first person). Hotwire leaves them unbound by
@@ -726,10 +733,10 @@ const KEROSENE_CLEARED_MARK: &str = ".hotwire-hotkeys-cleared";
 /// (missing, empty or `auto`), and once clears the ones Hotwire 0.5 filled in. Keys the user picked in Kerosene are
 /// kept. Nothing happens without Kerosene. True when the file changed.
 pub fn kerosene_hotkeys(layout: &Layout) -> Result<bool> {
-    if !layout.mods_dir.join("Kerosene.asi").is_file() {
+    if !layout.hook_dir().join("Kerosene.asi").is_file() {
         return Ok(false);
     }
-    let dir = layout.mods_dir.join("Kerosene");
+    let dir = layout.hook_dir().join("Kerosene");
     let file = dir.join("settings.ini");
     let mark = dir.join(KEROSENE_CLEARED_MARK);
     let text = fs::read_to_string(&file).unwrap_or_default();
@@ -817,6 +824,13 @@ mod tests {
         assert!(layout.loader_off().is_file() && !layout.loader().exists());
         set_mods_on(&layout, true).unwrap();
         assert!(status(&layout).mods_on);
+        // The engine loads the mods folder itself, so the switch works without a loader DLL too.
+        fs::remove_file(layout.loader()).unwrap();
+        set_mods_on(&layout, false).unwrap();
+        assert!(!mods_on(&layout));
+        set_mods_on(&layout, true).unwrap();
+        assert!(mods_on(&layout));
+        fs::write(layout.loader(), b"loader").unwrap();
         // Kerosene (the mod menu) off on its own.
         set_enabled(&layout, "Kerosene.asi", false).unwrap();
         let st = status(&layout);
@@ -943,10 +957,19 @@ mod tests {
         ]);
         let picked = dir.path().join("MyAddon.zip");
         fs::copy(zip.path(), &picked).unwrap();
-        let added = import(&layout, &[picked], false).unwrap();
-        assert_eq!(added, vec!["MyAddon.asi"]);
+        let done = import(&layout, &[picked], false).unwrap();
+        assert_eq!(done.added, vec!["MyAddon"]);
+        assert!(layout.mods_dir.join("MyAddon.asi").is_file());
         assert!(layout.mods_dir.join("MyAddon").join("data.ini").is_file());
         assert!(!layout.mods_dir.join("Kerosene.asi").exists());
+        // It's in the mod store, so it isn't listed twice; one the player put there by hand is.
+        assert!(status(&layout).addons.is_empty());
+        fs::write(layout.mods_dir.join("MyAddon2.asi"), "by hand").unwrap();
+        assert_eq!(status(&layout).addons.len(), 1);
+        fs::remove_file(layout.mods_dir.join("MyAddon2.asi")).unwrap();
+        crate::modstore::Store::new(&layout).remove("file-myaddon").unwrap();
+        assert!(!layout.mods_dir.join("MyAddon").exists());
+        fs::write(layout.mods_dir.join("MyAddon.asi"), "by hand").unwrap();
         set_enabled(&layout, "MyAddon.asi", false).unwrap();
         assert!(!status(&layout).addons[0].enabled);
         set_enabled(&layout, "MyAddon.asi", true).unwrap();

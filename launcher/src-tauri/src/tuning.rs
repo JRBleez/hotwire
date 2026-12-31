@@ -22,6 +22,8 @@ pub struct Machine {
     pub threads: usize,
     /// An NVIDIA card.
     pub nvidia: bool,
+    /// An Intel card.
+    pub intel: bool,
     /// The RTX series (20, 30, 40, 50) read from the card's name.
     pub rtx: Option<u32>,
 }
@@ -85,6 +87,7 @@ pub fn machine() -> Machine {
     Machine {
         rtx: rtx_series(&facts.gpu),
         nvidia: facts.vendor == 0x10de,
+        intel: facts.vendor == 0x8086,
         gpu: facts.gpu,
         vram_gb: facts.vram_gb,
         ram_gb: facts.ram_gb,
@@ -272,7 +275,7 @@ mod tests {
     use super::*;
 
     fn card(name: &str, vram_gb: f64) -> Machine {
-        Machine { gpu: name.into(), vram_gb, ram_gb: 32.0, cpu: "Intel(R) Core(TM) i5-13500".into(), threads: 20, nvidia: true, rtx: rtx_series(name) }
+        Machine { gpu: name.into(), vram_gb, ram_gb: 32.0, cpu: "Intel(R) Core(TM) i5-13500".into(), threads: 20, nvidia: true, intel: false, rtx: rtx_series(name) }
     }
 
     fn values(pairs: &[(&str, &str)]) -> Values {

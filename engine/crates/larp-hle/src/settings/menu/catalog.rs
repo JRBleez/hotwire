@@ -541,7 +541,7 @@ options! {
     EXPERIMENTAL("Experimental") {
         "neural_rendering" => row("Neural Rendering",
             "DLSS 5 lighting for RTX GPUs. Needs Windows and an upscaler. Uses a lot of GPU power and VRAM. \
-             Download its files on the launcher's Mods & DLLs page first."),
+             Put NVIDIA's nvngx_dlssnr.dll in the engine's dlss folder first."),
         "neural_rendering_scale" => row("Neural Rendering resolution",
             "Lower values reduce GPU work and soften fine detail. Your display resolution stays the same.")
             .slider().when(|v| v("neural_rendering") > 0.0),

@@ -13,9 +13,11 @@ mod crashes;
 mod displays;
 mod layouts;
 mod engines;
+mod enhance;
 mod hotwire_update;
 mod hardware;
 mod mods;
+mod modstore;
 mod next;
 mod pcsetup;
 mod tuning;
@@ -317,7 +319,7 @@ async fn kerosene_uninstall(state: State<'_, Launcher>, config: Config) -> Reply
 }
 
 #[tauri::command]
-async fn mods_import(state: State<'_, Launcher>, config: Config, files: Vec<PathBuf>, replace_loader: bool) -> Reply<Vec<String>> {
+async fn mods_import(state: State<'_, Launcher>, config: Config, files: Vec<PathBuf>, replace_loader: bool) -> Reply<mods::ImportResult> {
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || reply(mod_operation(&state, &config, |layout| mods::import(layout, &files, replace_loader))))
         .await
@@ -338,6 +340,104 @@ fn mods_set_on(state: State<'_, Launcher>, config: Config, on: bool) -> Reply<()
 #[tauri::command]
 fn mod_remove(state: State<'_, Launcher>, config: Config, name: String) -> Reply<()> {
     reply(mod_operation(&state, &config, |layout| mods::remove(layout, &name)))
+}
+
+/// Runs `job` off the UI thread and turns its error into text.
+async fn off_thread<T: Send + 'static>(job: impl FnOnce() -> Result<T> + Send + 'static) -> Reply<T> {
+    async_runtime::spawn_blocking(move || reply(job())).await.map_err(|error| error.to_string())?
+}
+
+/// Hotwire: the mod list for the mod browser (signed, kept for an hour).
+#[tauri::command]
+async fn store_list(state: State<'_, Launcher>, fresh: bool) -> Reply<Vec<modstore::Card>> {
+    let cache = state.base.join("cache");
+    off_thread(move || {
+        let list = modstore::load_list(&cache, fresh)?;
+        Ok(modstore::cards(&list, &modstore::load_reports(&cache)))
+    })
+    .await
+}
+
+/// Hotwire: what the mod browser installed, with updates when the list can be read.
+#[tauri::command]
+async fn store_installed(state: State<'_, Launcher>, config: Config) -> Reply<Vec<modstore::InstalledView>> {
+    let cache = state.base.join("cache");
+    off_thread(move || {
+        let layout = mods::Layout::for_config(&config)?;
+        let installed = !modstore::read_state(&layout.root)?.mods.is_empty();
+        let list = if installed { modstore::load_list(&cache, false).ok() } else { None };
+        modstore::Store::new(&layout).view(list.as_ref())
+    })
+    .await
+}
+
+/// Hotwire: what installing these mods takes, before anything is downloaded.
+#[tauri::command]
+async fn store_plan(state: State<'_, Launcher>, config: Config, ids: Vec<String>) -> Reply<modstore::Plan> {
+    let cache = state.base.join("cache");
+    off_thread(move || {
+        let layout = mods::Layout::for_config(&config)?;
+        modstore::Store::new(&layout).plan(&modstore::load_list(&cache, false)?, &ids)
+    })
+    .await
+}
+
+/// Hotwire: installs (or updates) mods with what they need.
+#[tauri::command]
+async fn store_install(app: AppHandle, state: State<'_, Launcher>, config: Config, ids: Vec<String>) -> Reply<modstore::Outcome> {
+    let cache = state.base.join("cache");
+    let state = state.inner().clone();
+    off_thread(move || {
+        mod_operation(&state, &config, |layout| {
+            let list = modstore::load_list(&cache, false)?;
+            let tell = |message: &str, bytes: u64, total: Option<u64>| mods::progress(&app, message, bytes, total);
+            let kerosene = || mods::install_latest(&app, layout, true).map(drop);
+            modstore::Store::new(layout).install(&list, &ids, &tell, &kerosene)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn store_set_enabled(state: State<'_, Launcher>, config: Config, id: String, enabled: bool) -> Reply<()> {
+    let state = state.inner().clone();
+    off_thread(move || mod_operation(&state, &config, |layout| modstore::Store::new(layout).set_enabled(&id, enabled))).await
+}
+
+#[tauri::command]
+async fn store_remove(state: State<'_, Launcher>, config: Config, id: String) -> Reply<()> {
+    let state = state.inner().clone();
+    off_thread(move || mod_operation(&state, &config, |layout| modstore::Store::new(layout).remove(&id))).await
+}
+
+/// Hotwire: the starter packs.
+#[tauri::command]
+fn store_packs() -> Vec<modstore::Pack> {
+    modstore::packs()
+}
+
+/// Hotwire: a pack from a code someone shared, and how many of its mods aren't in the list.
+#[tauri::command]
+fn store_read_code(code: String) -> Reply<(modstore::Pack, usize)> {
+    reply(modstore::read_code(&code))
+}
+
+#[tauri::command]
+fn store_share_code(config: Config, name: String) -> Reply<String> {
+    reply(mods::Layout::for_config(&config).and_then(|layout| modstore::Store::new(&layout).share_code(&name)))
+}
+
+/// Hotwire: opens a mod's own page. Only pages named in the signed list, by the mod's id.
+#[tauri::command]
+async fn store_open_page(state: State<'_, Launcher>, id: String) -> Reply<()> {
+    let cache = state.base.join("cache");
+    off_thread(move || {
+        let list = modstore::load_list(&cache, false)?;
+        let page = &list.get(&id).context("That mod isn't in the list")?.homepage;
+        ensure!(page.starts_with("https://") && !page.contains(['"', ' ', '\'', '<', '>', '&', '%']), "That mod's page has an address Hotwire won't open");
+        open_url(page)
+    })
+    .await
 }
 
 /// Hotwire: suggested paths for an engine, from where its program is (an empty path for
@@ -562,16 +662,6 @@ fn stop_process(state: State<'_, Launcher>) -> Reply<()> {
     reply(state.runner.stop())
 }
 
-#[tauri::command]
-async fn runtime_status(larp_exe: PathBuf) -> Reply<Vec<runtimes::Status>> {
-    async_runtime::spawn_blocking(move || {
-        let root = process::runtime_dir(&larp_exe).ok();
-        runtimes::list(root.as_deref())
-    })
-    .await
-    .map_err(|error| error.to_string())
-}
-
 fn runtime_operation(
     state: &Launcher,
     exe: &Path,
@@ -583,7 +673,7 @@ fn runtime_operation(
         .map_err(|_| anyhow::anyhow!("An installation is already in progress"))?;
     ensure!(
         !state.runner.busy(),
-        "Close the game first, then install"
+        "Close the game first, then try again"
     );
     let root = process::runtime_dir(exe)?;
     action(&root)?;
@@ -605,6 +695,24 @@ async fn install_runtimes(
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+/// Hotwire: the Enhancements page: each file set, what it's for on this PC and whether it's in use.
+#[tauri::command]
+async fn enhancements(config: Config, values: settings::Values) -> Reply<enhance::Enhancements> {
+    async_runtime::spawn_blocking(move || {
+        let root = process::runtime_dir(&config.paths.larp_exe).ok();
+        enhance::list(root.as_deref(), &tuning::machine(), &values, &config.launch)
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+/// Hotwire: takes an enhancement's files away.
+#[tauri::command]
+async fn remove_runtime(state: State<'_, Launcher>, larp_exe: PathBuf, id: String) -> Reply<()> {
+    let state = state.inner().clone();
+    off_thread(move || runtime_operation(&state, &larp_exe, |root| runtimes::remove(root, &id)).map(drop)).await
 }
 
 #[tauri::command]
@@ -653,6 +761,9 @@ const COMMUNITY_LINKS: &[(&str, &str)] = &[
     ("credit-mfg", "https://github.com/dashdogy/MFG-Unlocker"),
     ("credit-tequila", "https://github.com/recompdev/tequila"),
     ("credit-kerosene", "https://kerosene.gg/"),
+    ("credit-portwatch", "https://portwatch-vi.xyz/mods/"),
+    ("credit-aviary", "https://github.com/CrumbleCode/aVIary-registry"),
+    ("credit-vise", "https://github.com/letilav0/VISE"),
 ];
 
 /// The folder `vodka.exe` runs from (its runtimes, the MFG ini), or the
@@ -780,16 +891,17 @@ fn open_link(name: String) -> Reply<()> {
             .find(|(key, _)| *key == name)
             .map(|(_, url)| *url)
             .context("Unknown link")?;
-        let explorer = std::env::var_os("WINDIR")
-            .map(PathBuf::from)
-            .context("The Windows folder could not be located")?
-            .join("explorer.exe");
-        process::command(explorer)
-            .arg(url)
-            .spawn()
-            .context("Opening the link in your browser")?;
-        Ok(())
+        open_url(url)
     })())
+}
+
+fn open_url(url: &str) -> Result<()> {
+    let explorer = std::env::var_os("WINDIR")
+        .map(PathBuf::from)
+        .context("The Windows folder could not be located")?
+        .join("explorer.exe");
+    process::command(explorer).arg(url).spawn().context("Opening the link in your browser")?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -905,9 +1017,10 @@ fn main() {
             reset_bindings,
             start_process,
             stop_process,
-            runtime_status,
             install_runtimes,
             import_runtime,
+            enhancements,
+            remove_runtime,
             engine_installed,
             open_release_page,
             open_logs,
@@ -929,6 +1042,16 @@ fn main() {
             mod_set_enabled,
             mods_set_on,
             mod_remove,
+            store_list,
+            store_installed,
+            store_plan,
+            store_install,
+            store_set_enabled,
+            store_remove,
+            store_packs,
+            store_read_code,
+            store_share_code,
+            store_open_page,
             hotwire_update_check,
             hotwire_update_install,
             hotwire_versions,

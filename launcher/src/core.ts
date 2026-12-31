@@ -11,7 +11,6 @@ import type {
   EngineId,
   Hardware,
   LogLine,
-  Package,
   Paths,
   ProcessStatus,
   RuntimeProgress,
@@ -20,7 +19,7 @@ import type {
   Values,
 } from './types'
 
-export type PageId = 'play' | 'settings' | 'controls' | 'saves' | 'mods' | 'updates' | 'tools' | 'credits'
+export type PageId = 'play' | 'settings' | 'controls' | 'saves' | 'enhancements' | 'mods' | 'updates' | 'tools' | 'credits'
 
 export interface PathState {
   ok: boolean
@@ -43,7 +42,6 @@ export const S = {
   startedAt: null as number | null,
   paths: {} as Partial<Record<keyof Paths, PathState>>,
   ready: false,
-  packages: [] as Package[],
   runtimeProgress: undefined as RuntimeProgress | undefined,
   checks: [] as SetupCheck[],
   /** Hotwire: Recommended for this PC (Tools). */
@@ -393,6 +391,7 @@ export const icons = {
   keyboard: svg('<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>'),
   save: svg('<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>'),
   puzzle: svg('<path d="M19.4 13.6a2.3 2.3 0 1 0 0-3.2V7a1 1 0 0 0-1-1h-3.4a2.3 2.3 0 1 0-3.2 0H8.4a1 1 0 0 0-1 1v3.4a2.3 2.3 0 1 1 0 3.2V17a1 1 0 0 0 1 1h3.4a2.3 2.3 0 1 1 3.2 0h3.4a1 1 0 0 0 1-1z"/>'),
+  sparkles: svg('<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15v5M16.5 17.5h5M5 3v3M3.5 4.5h3"/>'),
   refresh: svg('<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/>'),
   wrench: svg('<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/>'),
   bug: svg('<rect x="8" y="6" width="8" height="14" rx="4"/><path d="M9 6a3 3 0 0 1 6 0M3 13h5M16 13h5M4 8l4 2M20 8l-4 2M4 19l4-2M20 19l-4-2M12 10v10"/>'),

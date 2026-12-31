@@ -478,6 +478,10 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         child.env("LARP_MNK_BINDINGS", bindings);
     }
     child.env("LARP_OVERLAY_THEME", overlay_theme_env(&config.theme, &config.menu_accent));
+    // Hotwire: every mod switched off. The engine loads the mods folder itself, so a renamed loader isn't enough.
+    if crate::mods::Layout::for_config(config).is_ok_and(|layout| !crate::mods::mods_on(&layout)) {
+        child.env("LARP_NO_MODS", "1");
+    }
 
     let launch = &config.launch;
     let saved_settings = crate::settings::load(&paths.data_dir).unwrap_or_default();
@@ -1474,6 +1478,31 @@ mod tests {
         for key in &set {
             assert!(is_managed_larp_env(key), "{key} is set by prepare_command but not managed");
         }
+    }
+
+    /// Hotwire: "All mods" off reaches the engine, which loads the mods folder by itself.
+    #[test]
+    fn all_mods_off_starts_without_mods() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().canonicalize().unwrap();
+        fs::write(root.join("hotwire-core.exe"), b"engine").unwrap();
+        fs::write(root.join("game_scarlett_master.exe"), b"game").unwrap();
+        fs::create_dir_all(root.join("shader-replace")).unwrap();
+        let mut config = Config::default();
+        config.paths.larp_exe = root.join("hotwire-core.exe");
+        config.paths.game_dir = root.clone();
+        config.paths.data_dir = root.clone();
+        config.paths.cache_dir = root.clone();
+        let layout = crate::mods::Layout::for_config(&config).unwrap();
+        let no_mods = |config: &Config| {
+            let child = prepare_command(config, &root, Kind::Play).unwrap();
+            child.get_envs().any(|(key, value)| key == "LARP_NO_MODS" && value.is_some())
+        };
+        assert!(!no_mods(&config));
+        crate::mods::set_mods_on(&layout, false).unwrap();
+        assert!(no_mods(&config));
+        crate::mods::set_mods_on(&layout, true).unwrap();
+        assert!(!no_mods(&config));
     }
 
     #[test]

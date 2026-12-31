@@ -94,6 +94,8 @@ export interface Config {
   includeTestBuilds?: boolean
   /** Hotwire: the graphics card the settings were last tuned for (Recommended for this PC). */
   tunedFor?: string
+  /** Hotwire: the graphics card the Enhancements question was answered on. */
+  enhancedFor?: string
   nvHeapDismissed?: boolean
   lastSeenVersion?: string
   /** Hotwire: Easy mode (fewer pages, plain words) rather than Advanced. New installs start in Easy. */
@@ -200,6 +202,25 @@ export interface Package {
   status: 'Verified' | 'Installed' | 'Missing'
   missing: string[]
   mismatched: string[]
+}
+
+/** Hotwire: a set of files and what it's for on this PC (enhance.rs). */
+export interface Enhancement extends Package {
+  name: string
+  about: string
+  level: 'needed' | 'recommended' | 'optional' | 'unsuited'
+  why: string
+  /** The setting that uses it now. */
+  usedBy: string | null
+  without: string
+  turnOn: string
+  switch: 'useMfgUnlocker' | 'dlssInt8' | null
+  download: number
+}
+
+export interface Enhancements {
+  gpu: string
+  items: Enhancement[]
 }
 
 export interface RuntimeProgress {
@@ -374,6 +395,90 @@ export interface ModsStatus {
   loader: boolean
   foreignLoader: boolean
   addons: ModAddon[]
+}
+
+/** mods.rs ImportResult */
+export interface ModImport {
+  added: string[]
+  missing: string[]
+  programs: string[]
+}
+
+/** Players who tried a mod, and how many of them say it works. */
+export interface ModTally {
+  works: number
+  of: number
+}
+
+/** modstore.rs Card: a mod in the mod browser. */
+export interface ModCard {
+  id: string
+  name: string
+  author: string
+  homepage: string
+  license: string
+  category: string[]
+  summary: string
+  description: string
+  howTo: string
+  image: string | null
+  version: string
+  released: string
+  bytes: number
+  downloads: number
+  stars: number
+  status: string
+  /** PortWatch's testers: on engines like Hotwire's, and on every engine. */
+  report: { near: ModTally, all: ModTally } | null
+  needs: string[]
+  hotkeys: string[]
+  /** Why it has to be installed from its own page. */
+  byHand: string | null
+  /** It changes the keyboard and mouse controls too. */
+  controls: boolean
+  helper: boolean
+}
+
+export interface NamedMod {
+  id: string
+  name: string
+}
+
+export interface InstalledMod {
+  id: string
+  name: string
+  author: string
+  version: string
+  enabled: boolean
+  ownFile: boolean
+  waiting: boolean
+  helper: boolean
+  update: string | null
+  missing: NamedMod[]
+}
+
+export interface SkippedMod extends NamedMod {
+  why: string
+}
+
+export interface ModPlan {
+  names: NamedMod[]
+  switchOff: NamedMod[]
+  skipped: SkippedMod[]
+  bytes: number
+  kerosene: boolean
+}
+
+export interface ModOutcome {
+  installed: string[]
+  switchedOff: string[]
+  failed: SkippedMod[]
+}
+
+export interface ModPack {
+  name: string
+  about: string
+  mods: string[]
 }
 
 export interface KeroseneRelease {
