@@ -234,3 +234,25 @@ function askWhich(items: Enhancement[], gpu: string): Promise<string[]> {
     go.focus()
   })
 }
+
+/* ---------------------------------------------------------------- the Couch layout (couch.ts) */
+
+export interface CouchEnhancement { id: string, name: string, level: string, state: string, good: boolean, about: string, note: string, canInstall: boolean, canRemove: boolean, repair: boolean }
+
+/** The files worth showing for this PC, needed ones first; `undefined` until they're read. */
+export function couchEnhancements(): { gpu: string, todo: number, items: CouchEnhancement[], failed: string } | undefined {
+  if (!found) return failed ? { gpu: '', todo: 0, items: [], failed } : undefined
+  const order: Enhancement['level'][] = ['needed', 'recommended', 'optional']
+  const items = found.items.filter(e => e.level !== 'unsuited').sort((a, b) => order.indexOf(a.level) - order.indexOf(b.level)).map(e => {
+    const p = busy === e.id && S.runtimeProgress?.id === e.id ? S.runtimeProgress : undefined
+    return {
+      id: e.id, name: e.name, level: LEVELS[e.level][1],
+      state: busy === e.id ? (p?.total ? `${Math.round((p.bytes / p.total) * 100)}%` : 'Working...') : e.status === 'Verified' ? 'Installed' : e.status === 'Installed' ? 'Different version' : lacking(e) ? 'Missing' : 'Not installed',
+      good: e.status === 'Verified', about: e.about,
+      note: missing(e) ? `${e.why} ${mb(e.download)} to download.` : e.usedBy ? 'In use now.' : 'None of your settings use it now.',
+      canInstall: missing(e), repair: e.status === 'Installed', canRemove: !missing(e) && e.level !== 'needed',
+    }
+  })
+  return { gpu: found.gpu.replace(/^NVIDIA GeForce /, ''), todo: found.items.filter(e => missing(e) && (wanted(e) || lacking(e))).length, items, failed }
+}
+export const enhancementsLocked = locked

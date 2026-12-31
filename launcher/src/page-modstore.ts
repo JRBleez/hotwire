@@ -186,18 +186,18 @@ export function renderInstalled(dis: string): string {
   return tools + rows
 }
 
-function matches(): ModCard[] {
-  const words = search.toLowerCase().split(/\s+/).filter(Boolean)
+function matches(text = search, category_ = category, order: Sort = sort): ModCard[] {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean)
   const list = (cards ?? []).filter(c => {
-    if (category && !c.category.includes(category)) return false
+    if (category_ && !c.category.includes(category_)) return false
     if (!words.length) return true
-    const text = `${c.name} ${c.author} ${c.summary} ${c.category.join(' ')}`.toLowerCase()
-    return words.every(w => text.includes(w))
+    const all = `${c.name} ${c.author} ${c.summary} ${c.category.join(' ')}`.toLowerCase()
+    return words.every(w => all.includes(w))
   })
   const rank = (c: ModCard) => ['works', 'elsewhere', '', 'mixed', 'broken-elsewhere', 'broken'].indexOf(verdict(c))
-  if (sort === 'works') list.sort((a, b) => rank(a) - rank(b) || (b.report?.near.of ?? 0) - (a.report?.near.of ?? 0) || b.downloads - a.downloads)
-  else if (sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name))
-  else if (sort === 'new') list.sort((a, b) => b.released.localeCompare(a.released) || b.downloads - a.downloads)
+  if (order === 'works') list.sort((a, b) => rank(a) - rank(b) || (b.report?.near.of ?? 0) - (a.report?.near.of ?? 0) || b.downloads - a.downloads)
+  else if (order === 'name') list.sort((a, b) => a.name.localeCompare(b.name))
+  else if (order === 'new') list.sort((a, b) => b.released.localeCompare(a.released) || b.downloads - a.downloads)
   else list.sort((a, b) => b.downloads - a.downloads)
   return list
 }
@@ -405,4 +405,71 @@ on.action['store-share'] = async () => {
   } catch (error) {
     notice(error, true)
   }
+}
+
+/* ---------------------------------------------------------------- the Couch layout (couch.ts) */
+
+export interface CouchMod {
+  id: string
+  name: string
+  by: string
+  about: string
+  image: string
+  /** Short state under the picture, and whether it's a good one. */
+  state: string
+  good: boolean
+  report: string
+  installed: boolean
+  enabled: boolean
+  update: boolean
+  byHand: boolean
+}
+
+export const modListState = (): { ready: boolean, error: string, total: number } => ({ ready: !!cards, error: listError, total: cards?.length ?? 0 })
+export const askModList = (): void => { if (!cards && !listAsked) void loadList() }
+
+function couchMod(c: ModCard): CouchMod {
+  const got = mine.find(m => m.id === c.id)
+  const inst = have(c.id)
+  const v = verdict(c)
+  return {
+    id: c.id, name: c.name,
+    by: [`by ${c.author}`, c.byHand ? '' : size(c.bytes), c.downloads ? `${count(c.downloads)} downloads` : ''].filter(Boolean).join(', '),
+    about: c.summary, image: c.image ?? '',
+    state: got?.update ? 'Update' : inst ? 'Installed' : v === 'works' ? 'Works' : v.startsWith('broken') ? 'Problems' : c.downloads ? `${count(c.downloads)} downloads` : '',
+    good: inst || v === 'works', report: reportText(c), installed: inst, enabled: got?.enabled ?? inst, update: !!got?.update, byHand: !!c.byHand,
+  }
+}
+
+/** The browser's list for some words, in the order asked for. */
+export const couchBrowse = (words: string, order: 'works' | 'popular' | 'new' | 'name'): CouchMod[] => matches(words, '', order).map(couchMod)
+
+/** What the browser or a picked file installed. */
+export function couchMine(): CouchMod[] {
+  return [...mine]
+    .sort((a, b) => Number(a.helper) - Number(b.helper) || a.name.localeCompare(b.name))
+    .map(m => {
+      const c = cards?.find(x => x.id === m.id)
+      return {
+        id: m.id, name: m.name,
+        by: [m.author ? `by ${m.author}` : '', m.ownFile ? 'from your own file' : m.version].filter(Boolean).join(', '),
+        about: m.id === FASTERMP ? 'Online play. In game, F8 opens the servers.' : c?.summary ?? (m.helper ? 'A helper other mods run on.' : ''),
+        image: c?.image ?? '',
+        state: m.update ? 'Update' : m.waiting ? 'In VISE' : m.enabled ? 'On' : 'Off', good: m.enabled && !m.update,
+        report: m.enabled && m.missing.length ? `Needs ${m.missing.map(n => n.name).join(', ')}.` : m.update ? `Version ${m.update} is out.` : '',
+        installed: true, enabled: m.enabled, update: !!m.update, byHand: m.waiting,
+      }
+    })
+}
+
+export const modImage = (id: string): string => cards?.find(c => c.id === id)?.image ?? ''
+
+/** The starter packs, with what's in them. */
+export function couchPacks(): { which: string, name: string, about: string, mods: string[], image: string, state: 'install' | 'more' | 'off' | 'done' }[] {
+  if (!packs.length) void invoke<ModPack[]>('store_packs').then(p => { packs = p; if (S.page === 'mods' && p.length) redraw() }).catch(() => undefined)
+  return packs.map((p, i) => {
+    const missing = p.mods.filter(id => !have(id)).length
+    const off = mine.some(m => p.mods.includes(m.id) && !m.enabled)
+    return { which: String(i), name: p.name, about: p.about, mods: p.mods.map(nameOf), image: p.mods.map(modImage).find(Boolean) ?? '', state: missing === p.mods.length ? 'install' : missing ? 'more' : off ? 'off' : 'done' }
+  })
 }

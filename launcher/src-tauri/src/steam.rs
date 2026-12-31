@@ -146,6 +146,29 @@ pub fn hand_off(args: &[OsString]) -> Option<i32> {
     Some(status.code().unwrap_or(0))
 }
 
+/// Whether Steam's Big Picture (or a Steam Deck) started Hotwire, for the Automatic layout: from
+/// the variables Steam gives what it starts, else from Big Picture's window being open.
+pub fn from_big_picture() -> bool {
+    big_picture_env(|name| std::env::var(name).ok())
+        || (std::env::args_os().any(|a| a == STEAM_ARG) && big_picture_window())
+}
+
+fn big_picture_env(get: impl Fn(&str) -> Option<String>) -> bool {
+    ["SteamTenfoot", "SteamGamepadUI", "SteamDeck"].iter().any(|name| get(name).is_some_and(|v| v == "1"))
+}
+
+/// Big Picture's window, by its title (English Steam; other languages rely on the variables).
+#[cfg(windows)]
+fn big_picture_window() -> bool {
+    use windows::{Win32::UI::WindowsAndMessaging::FindWindowW, core::{PCWSTR, w}};
+    unsafe { FindWindowW(PCWSTR::null(), w!("Steam Big Picture Mode")) }.is_ok()
+}
+
+#[cfg(not(windows))]
+fn big_picture_window() -> bool {
+    false
+}
+
 /* ---------------------------------------------------------- binary VDF */
 
 /// One value in Steam's binary VDF. Values Hotwire doesn't change are kept as their bytes.
@@ -893,6 +916,14 @@ mod tests {
         assert_eq!(users[1].1.as_deref(), Some("other \"quoted\""));
         let reg = "\r\nHKEY_CURRENT_USER\\Software\\Valve\\Steam\r\n    SteamPath    REG_SZ    c:/program files (x86)/steam\r\n\r\n";
         assert_eq!(reg_value(reg, "SteamPath").as_deref(), Some("c:/program files (x86)/steam"));
+    }
+
+    #[test]
+    fn big_picture_is_read_from_steams_variables() {
+        let env = |set: &'static [(&str, &str)]| move |name: &str| set.iter().find(|(k, _)| *k == name).map(|(_, v)| (*v).to_owned());
+        assert!(big_picture_env(env(&[("SteamTenfoot", "1")])));
+        assert!(big_picture_env(env(&[("SteamDeck", "1")])));
+        assert!(!big_picture_env(env(&[("SteamDeck", "0"), ("SteamAppId", "0")])), "plain Steam isn't Big Picture");
     }
 
     #[test]

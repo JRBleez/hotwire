@@ -279,3 +279,15 @@ on.toggle['mod-on'] = async (_t, value, name) => {
     await invoke('mod_set_enabled', { config: S.config, name, enabled: value === '1' })
   })
 }
+
+/** For the Couch layout: Kerosene, add-ons from the player's own files, and the switch for all mods. */
+export function couchOwnMods(): { kerosene: { version: string, on: boolean, update: string } | null, addons: { name: string, on: boolean, size: string }[], allOn: boolean, busy: string } {
+  const have = status?.kerosene
+  const prog = S.runtimeProgress
+  return {
+    kerosene: have ? { version: have, on: !!status?.keroseneOn, update: latest && (have === 'unknown' || newer(latest.version, have)) ? latest.version : '' } : null,
+    addons: (status?.addons ?? []).map(a => ({ name: a.name, on: a.enabled, size: size(a.bytes) })),
+    allOn: status?.modsOn !== false,
+    busy: busy && prog ? `${prog.message}${prog.total ? ` ${Math.round((prog.bytes / prog.total) * 100)}%` : ''}` : busy,
+  }
+}

@@ -428,3 +428,14 @@ export async function whatsNew(): Promise<void> {
   if (!notes || !log) return
   await notesDialog(`What's new in Hotwire ${version}`, notesHtml(log), buildChip(notes.test))
 }
+
+/** For the Couch layout (couch.ts). */
+export function couchUpdate(): { checking: boolean, installing: string, error: string, current: string, latest: string, available: boolean, blocked: string, notes: string } {
+  const p = hw.progress
+  return {
+    checking: hw.checking, error: hw.error ?? '',
+    installing: hw.installing ? (p ? `${p.message}${p.total ? ` ${Math.round((p.bytes / p.total) * 100)}%` : ''}` : 'Starting...') : '',
+    current: installedHotwire(), latest: hw.info?.latest ?? '', available: !!hw.info?.available, blocked: hw.info?.blocked ?? '',
+    notes: hw.info?.notes ? notesHtml(changeLog(hw.info.notes)) : '',
+  }
+}

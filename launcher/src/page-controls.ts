@@ -1198,3 +1198,14 @@ on.action['ctl-save'] = async () => {
   }
   redraw()
 }
+
+/* ---------- the Couch layout (couch.ts) ---------- */
+/** The key layouts to pick from. `pick` is the one shown, `current` the one in use (empty: your own keys). */
+export function couchLayouts(): { list: [string, string, string][], pick: string, current: string } {
+  const list: [string, string, string][] = [
+    ...(layouts?.stock ?? []).map((l): [string, string, string] => [`stock:${l.id}`, l.name, l.about]),
+    ...(layouts?.saved ?? []).map((n): [string, string, string] => [`saved:${n}`, n, 'One of your saved layouts.']),
+  ]
+  return { list, pick: layoutPick, current: layouts?.current ?? '' }
+}
+export const pickLayout = (which: string): void => { layoutPick = which }

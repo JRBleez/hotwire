@@ -23,8 +23,10 @@ import { forgetMods, importFiles, refreshMods, renderModsSection, setDragOver } 
 import { autoCheck, renderUpdates, updateChip, updatesBadge, whatsNew } from './page-updates'
 import { loadSteam, renderSteamSection } from './page-steam'
 import { loadCrashes, renderCrashSection, showCrash } from './page-crashes'
-import type { Bootstrap, DisplayInfo, EngineId, Hardware, LaunchOptions, LogLine, NvHeap, Paths, ProcessStatus, RuntimeProgress, PictureLevel, SaveSlot, SaveSource, SetupCheck, Snapshot, TuneChange, Tuning } from './types'
+import { closeCouch, closeDialog, couchOn, couchPad, initCouch, openCouch, renderCouch } from './couch'
+import type { Bootstrap, DisplayInfo, EngineId, Hardware, LaunchOptions, LayoutChoice, LogLine, NvHeap, Paths, ProcessStatus, RuntimeProgress, PictureLevel, SaveSlot, SaveSource, SetupCheck, Snapshot, TuneChange, Tuning } from './types'
 import './ui.css'
+import './couch.css'
 
 const PAGES: { id: PageId; name: string; icon: string; sub: string }[] = [
   { id: 'play', name: 'Play', icon: icons.play, sub: '' },
@@ -72,6 +74,7 @@ function mountShell(): void {
 }
 
 function drawChrome(): void {
+  if (couchOn()) return
   const nav = el('nav')
   if (nav) {
     const dirtySet = settingsDirty()
@@ -117,6 +120,7 @@ function visiblePages(): typeof PAGES {
 }
 
 function render(): void {
+  if (couchOn()) { renderCouch(); return }
   if (easy() && ADVANCED_ONLY.includes(S.page)) S.page = 'play'
   drawChrome()
   drawNotice()
@@ -280,11 +284,81 @@ function renderPlay(): string {
     ${renderNvHeap()}
     ${renderPlayTuning()}
     ${renderSavesHint()}
+    ${renderLayoutChoice()}
     <div class="section-h">Quick options</div>
     <div class="grid2">${quick.join('')}</div>
     ${simple ? '' : `<div class="small" style="margin-top:10px">More in <a href="#" data-action="page" data-page="settings" style="color:var(--fg)">Game settings</a> and <a href="#" data-action="page" data-page="tools" style="color:var(--fg)">Tools → Launch options</a>.</div>`}
     ${renderSteamSection()}`
 }
+
+/* Hotwire: the Couch layout (couch.ts). */
+const LAYOUTS: [LayoutChoice, string][] = [['desktop', 'Desktop'], ['couch', 'Couch'], ['auto', 'Automatic']]
+
+function renderLayoutChoice(): string {
+  const now = S.config.layout ?? 'desktop'
+  return `<div class="section-h">Screen layout</div>
+    ${row('Layout', 'Desktop is made for a mouse and keyboard. Couch is full screen with big text and buttons, made for a controller and a TV. Automatic opens Couch when you start Hotwire from Steam Big Picture, and Desktop the rest of the time.',
+      `<div class="seg">${LAYOUTS.map(([v, n]) => `<button data-seg="layout" data-value="${v}" aria-pressed="${now === v}">${n}</button>`).join('')}</div>`)}`
+}
+
+on.seg.layout = async (_t, value) => {
+  S.config.layout = value as LayoutChoice
+  S.config.couchAsked = true
+  await saveConfig()
+  if (value === 'couch') enterCouch()
+  else redraw()
+}
+
+function enterCouch(): void {
+  cancelCapture()
+  S.page = 'play'
+  openCouch()
+  render()
+  void loadCouchHome()
+}
+
+/** Back to the desktop layout. Automatic stays chosen: it only leaves Couch for now. */
+async function leaveCouch(): Promise<void> {
+  await closeCouch()
+  if (S.config.layout === 'couch') { S.config.layout = 'desktop'; await saveConfig().catch(() => undefined) }
+  S.page = 'play'
+  mountShell()
+  render()
+}
+
+async function loadCouchHome(): Promise<void> {
+  if (!S.ready) return
+  await Promise.all([loadSettings().then(refreshEnhancements), loadControls(), loadSlots(), refreshMods()])
+  if (couchOn()) render()
+}
+
+/** The first time a controller is used: asks once whether to try the Couch layout. */
+function offerCouch(): boolean {
+  if (S.config.couchAsked || S.config.layout || !S.config.creditsSeen || !S.ready || document.querySelector('.dialog-back')) return false
+  S.config.couchAsked = true
+  void (async () => {
+    const yes = await confirmDialog(
+      'Playing on a controller?',
+      'The Couch layout is full screen, with big text and buttons made for a controller and a TV. You can switch back any time: press the Menu button, or change it on the Play page under Screen layout.',
+      'Try the Couch layout',
+      'Keep Desktop',
+    )
+    if (yes) S.config.layout = 'couch'
+    await saveConfig().catch(() => undefined)
+    if (yes) enterCouch()
+  })()
+  return true
+}
+
+initCouch({
+  goto: id => goto(id),
+  play: () => startProcess('play'),
+  toDesktop: () => leaveCouch(),
+  saves: () => ({ slots: mySlots, snapshots, sources: saveSources, looking: savesLoading }),
+  takeSnapshot: label => takeSnapshot(label),
+  picture: () => S.pictureLevels.find(l => l.id === currentPicture())?.label ?? '',
+  moveFocus: (dx, dy) => moveFocus(dx, dy),
+})
 
 async function pickPath(key: keyof Paths): Promise<void> {
   const isExe = key === 'larpExe'
@@ -446,7 +520,9 @@ on.action['snap-toggle'] = t => {
 }
 on.action['snap-take'] = async () => {
   const label = await askText('Take a snapshot', 'Name it so you know it later, like "Before the bank job".', mySlots[0] ? `Before ${mySlots[0].mission}` : 'Snapshot', 'Take snapshot')
-  if (label === null) return
+  if (label !== null) await takeSnapshot(label)
+}
+async function takeSnapshot(label: string): Promise<void> {
   try {
     const snap = await invoke<Snapshot>('snapshot_take', { dataDir: S.config.paths.dataDir, label })
     notice(`Snapshot "${snap.label}" taken: ${snap.slots.length} save${snap.slots.length === 1 ? '' : 's'}.`)
@@ -1006,7 +1082,8 @@ function wireEvents(): void {
   window.addEventListener('wheel', e => { captureWheel(e) }, { capture: true, passive: false })
   window.addEventListener('contextmenu', e => { if ((e.target as HTMLElement | null)?.closest('.ed-capture')) e.preventDefault() }, true)
   window.addEventListener('auxclick', e => { if (e.button === 3 || e.button === 4) e.preventDefault() }, true)
-  window.addEventListener('mousemove', () => padUsed(false))
+  // A redraw under a still pointer sends a move of nothing.
+  window.addEventListener('mousemove', e => { if (e.movementX || e.movementY) padUsed(false) })
 }
 
 /* ============================================================================
@@ -1020,10 +1097,10 @@ function focusables(): HTMLElement[] {
   const root = el('welcome-credits') ?? document.querySelector('.dialog-back') ?? document
   return [...root.querySelectorAll<HTMLElement>('button:not([disabled]),select,input:not([type=hidden]),[tabindex="0"]')].filter(e => e.offsetParent !== null)
 }
-function moveFocus(dx: number, dy: number): void {
+function moveFocus(dx: number, dy: number): boolean {
   const items = focusables()
   const cur = document.activeElement as HTMLElement | null
-  if (!cur || !items.includes(cur)) { items[0]?.focus(); return }
+  if (!cur || !items.includes(cur)) { items[0]?.focus(); return true }
   const r = cur.getBoundingClientRect()
   const cx = r.left + r.width / 2
   const cy = r.top + r.height / 2
@@ -1041,15 +1118,20 @@ function moveFocus(dx: number, dy: number): void {
     if (score < bestScore) { bestScore = score; best = it }
   }
   if (best) { best.focus(); best.scrollIntoView({ block: 'nearest' }) }
+  return !!best
 }
 function pollPad(): void {
   const prev = new Map<number, boolean>()
   let lastMove = 0
   const tick = () => {
     const pad = [...(navigator.getGamepads?.() ?? [])].find(p => p && p.connected)
+    // Read on every look, in both layouts and without the focus: a button still held after a switch
+    // of layout, or on the way back from the game, isn't a new press.
+    const edges = new Set<number>()
+    pad?.buttons.forEach((b, i) => { if (b.pressed && !prev.get(i)) edges.add(i); prev.set(i, b.pressed) })
     if (pad && document.hasFocus()) {
       const pressed = (i: number) => !!pad.buttons[i]?.pressed
-      const edge = (i: number) => { const now = pressed(i); const was = prev.get(i) ?? false; prev.set(i, now); return now && !was }
+      const edge = (i: number) => edges.has(i)
       const ax = pad.axes[0] ?? 0
       const ay = pad.axes[1] ?? 0
       const now = performance.now()
@@ -1059,16 +1141,22 @@ function pollPad(): void {
       else if (pressed(15) || ax > 0.6) dx = 1
       else if (pressed(12) || ay < -0.6) dy = -1
       else if (pressed(13) || ay > 0.6) dy = 1
+      if (couchOn()) {
+        const ry = pad.axes[3] ?? 0
+        if (dx || dy || edges.size || Math.abs(ry) > 0.25) padUsed(true)
+        couchPad(edges, dx, dy, ry, pad.id, now)
+        requestAnimationFrame(tick)
+        return
+      }
+      if ((dx || dy || edges.size) && offerCouch()) { padUsed(true); lastMove = now; requestAnimationFrame(tick); return }
       if ((dx || dy) && now - lastMove > 170) { lastMove = now; padUsed(true); moveFocus(dx, dy) }
       if (!dx && !dy) lastMove = 0
       if (edge(0)) { padUsed(true); (document.activeElement as HTMLElement | null)?.click() }
       if (edge(1)) {
         padUsed(true)
-        const back = document.querySelector<HTMLButtonElement>('.dialog-back button[data-r="0"]')
-        if (back) back.click()
-        else if (S.page !== 'play') void goto('play')
+        if (!closeDialog() && S.page !== 'play') void goto('play')
       }
-      const order = PAGES.map(p => p.id)
+      const order = visiblePages().map(p => p.id)
       if (edge(4)) { padUsed(true); void goto(order[(order.indexOf(S.page) + order.length - 1) % order.length]) }
       if (edge(5)) { padUsed(true); void goto(order[(order.indexOf(S.page) + 1) % order.length]) }
     }
@@ -1093,7 +1181,6 @@ function liveTick(): void {
 }
 
 async function main(): Promise<void> {
-  mountShell()
   setRenderer(render)
   const boot = await invoke<Bootstrap>('bootstrap')
   S.boot = boot
@@ -1104,6 +1191,8 @@ async function main(): Promise<void> {
     S.config.easyMode = !S.config.creditsSeen
     void saveConfig().catch(() => undefined)
   }
+  if (S.config.layout === 'couch' || (S.config.layout === 'auto' && boot.bigPicture)) openCouch()
+  else mountShell()
   applyTheme(S.config.theme)
   applyLights()
   wireEvents()
@@ -1118,7 +1207,7 @@ async function main(): Promise<void> {
         if (payload.crash) showCrash(payload.crash)
         else if (payload.message) notice(payload.message, payload.failed)
         if (was && payload.kind === 'play') void loadCrashes()
-        if (was) { resetSettingsState(); forgetControls(); if (S.page === 'settings') void loadSettings(true).then(render) }
+        if (was) { resetSettingsState(); forgetControls(); if (couchOn()) void loadCouchHome(); else if (S.page === 'settings') void loadSettings(true).then(render) }
       }
       render()
     }),
@@ -1170,6 +1259,8 @@ async function main(): Promise<void> {
     .finally(() => { void autoCheck() })
   void invoke<PictureLevel[]>('picture_levels').then(l => { S.pictureLevels = l; if (S.page === 'play') render() }).catch(() => undefined)
   if (S.config.paths.dataDir) void loadSettings().then(() => { if (S.page === 'play') render() })
+  // What the Couch home screen says about each page.
+  if (couchOn()) void loadCouchHome()
   void loadNvHeap()
   void loadSteam()
   void loadCrashes()
