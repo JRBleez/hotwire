@@ -28,8 +28,9 @@
   each have their own binds, so W can walk and Up can be the gas.
 - **A key editor that warns you.** Two slots an action, search, and any key, mouse button or wheel. If a key is already
   taken, choose to swap, take it or keep both, and Hotwire points out binds that get in each other's way.
-- **Layouts to start from.** Hotwire's own, GTA V Classic, GTA V / FiveM, and one that uses every button on a G502.
-  Your own keys are saved before any layout replaces them.
+- **GTA V's keys to start from.** The defaults follow GTA V on PC, then Red Dead Redemption 2 where GTA V has no such
+  action. Save your own layouts too; your keys are saved before any layout replaces them.
+- **Advanced controls.** Every single control the game has, by situation, for changing just one of them.
 - **A native mouse.** Point and click in the pause menu, Settings, the map and shops. The pointer never appears while
   you play with a controller.
 - **The right button prompts** for whatever you're holding. On a keyboard they name your own keys, and change when you do.
@@ -121,12 +122,6 @@ Configure video capture** (the gear), turn **Desktop capture** on, then turn Ins
 capture on, protected video playing on the same PC (a streaming site in your browser, a Discord stream) can still
 switch recording off, so close it while you record. OBS with Game Capture, or Windows' own recorder (**Win+Alt+R**),
 also work.
-
-**How do I set up my G502 for the GTA V Classic + G502 layout?** Out of the box only its two side buttons reach
-games. In Logitech G Hub, give the others keys: **G6** (thumb) 5, **G4** 6, **G5** 7, **G7** 8, **G8** 9 and **G9**
-Esc. Then pick the layout on the Controls page. In game, G6 is Focus (the horn in a car), G4 cover (the radio),
-G5 quick throw (headlights), G7 the phone, G8 the map and G9 pause. The keys those buttons send show on the keyboard in the
-Controls page's picture.
 
 ## Found a bug?
 

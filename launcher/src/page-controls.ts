@@ -4,6 +4,8 @@
  *     Driving, Flying, Menus & map, Everywhere), every action named for what it does. The list
  *     of actions comes from the engine's own table (engine/.../hotwire_controls.rs), so the page
  *     always matches the engine.
+ *   hotwire-actions.ini (the Advanced view): a key for one single control of the game. Its list is
+ *     the engine's too (hotwire_keymap.rs).
  *   bindings.ini (VODKA, the backup): pad buttons like A = Space.
  * Press Change, then a key or mouse button. Esc cancels, Delete clears.
  * The two files are never mixed up: each engine's backend refuses the other's.
@@ -93,6 +95,9 @@ interface HwAction { key: string; section: string; label: string; short: string;
 /** A key that interferes (`hotwire_controls.rs` `interference`): kind, the situation it happens in, the key, the actions (the winner first). */
 interface Issue { kind: 'clash' | 'shadowed' | 'reserved'; section: string; key: string; actions: string[]; note: string }
 interface HwPayload { path: string; exists: boolean; sections: HwSection[]; actions: HwAction[]; keys: Record<string, string[]>; settings: Record<string, string>; ignored: string[]; issues?: Issue[] }
+/** One control of the game (`advanced.rs`), with the key it has now and how it got it. */
+interface AdvControl { control: string; name: string; label: string; basis: string; group: string; keys: string[]; how: 'own' | 'linked' | 'default' | 'button' | 'stick'; default: string[]; link: string | null; takenBy: string | null }
+interface AdvPayload { path: string; groups: { id: string; title: string }[]; controls: AdvControl[] }
 /** Stock key layouts and the player's saved ones (`layouts.rs`). */
 interface LayoutsPayload { folder: string; stock: { id: string; name: string; about: string }[]; saved: string[]; current: string | null }
 
@@ -117,12 +122,12 @@ function hwCategory(key: string): Category {
   if (section === 'wheel') return id.startsWith('dpad_') ? 'menus' : 'combat'
   if (section === 'everywhere') return id === 'look_behind' ? 'combat' : id === 'interact' ? 'vehicle' : id === 'mouse_stick' ? 'special' : 'menus'
   if (/^(walk_|sprint|jump|crouch|dive|auto_sprint|gas|brake|steer_|handbrake|lean_|throttle_|yaw_|pitch_|roll_)/.test(id)) return 'move'
-  if (/^(aim|shoot|fire|reload|cover|weapon_wheel|wheel|focus|quick_throw|switch_shoulder)$/.test(id)) return 'combat'
-  if (/^stick_/.test(id)) return 'special'
+  if (/^(aim|shoot|fire|reload|cover|weapon_wheel|wheel|focus|quick_throw|switch_shoulder|look_behind)$/.test(id)) return 'combat'
+  if (/^(stick_|free_look)/.test(id)) return 'special'
   return 'vehicle'
 }
-/** Same-key pairs that are fine (one works under water, the other on land). */
-const HW_SHARED = [['foot.crouch', 'foot.dive']]
+/** Same-key pairs that are fine (one works under water, the other on land; leaning is for bikes, where looking behind steps aside). */
+const HW_SHARED = [['foot.crouch', 'foot.dive'], ['driving.lean_forward', 'driving.look_behind'], ['driving.lean_back', 'driving.look_behind']]
 /** The four movement binds share one name on the forward key in the picture. */
 const HW_MOVE: Record<string, [string[], string]> = {
   foot: [['foot.walk_forward', 'foot.walk_back', 'foot.walk_left', 'foot.walk_right'], 'Move'],
@@ -224,6 +229,12 @@ let hwSaved: HwPayload | null = null
 let hwKeys: Record<string, string[]> = {}
 let hwSettings: Record<string, string> = {}
 let layouts: LayoutsPayload | null = null
+let adv: AdvPayload | null = null
+let advError = ''
+/** Advanced changes not saved yet: the keys, or null for the default again. */
+let advEdit: Record<string, string[] | null> = {}
+let advGroup = 'foot'
+let advSearch = ''
 let layoutPick = ''
 // VODKA
 let vodkaSaved: Bindings | null = null
@@ -233,8 +244,10 @@ let loading = false
 let loadedKey = ''
 // The keyboard and mouse picture
 let mapPick = ''
-/** Controls page view: the keys list with the picture, or the editor (Controls / Editor). */
-let view: 'keys' | 'editor' = (() => { try { return localStorage.getItem('hotwire.controlsView') === 'editor' ? 'editor' : 'keys' } catch { return 'keys' } })()
+/** Controls page view: the keys list with the picture, the editor, or every single control. */
+type View = 'keys' | 'editor' | 'advanced'
+const asView = (v: string | null | undefined): View => (v === 'editor' || v === 'advanced' ? v : 'keys')
+let view: View = (() => { try { return asView(localStorage.getItem('hotwire.controlsView')) } catch { return 'keys' } })()
 /** Interfering keys for the keys as edited (saved ones from the payload, then `check_controls`). */
 let issues: Issue[] = []
 let issuesSeq = 0
@@ -278,6 +291,7 @@ export async function loadControls(force = false): Promise<void> {
   loadedKey = key
   loadError = ''
   capture = null
+  advEdit = {}
   loading = true
   try {
     if (usesHotwireControls()) {
@@ -297,10 +311,21 @@ export async function loadControls(force = false): Promise<void> {
 async function loadLayouts(): Promise<void> {
   try {
     layouts = await invoke<LayoutsPayload>('list_layouts', { config: S.config })
-    if (!layoutPick || !layoutName(layoutPick)) layoutPick = layouts.current ?? 'stock:gta5'
+    if (!layoutPick || !layoutName(layoutPick)) layoutPick = layouts.current ?? 'stock:hotwire'
   } catch (error) {
     layouts = null
     notice(error, true)
+  }
+  await loadAdvanced()
+}
+/** The Advanced list for the saved files (single controls follow the keys they go with). */
+async function loadAdvanced(): Promise<void> {
+  try {
+    adv = await invoke<AdvPayload>('load_advanced', { config: S.config })
+    advError = ''
+  } catch (error) {
+    adv = null
+    advError = errorText(error)
   }
 }
 /** A layout's name, from `stock:<id>` / `saved:<name>`. */
@@ -366,7 +391,7 @@ on.action['ctl-layout-delete'] = async () => {
   if (!name || !(await confirmDialog('Delete layout', `Remove your saved layout "${name}"? Your current keys don't change.`, 'Delete'))) return
   try {
     layouts = await invoke<LayoutsPayload>('delete_layout', { config: S.config, name })
-    layoutPick = layouts.current ?? 'stock:gta5'
+    layoutPick = layouts.current ?? 'stock:hotwire'
     notice(`Removed "${name}".`)
   } catch (error) {
     notice(error, true)
@@ -404,7 +429,7 @@ function vodkaChanges(): number {
 export function controlsDirty(): number {
   if (usesHotwireControls()) {
     const c = hwChanges()
-    return Object.keys(c.keys).length + Object.keys(c.settings).length
+    return Object.keys(c.keys).length + Object.keys(c.settings).length + Object.keys(advEdit).length
   }
   return vodkaChanges()
 }
@@ -413,10 +438,17 @@ export function controlsDirty(): number {
 function hwAction(key: string): HwAction | undefined {
   return hwSaved?.actions.find(a => a.key === key)
 }
+/** Advanced rows use the same key boxes as the actions, as `adv:<CONTROL>`. */
+const advOf = (key: string) => (key.startsWith('adv:') ? adv?.controls.find(c => c.control === key.slice(4)) : undefined)
 function singleKey(key: string): boolean {
   return usesHotwireControls() ? !!hwAction(key)?.single : VODKA_SINGLE.has(key)
 }
 function bindValue(key: string): string[] {
+  const single = advOf(key)
+  if (single) {
+    const mine = advEdit[single.control]
+    return mine === undefined ? single.keys : mine ?? single.default
+  }
   return usesHotwireControls() ? list(hwKeys[key]) : list(vodkaEdit?.keys[key])
 }
 function bindSaved(key: string): string[] {
@@ -488,10 +520,12 @@ const segRow = (id: string, cur: string, title: string, desc: string, opts: [str
     <div class="row-ctl"><div class="seg">${opts.map(([v, l]) => `<button data-seg="${esc(id)}" data-value="${v}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div></div></div>`
 
 /** The mouse and option rows: the same settings for both engines (both read VODKA's). */
-interface Opts { aim: number; stick: number; nativeAim: boolean; invertY: boolean; keyboardDriving: boolean; autoCenter: string; prompts: string; sprintMode: string; nativeActions: boolean; wheelWeapons: boolean; menuMouse: boolean; autoPadLayout?: boolean }
+interface Opts { aim: number; stick: number; nativeAim: boolean; invertY: boolean; keyboardDriving: boolean; autoCenter: string; prompts: string; sprintMode: string; nativeActions: boolean; wheelWeapons: boolean; menuMouse: boolean; autoPadLayout?: boolean; mouseFlight?: { on: boolean; speed: number; invert: boolean } }
 function renderOptions(e: Opts, s: Opts, prefix: string): string {
   const aimX = e.aim / 0.0015
   const stickX = e.stick / 0.135
+  const fly = e.mouseFlight
+  const flyX = (fly?.speed ?? 0) / 0.0025
   return [
     sliderRow(`${prefix}:aimSensitivity`, 'Mouse sensitivity', 'How fast the camera turns with the mouse (1:1 aiming). 1x is normal. In game, [ and ] change it too.', Number(aimX.toFixed(2)), 0.1, 5, 0.05, `${aimX.toFixed(2)}x`, e.aim !== s.aim),
     switchRow(`${prefix}:nativeAim`, e.nativeAim, 'Native 1:1 mouse aiming', 'The mouse moves the camera directly, like a PC game. Off: the mouse moves a virtual right stick. Needs a restart.', e.nativeAim !== s.nativeAim),
@@ -505,6 +539,11 @@ function renderOptions(e: Opts, s: Opts, prefix: string): string {
     switchRow(`${prefix}:wheelWeaponSwitch`, e.wheelWeapons, 'Mouse wheel switches weapons', 'Scroll to change weapon on foot and to move through the weapon wheel. Needs Native PC actions. (WheelWeaponSwitch in the key file)', e.wheelWeapons !== s.wheelWeapons),
     switchRow(`${prefix}:menuMouse`, e.menuMouse, 'Mouse in menus', 'Use the mouse pointer in the game\'s menus. Needs a restart.', e.menuMouse !== s.menuMouse),
     e.autoPadLayout === undefined ? '' : switchRow(`${prefix}:autoPadLayout`, e.autoPadLayout, 'Follow the game\'s on-foot layout', 'When the game swaps on-foot buttons (some layouts move reload), your keys follow. Turn off if you\'ve already set your keys for that layout. Vehicles aren\'t affected.', e.autoPadLayout !== s.autoPadLayout),
+    !fly ? '' : [
+      switchRow(`${prefix}:mouseFlight`, fly.on, 'Fly with the mouse', 'In planes and helicopters the mouse moves the nose and the roll. Hold Look around (right click) to look without steering; throttle and rudder keep working. Needs Keyboard driving.', fly.on !== s.mouseFlight?.on),
+      sliderRow(`${prefix}:mouseFlightSensitivity`, 'Mouse flying sensitivity', 'How far a mouse movement pushes the stick. 1x is normal.', Number(flyX.toFixed(2)), 0.1, 5, 0.05, `${flyX.toFixed(2)}x`, fly.speed !== s.mouseFlight?.speed),
+      switchRow(`${prefix}:mouseFlightInvert`, fly.invert, 'Invert mouse flying up / down', 'Off: moving the mouse forward puts the nose down.', fly.invert !== s.mouseFlight?.invert),
+    ].join(''),
   ].join('')
 }
 function hwOpts(v: Record<string, string>): Opts {
@@ -514,6 +553,7 @@ function hwOpts(v: Record<string, string>): Opts {
     keyboardDriving: on('KeyboardDriving'), autoCenter: v.VehicleAutoCenter || 'auto', prompts: v.Prompts || 'auto', sprintMode: v.SprintMode || 'tap',
     nativeActions: on('NativeActions'), wheelWeapons: on('WheelWeaponSwitch'), menuMouse: on('MenuMouse'),
     autoPadLayout: v.AutoPadLayout !== '0',
+    mouseFlight: { on: on('MouseFlight'), speed: Number(v.MouseFlightSensitivity) || 0.0025, invert: on('MouseFlightInvert') },
   }
 }
 function vodkaOpts(b: Bindings): Opts {
@@ -682,6 +722,67 @@ function renderEditor(binds: Bind[]): string {
   </div>`
 }
 
+/** The Keys page's situations a group of single controls shares its keys with. */
+const ADV_SECTION: Record<string, string> = { talk: 'foot', camera: 'foot', minigames: 'foot', races: 'driving', submarine: 'driving' }
+
+function advRow(c: AdvControl, showGroup: boolean): string {
+  const key = `adv:${c.control}`
+  const pending = advEdit[c.control]
+  const dirty = pending !== undefined
+  const cur = bindValue(key)
+  const own = dirty ? pending !== null : c.how === 'own'
+  const slot = (i: number) => {
+    if (capture?.key === key && edSlot === i) return '<div class="ed-key ed-capture" data-tip="Press a key, click a mouse button here, or turn the wheel. Esc cancels, Delete clears.">Press a key...</div>'
+    const k = cur[i]
+    const empty = i > 0 ? '+' : !own && c.how === 'button' ? 'Its button' : !own && c.how === 'stick' ? 'Mouse / stick' : 'No key'
+    return `<button class="ed-key${k ? '' : ' empty'}" data-action="ctl-ed-slot" data-key="${esc(key)}" data-slot="${i}" data-tip="${k ? `Change ${esc(keyLabel(k))}` : 'Add a key'}">${k ? esc(keyLabel(k)) : empty}</button>`
+  }
+  const section = ADV_SECTION[c.group] ?? c.group
+  const also = own ? allBinds().filter(b => (b[1] === section || b[1] === 'everywhere') && bindValue(b[0]).some(k => cur.some(o => same(o, k)))).map(b => b[2]) : []
+  const about = c.link ? `Goes with ${c.link}` : [c.label, c.basis].filter(Boolean).join(', ')
+  const note = own
+    ? also.length ? `The same key also does: ${[...new Set(also)].join(', ')}.` : ''
+    : c.takenBy ? `${cur.length ? 'Off in some situations' : 'Off'}: you use its key for ${c.takenBy}.` : ''
+  const tags = `${showGroup ? `<span class="tag">${esc(adv?.groups.find(g => g.id === c.group)?.title ?? '')}</span>` : ''}${own ? '<span class="tag engine">Your key</span>' : ''}${dirty ? '<span class="tag unsaved">Not saved</span>' : ''}`
+  return `<div class="ed-row${dirty ? ' dirty' : ''}">
+    <div class="ed-info"><div class="row-title" data-tip="INPUT_${esc(c.control)}">${esc(c.name)}${tags}</div><div class="row-desc">${esc(about)}</div>${note ? `<div class="ed-note ed-note-shadowed">${esc(note)}</div>` : ''}</div>
+    <div class="ed-keys">${slot(0)}${cur.length ? slot(1) : ''}</div>
+    <div class="row-ctl">
+      <button class="icon-btn" data-action="ctl-clear" data-key="${esc(key)}" data-tip="No key of its own"${own && !cur.length ? ' disabled' : ''}>${icons.x}</button>
+      <button class="icon-btn" data-action="ctl-adv-default" data-control="${esc(c.control)}" data-tip="Back to the default${c.default.length ? `: ${esc(c.default.map(keyLabel).join(', '))}` : ''}"${own ? '' : ' style="visibility:hidden"'}>${icons.undo}</button>
+    </div></div>`
+}
+
+function renderAdvanced(): string {
+  if (!adv) return `<div class="card empty"><strong>Couldn't read the single controls</strong>${esc(advError)}</div>`
+  const isOwn = (c: AdvControl) => (advEdit[c.control] !== undefined ? advEdit[c.control] !== null : c.how === 'own')
+  const mine = adv.controls.filter(c => isOwn(c) || advEdit[c.control] !== undefined)
+  if (advGroup !== 'mine' && !adv.groups.some(g => g.id === advGroup)) advGroup = 'foot'
+  const q = advSearch.trim().toLowerCase()
+  const text = (c: AdvControl) => `${c.name} ${c.label} ${c.link ?? ''} INPUT_${c.control}`.toLowerCase()
+  const rows = q
+    ? adv.controls.filter(c => text(c).includes(q) || bindValue(`adv:${c.control}`).some(k => same(k, q) || same(keyLabel(k), q)))
+    : advGroup === 'mine' ? mine : adv.controls.filter(c => c.group === advGroup)
+  const nav = [{ id: 'mine', title: 'Changed by you' }, ...adv.groups].map(g => {
+    const n = g.id === 'mine' ? mine.length : adv!.controls.filter(c => c.group === g.id && isOwn(c)).length
+    return `<button class="ed-sit" data-action="ctl-adv-group" data-group="${esc(g.id)}" aria-pressed="${!q && g.id === advGroup}">${esc(g.title)}${n ? `<span class="ed-count">${n}</span>` : ''}</button>`
+  }).join('')
+  const about = q
+    ? `${rows.length} result${rows.length === 1 ? '' : 's'} for "${esc(advSearch.trim())}"`
+    : 'Every single control the game has, with the key it\'s on. Change one here only if you want it apart from the action it goes with. A key set here is added: the controller button\'s own key still works too.'
+  return `<div class="ed">
+    <div class="ed-nav">
+      <input class="text ed-search" id="adv-search" type="search" placeholder="Search controls or a key" data-input="ctl-advsearch" value="${esc(advSearch)}" autocomplete="off" spellcheck="false">
+      ${nav}
+      <div class="small ed-help">Saved to hotwire-actions.ini. The game reads it when it starts, so restart the game after a change here.</div>
+    </div>
+    <div class="ed-main">
+      <div class="small ed-about">${about}</div>
+      ${rows.length ? rows.map(c => advRow(c, !!q || advGroup === 'mine')).join('') : `<div class="card empty">${advGroup === 'mine' && !q ? 'You haven\'t changed any single control.' : 'Nothing matches.'}</div>`}
+    </div>
+  </div>`
+}
+
 export function renderControls(): string {
   if (!S.ready) return `<div class="card empty"><strong>Set up the engine first</strong>Point Hotwire at the game and the engine on the Play page.</div>`
   if (loading) return `<div class="card empty">Loading your keys...</div>`
@@ -719,9 +820,9 @@ export function renderControls(): string {
              <button class="btn sm" data-action="ctl-preset" data-preset="vodka" data-tip="VODKA's own default keys">VODKA defaults</button>`}
       </div>
     </div>
-    ${hw ? `<div class="seg ed-view">${([['keys', 'Keys'], ['editor', 'Editor']] as const).map(([v, l]) => `<button data-action="ctl-view" data-view="${v}" aria-pressed="${view === v}">${l}</button>`).join('')}</div>` : ''}
-    ${renderIssuesBanner()}
-    ${hw && view === 'editor' ? renderEditor(binds) : `
+    ${hw ? `<div class="seg ed-view">${([['keys', 'Keys'], ['editor', 'Editor'], ['advanced', 'Advanced']] as const).map(([v, l]) => `<button data-action="ctl-view" data-view="${v}" aria-pressed="${view === v}">${l}</button>`).join('')}</div>` : ''}
+    ${view === 'advanced' ? '' : renderIssuesBanner()}
+    ${hw && view === 'advanced' ? renderAdvanced() : hw && view === 'editor' ? renderEditor(binds) : `
     <div class="pills">${groups.map(([id, name]) => `<button class="pill" data-action="ctl-group" data-group="${id}" aria-pressed="${id === group}">${esc(name)}</button>`).join('')}<button class="pill" data-action="ctl-group" data-group="all" aria-pressed="${group === 'all'}">All keys</button>${mapShown ? '' : '<button class="pill" data-action="ctl-maptoggle" data-tip="Show the keyboard and mouse picture">Show keyboard</button>'}</div>
     ${mapShown && group !== 'options' ? renderKeyboardMap(binds) : ''}
     ${group === 'all' ? groups.filter(([id]) => id !== 'options').map(([id]) => body(id)).join('') : body(group)}`}
@@ -735,6 +836,12 @@ export function renderControls(): string {
 
 /* ---------- editing ---------- */
 function setBind(key: string, keys: string[]): void {
+  const single = advOf(key)
+  if (single) {
+    if (single.how === 'own' && norm(keys) === norm(single.keys)) delete advEdit[single.control]
+    else advEdit[single.control] = keys
+    return
+  }
   if (singleKey(key)) keys = keys.slice(-1)
   if (usesHotwireControls()) {
     hwKeys[key] = keys
@@ -755,7 +862,7 @@ function finish(name: string): void {
   const { key, add } = capture
   const before = bindValue(key)
   let keys: string[]
-  if (edSlot >= 0 && view === 'editor') {
+  if (edSlot >= 0 && view !== 'keys') {
     keys = [...before]
     if (edSlot < keys.length) keys[edSlot] = name
     else keys.push(name)
@@ -849,7 +956,7 @@ export function captureKey(e: KeyboardEvent): boolean {
   if (e.code === 'Delete') {
     const key = capture.key
     const slot = edSlot
-    setBind(key, view === 'editor' && slot >= 0 ? bindValue(key).filter((_, i) => i !== slot) : [])
+    setBind(key, view !== 'keys' && slot >= 0 ? bindValue(key).filter((_, i) => i !== slot) : [])
     capture = null
     edSlot = -1
     notice('Key removed. Press Save to keep it.')
@@ -871,7 +978,7 @@ export function captureKey(e: KeyboardEvent): boolean {
  *  (in the editor, a left / right click inside the waiting key box binds that button). */
 export function captureMouse(e: MouseEvent): boolean {
   if (!capture) return false
-  if (view === 'editor' && (e.button === 0 || e.button === 2) && (e.target as HTMLElement | null)?.closest('.ed-capture')) {
+  if (view !== 'keys' && (e.button === 0 || e.button === 2) && (e.target as HTMLElement | null)?.closest('.ed-capture')) {
     e.preventDefault()
     e.stopPropagation()
     finish(e.button === 0 ? 'Mouse1' : 'Mouse2')
@@ -898,7 +1005,7 @@ export function cancelCapture(): void {
 
 /** The wheel while an editor key waits: a notch binds WheelUp / WheelDown. */
 export function captureWheel(e: WheelEvent): boolean {
-  if (!capture || view !== 'editor' || e.deltaY === 0) return false
+  if (!capture || view === 'keys' || e.deltaY === 0) return false
   e.preventDefault()
   e.stopPropagation()
   finish(e.deltaY < 0 ? 'WheelUp' : 'WheelDown')
@@ -935,13 +1042,29 @@ on.select['ctl-mapassign'] = (_t, value) => {
   redraw()
 }
 on.action['ctl-view'] = t => {
-  view = t.dataset.view === 'editor' ? 'editor' : 'keys'
+  view = asView(t.dataset.view)
   capture = null
   edSlot = -1
   try { localStorage.setItem('hotwire.controlsView', view) } catch { /* only a convenience */ }
   redraw()
 }
 on.action['ctl-ed-sit'] = t => { edSit = t.dataset.sit ?? 'foot'; edSearch = ''; edFocus = ''; capture = null; edSlot = -1; redraw() }
+on.action['ctl-adv-group'] = t => { advGroup = t.dataset.group ?? 'foot'; advSearch = ''; capture = null; edSlot = -1; redraw() }
+on.action['ctl-adv-default'] = t => {
+  const c = adv?.controls.find(o => o.control === t.dataset.control)
+  if (!c) return
+  if (c.how === 'own') advEdit[c.control] = null
+  else delete advEdit[c.control]
+  redraw()
+}
+on.input['ctl-advsearch'] = (_t, value) => {
+  advSearch = value
+  redraw()
+  requestAnimationFrame(() => {
+    const box = document.getElementById('adv-search') as HTMLInputElement | null
+    if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length) }
+  })
+}
 on.action['ctl-ed-slot'] = t => {
   const key = t.dataset.key ?? ''
   const slot = Number(t.dataset.slot ?? 0)
@@ -981,6 +1104,7 @@ on.action['ctl-default'] = t => {
 on.action['ctl-reload'] = async () => { await loadControls(true); redraw() }
 on.action['ctl-open'] = async () => { try { await invoke('open_controls') } catch (error) { notice(error, true) } }
 on.action['ctl-undo'] = () => {
+  advEdit = {}
   if (usesHotwireControls()) { if (hwSaved) takeHotwire(hwSaved) } else if (vodkaSaved) vodkaEdit = structuredClone(vodkaSaved)
   capture = null
   notice('Changes undone.')
@@ -992,6 +1116,7 @@ on.action['ctl-preset'] = async t => {
     if (!(await confirmDialog('Hotwire defaults', 'Put every key in every situation back to Hotwire\'s defaults? Your mouse settings stay, and your current keys are kept in hotwire-controls.ini.bak. This saves straight away.', 'Reset keys'))) return
     try {
       takeHotwire(await invoke<HwPayload>('reset_controls', { config: S.config }))
+      await loadAdvanced()
       notice('Hotwire\'s default keys saved.')
     } catch (error) {
       notice(error, true)
@@ -1022,7 +1147,7 @@ on.action['ctl-preset'] = async t => {
 const HW_SETTING: Record<string, string> = {
   aimSensitivity: 'AimSensitivity', sensitivity: 'Sensitivity', nativeAim: 'NativeAim', invertY: 'InvertY', keyboardDriving: 'KeyboardDriving',
   vehicleAutoCenter: 'VehicleAutoCenter', prompts: 'Prompts', sprintMode: 'SprintMode', nativeActions: 'NativeActions', wheelWeaponSwitch: 'WheelWeaponSwitch', menuMouse: 'MenuMouse',
-  autoPadLayout: 'AutoPadLayout',
+  autoPadLayout: 'AutoPadLayout', mouseFlight: 'MouseFlight', mouseFlightInvert: 'MouseFlightInvert',
 }
 on.toggle['ctl-hopt'] = (t, _v, key) => { hwSettings[HW_SETTING[key]] = (t as HTMLInputElement).checked ? '1' : '0'; redraw() }
 on.seg['ctl-hopt'] = (_t, value, key) => { hwSettings[HW_SETTING[key]] = value; redraw() }
@@ -1030,6 +1155,7 @@ on.input['ctl-hopt'] = (t, value, key) => {
   const x = Number(value)
   if (key === 'aimSensitivity') hwSettings.AimSensitivity = String(Number((x * 0.0015).toFixed(6)))
   if (key === 'sensitivity') hwSettings.Sensitivity = String(Number((x * 0.135).toFixed(4)))
+  if (key === 'mouseFlightSensitivity') hwSettings.MouseFlightSensitivity = String(Number((x * 0.0025).toFixed(6)))
   const out = t.parentElement?.querySelector('output')
   if (out) out.textContent = `${x.toFixed(2)}x`
 }
@@ -1053,9 +1179,14 @@ on.action['ctl-save'] = async () => {
     if (usesHotwireControls()) {
       const { keys, settings } = hwChanges()
       const n = Object.keys(keys).length + Object.keys(settings).length
-      takeHotwire(await invoke<HwPayload>('save_controls', { config: S.config, keys, settings }))
+      const single = Object.keys(advEdit).length
+      if (n) takeHotwire(await invoke<HwPayload>('save_controls', { config: S.config, keys, settings }))
+      if (single) {
+        await invoke<AdvPayload>('save_advanced', { config: S.config, changes: advEdit })
+        advEdit = {}
+      }
       await loadLayouts()
-      notice(`Keys saved: ${n} changed. The engine picks them up even mid-game.`)
+      notice(`Keys saved: ${n + single} changed. ${single ? 'Single controls start working the next time the game starts.' : 'The engine picks them up even mid-game.'}`)
     } else if (vodkaEdit) {
       const payload = await invoke<BindingsPayload>('save_bindings', { bindingsPath: S.config.paths.bindings, gameDir: S.config.paths.gameDir, bindings: vodkaEdit })
       vodkaSaved = payload.bindings

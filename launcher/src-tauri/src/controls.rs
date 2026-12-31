@@ -171,7 +171,7 @@ pub fn ensure_file(path: &Path) -> Result<()> {
 fn check_setting(name: &str, value: &str) -> Result<()> {
     let v = value.trim();
     let ok = match name {
-        "AimSensitivity" | "Sensitivity" => v.parse::<f32>().is_ok_and(|n| n.is_finite() && n > 0.0),
+        "AimSensitivity" | "Sensitivity" | "MouseFlightSensitivity" => v.parse::<f32>().is_ok_and(|n| n.is_finite() && n > 0.0),
         "Prompts" => matches!(v, "auto" | "keys" | "xbox" | "playstation"),
         "VehicleAutoCenter" => matches!(v, "auto" | "on" | "off"),
         "SprintMode" => matches!(v, "tap" | "holda" | "click" | "hold"),

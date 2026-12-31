@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod advanced;
 mod tray;
 mod nvheap;
 mod discord;
@@ -147,6 +148,24 @@ fn check_controls(
 fn reset_controls(state: State<'_, Launcher>, config: Config) -> Reply<controls::ControlsPayload> {
     let _lock = state.settings_io.lock().unwrap();
     reply(controls_path(&config).and_then(|path| controls::reset_keys(&path)))
+}
+
+/// Hotwire: every single control of the game with its key (the Controls page's Advanced list).
+#[tauri::command]
+fn load_advanced(state: State<'_, Launcher>, config: Config) -> Reply<advanced::AdvancedPayload> {
+    let _lock = state.settings_io.lock().unwrap();
+    reply(controls_path(&config).and_then(|path| advanced::load(&path)))
+}
+
+/// Hotwire: writes single controls' keys into hotwire-actions.ini (`null`: the default again).
+#[tauri::command]
+fn save_advanced(
+    state: State<'_, Launcher>,
+    config: Config,
+    changes: std::collections::BTreeMap<String, Option<Vec<String>>>,
+) -> Reply<advanced::AdvancedPayload> {
+    let _lock = state.settings_io.lock().unwrap();
+    reply(controls_path(&config).and_then(|path| advanced::save(&path, &changes)))
 }
 
 /// Hotwire: the stock key layouts and the player's saved ones (the first time, their own
@@ -864,6 +883,8 @@ fn main() {
             save_controls,
             check_controls,
             reset_controls,
+            load_advanced,
+            save_advanced,
             list_layouts,
             save_layout,
             delete_layout,

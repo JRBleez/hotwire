@@ -1,4 +1,4 @@
-//! Hotwire: key layouts. Stock ones to start from (Hotwire's own, GTA V Classic, GTA V / FiveM, G502)
+//! Hotwire: key layouts. Stock ones to start from (Hotwire's defaults, GTA V Classic, Hotwire's older keys)
 //! and the player's own, saved by name in `hotwire-layouts/` beside `hotwire-controls.ini`.
 //!
 //! A layout is keys only: applying one keeps the mouse settings in `[Settings]`. Nothing
@@ -33,7 +33,41 @@ pub struct Stock {
     pub keys: &'static [&'static [(&'static str, &'static str)]],
 }
 
-/// GTA V's PC keys, with GTA VI's new actions where V had spare keys.
+/// Hotwire's defaults before they followed GTA V: the keys that changed. Never edit these; players
+/// who pick a layout built on them keep exactly the keys it always had.
+const BEFORE_GTA5: &[(&str, &str)] = &[
+    ("foot.cover", "Q, Mouse5"),
+    ("foot.focus", "CapsLock, Mouse4"),
+    ("driving.lean_forward", "Shift"),
+    ("driving.lean_back", "Ctrl"),
+    ("driving.horn", "G"),
+    ("flying.pitch_down", "I, Num8"),
+    ("flying.pitch_up", "K, Num5"),
+    ("flying.roll_left", "J, Num4"),
+    ("flying.roll_right", "L, Num6"),
+    ("flying.fire", "Space, Mouse1"),
+    ("menus.confirm", "Enter, E"),
+    ("menus.up", "W"),
+    ("menus.down", "S"),
+    ("menus.left", "A"),
+    ("menus.right", "D"),
+    ("menus.tab_left", "none"),
+    ("menus.tab_right", "none"),
+    ("shops.select", "E"),
+    ("shops.back", "Esc"),
+    ("shops.up", "W"),
+    ("shops.down", "S"),
+    ("shops.option_x", "none"),
+    ("shops.option_y", "none"),
+    ("shops.trigger_left", "none"),
+    ("shops.trigger_right", "none"),
+    ("everywhere.pause", "Esc"),
+    ("everywhere.camera", "V"),
+    ("everywhere.quick_nav", "Down"),
+    ("everywhere.look_behind", "C, Mouse3"),
+];
+
+/// GTA V's PC keys, with GTA VI's new actions where V had spare keys, on top of `BEFORE_GTA5`.
 const CLASSIC: &[(&str, &str)] = &[
     ("foot.cover", "Q"),
     ("foot.focus", "CapsLock"),
@@ -61,67 +95,27 @@ const CLASSIC: &[(&str, &str)] = &[
     ("shops.trigger_right", "PageUp"),
 ];
 
-/// GTA V's PC keys as FiveM players know them, on top of GTA V Classic: the horn on E (it
-/// takes over Interact while driving, as in V), V's lean keys on the number pad too, V's
-/// aircraft keys (number pad pitch and roll, Space to fire), the phone on the middle mouse
-/// button too, and look behind on C alone. FiveM uses V's PC controls; its own extra keys
-/// open server menus GTA VI doesn't have.
-const FIVEM: &[(&str, &str)] = &[
-    ("driving.horn", "E"),
-    ("driving.lean_forward", "Shift, Num8"),
-    ("driving.lean_back", "Ctrl, Num5"),
-    ("flying.pitch_down", "Num8"),
-    ("flying.pitch_up", "Num5"),
-    ("flying.roll_left", "Num4"),
-    ("flying.roll_right", "Num6"),
-    ("flying.fire", "Space"),
-    ("everywhere.phone", "Up, Mouse3"),
-    ("everywhere.look_behind", "C"),
-];
-
-/// GTA V Classic plus a Logitech G502's extra buttons, set in G Hub to send these keys:
-/// G6 (thumb) 5, G4 (side back) 6, G5 (side front) 7, G7 / G8 (beside left click) 8 / 9,
-/// G9 (behind the wheel) Esc.
-const G502: &[(&str, &str)] = &[
-    ("foot.focus", "CapsLock, 5"),
-    ("foot.cover", "Q, 6"),
-    ("foot.quick_throw", "7"),
-    ("driving.horn", "5"),
-    ("driving.vehicle_menu", "Q, 6"),
-    ("driving.headlights", "7"),
-    ("flying.landing_gear", "5"),
-    ("everywhere.phone", "Up, 8"),
-    ("everywhere.camera", "M, 9"),
-];
-
 pub const STOCK: &[Stock] = &[
     Stock {
         id: "hotwire",
-        name: "Hotwire",
-        about: "Hotwire's own defaults.",
+        name: "Hotwire default (GTA V keys)",
+        about: "GTA V's PC keys, as on FiveM, and Red Dead 2's where GTA V has none: Q cover, Ctrl crouch, X swap shoulder, \
+                middle mouse for the sight, E for the horn in vehicles and Interact on foot, aircraft on the number pad, \
+                M map, Up phone, Z quick navigation, C look behind.",
         keys: &[],
     },
     Stock {
         id: "gta5",
         name: "GTA V Classic",
-        about: "GTA V's PC keys, with GTA VI's new actions where V had spare keys: Focus on CapsLock, \
-                quick navigation on Z, swap shoulder on X, map on M, Q / E for menu tabs.",
-        keys: &[CLASSIC],
+        about: "The GTA V layout Hotwire had before its defaults followed GTA V: G for the horn, look behind on C or the \
+                middle mouse button.",
+        keys: &[BEFORE_GTA5, CLASSIC],
     },
     Stock {
-        id: "fivem",
-        name: "GTA V / FiveM",
-        about: "GTA V's PC keys, as on FiveM, as closely as GTA VI allows: E for the horn in vehicles (and Interact on foot), \
-                Shift / Ctrl or Num 8 / Num 5 to lean, aircraft on the number pad with Space to fire, Q cover, CapsLock Focus, \
-                the phone on Up or the middle mouse button, map on M, quick navigation on Z.",
-        keys: &[CLASSIC, FIVEM],
-    },
-    Stock {
-        id: "g502",
-        name: "GTA V Classic + G502",
-        about: "GTA V Classic, plus every button on a Logitech G502 (set in G Hub): G6 thumb 5 Focus / horn, \
-                G4 6 cover / radio, G5 7 quick throw / headlights, G7 8 phone, G8 9 map, G9 Esc pause.",
-        keys: &[CLASSIC, G502],
+        id: "hotwire-old",
+        name: "Hotwire's older keys",
+        about: "Hotwire's own defaults up to 0.8.3: G for the horn, V for the map, E to select in menus.",
+        keys: &[BEFORE_GTA5],
     },
 ];
 
@@ -343,7 +337,7 @@ mod tests {
     #[test]
     fn no_stock_layout_puts_two_actions_on_one_key() {
         // The one shared key on purpose: crouch and dive (you can't crouch while swimming).
-        // And in GTA V / FiveM, V's horn on E, which takes over Interact (Everywhere) while
+        // And in the default, V's horn on E, which takes over Interact (Everywhere) while
         // driving, as in V.
         let allowed = |s: Section, ids: &[&str]| {
             (s == Section::OnFoot && ids == ["crouch", "dive"]) || (s == Section::Driving && ids == ["horn", "interact"])
@@ -390,22 +384,25 @@ mod tests {
     }
 
     #[test]
-    fn classic_has_v_s_keys_and_the_g502_adds_its_buttons() {
+    fn the_default_has_v_s_keys_and_the_older_layouts_keep_theirs() {
         let stock = |id: &str| table::parse(&stock_text(STOCK.iter().find(|s| s.id == id).unwrap()).unwrap());
+        let default = stock("hotwire");
+        assert_eq!(default.keys(Section::Driving, "horn"), ["E"]);
+        assert_eq!(default.keys(Section::Flying, "roll_left"), ["Num4", "J"]);
+        assert_eq!(default.keys(Section::OnFoot, "cover"), ["Q"]);
+        assert_eq!(default.keys(Section::Everywhere, "look_behind"), ["C"]);
+        assert_eq!(default.keys(Section::Everywhere, "camera"), ["M"]);
         let classic = stock("gta5");
         assert_eq!(classic.keys(Section::Everywhere, "quick_nav"), ["Z"]);
         assert_eq!(classic.keys(Section::Menus, "tab_left"), ["Q"]);
         assert_eq!(classic.keys(Section::OnFoot, "reload"), ["R"]);
-        let fivem = stock("fivem");
-        assert_eq!(fivem.keys(Section::Driving, "horn"), ["E"]);
-        assert_eq!(fivem.keys(Section::Flying, "roll_left"), ["Num4"]);
-        assert_eq!(fivem.keys(Section::Flying, "fire"), ["Space"]);
-        assert_eq!(fivem.keys(Section::OnFoot, "cover"), ["Q"]);
-        assert_eq!(fivem.keys(Section::Everywhere, "look_behind"), ["C"]);
-        let g502 = stock("g502");
-        assert_eq!(g502.keys(Section::OnFoot, "focus"), ["CapsLock", "5"]);
-        assert_eq!(g502.keys(Section::Everywhere, "camera"), ["M", "9"]);
-        assert_eq!(g502.keys(Section::Driving, "horn"), ["5"]);
+        assert_eq!(classic.keys(Section::Driving, "horn"), ["G"]);
+        assert_eq!(classic.keys(Section::Flying, "fire"), ["Space", "Mouse1"]);
+        let old = stock("hotwire-old");
+        assert_eq!(old.keys(Section::Everywhere, "camera"), ["V"]);
+        assert_eq!(old.keys(Section::Everywhere, "look_behind"), ["C", "Mouse3"]);
+        assert_eq!(old.keys(Section::OnFoot, "cover"), ["Q", "Mouse5"]);
+        assert!(old.keys(Section::Shops, "option_x").is_empty());
     }
 
     #[test]
