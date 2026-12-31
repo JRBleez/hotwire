@@ -1068,7 +1068,7 @@ function pollPad(): void {
         if (back) back.click()
         else if (S.page !== 'play') void goto('play')
       }
-      const order = PAGES.map(p => p.id)
+      const order = visiblePages().map(p => p.id)
       if (edge(4)) { padUsed(true); void goto(order[(order.indexOf(S.page) + order.length - 1) % order.length]) }
       if (edge(5)) { padUsed(true); void goto(order[(order.indexOf(S.page) + 1) % order.length]) }
     }
