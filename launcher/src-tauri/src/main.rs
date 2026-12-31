@@ -13,6 +13,7 @@ mod crashes;
 mod displays;
 mod layouts;
 mod engines;
+mod enhance;
 mod hotwire_update;
 mod hardware;
 mod mods;
@@ -661,16 +662,6 @@ fn stop_process(state: State<'_, Launcher>) -> Reply<()> {
     reply(state.runner.stop())
 }
 
-#[tauri::command]
-async fn runtime_status(larp_exe: PathBuf) -> Reply<Vec<runtimes::Status>> {
-    async_runtime::spawn_blocking(move || {
-        let root = process::runtime_dir(&larp_exe).ok();
-        runtimes::list(root.as_deref())
-    })
-    .await
-    .map_err(|error| error.to_string())
-}
-
 fn runtime_operation(
     state: &Launcher,
     exe: &Path,
@@ -682,7 +673,7 @@ fn runtime_operation(
         .map_err(|_| anyhow::anyhow!("An installation is already in progress"))?;
     ensure!(
         !state.runner.busy(),
-        "Close the game first, then install"
+        "Close the game first, then try again"
     );
     let root = process::runtime_dir(exe)?;
     action(&root)?;
@@ -704,6 +695,24 @@ async fn install_runtimes(
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+/// Hotwire: the Enhancements page: each file set, what it's for on this PC and whether it's in use.
+#[tauri::command]
+async fn enhancements(config: Config, values: settings::Values) -> Reply<enhance::Enhancements> {
+    async_runtime::spawn_blocking(move || {
+        let root = process::runtime_dir(&config.paths.larp_exe).ok();
+        enhance::list(root.as_deref(), &tuning::machine(), &values, &config.launch)
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+/// Hotwire: takes an enhancement's files away.
+#[tauri::command]
+async fn remove_runtime(state: State<'_, Launcher>, larp_exe: PathBuf, id: String) -> Reply<()> {
+    let state = state.inner().clone();
+    off_thread(move || runtime_operation(&state, &larp_exe, |root| runtimes::remove(root, &id)).map(drop)).await
 }
 
 #[tauri::command]
@@ -1008,9 +1017,10 @@ fn main() {
             reset_bindings,
             start_process,
             stop_process,
-            runtime_status,
             install_runtimes,
             import_runtime,
+            enhancements,
+            remove_runtime,
             engine_installed,
             open_release_page,
             open_logs,

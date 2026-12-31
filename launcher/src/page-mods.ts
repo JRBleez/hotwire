@@ -1,4 +1,4 @@
-/* Hotwire: Kerosene one-click install, installed mods and files you pick (part of the Mods & DLLs page).
+/* Hotwire: Kerosene one-click install, installed mods and files you pick (part of the Mods page).
  * The mod browser and packs are in page-modstore.ts. */
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'

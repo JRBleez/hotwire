@@ -65,11 +65,11 @@ Hotwire's own pages and in-game menu, shown with sample data.
     <td align="center">Game settings with quick presets</td>
   </tr>
   <tr>
-    <td><img src="docs/images/mods.png" alt="Mods and DLLs"></td>
+    <td><img src="docs/images/enhancements.png" alt="Enhancements"></td>
     <td><img src="docs/images/updates.png" alt="Updates"></td>
   </tr>
   <tr>
-    <td align="center">Upscalers, frame generation and mods</td>
+    <td align="center">Enhancements: the right extra files for your PC</td>
     <td align="center">Updates</td>
   </tr>
   <tr>

@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
 import { S, ENGINE_INFO, buildChip, changeLog, confirmDialog, easy, engine, esc, icons, notesDialog, notesHtml, notice, on, redraw, row, saveConfig, toggle } from './core'
+import { forgetEnhancements } from './page-enhancements'
 import type { EngineId, Paths, ReleaseNotes } from './types'
 
 interface Installed {
@@ -358,7 +359,7 @@ async function useExe(id: EngineId, exe: string): Promise<void> {
   } catch { /* optional */ }
   if (id === engine()) {
     S.config.paths = paths
-    S.packages = []
+    forgetEnhancements()
   } else {
     S.config.enginePaths = { ...(S.config.enginePaths ?? {}), [id]: paths }
   }

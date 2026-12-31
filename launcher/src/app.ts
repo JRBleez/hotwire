@@ -17,12 +17,13 @@ import {
 } from './core'
 import { loadSettings, renderSettings, resetSettingsState, settingsDirty } from './page-settings'
 import { cancelCapture, captureKey, captureMouse, captureWheel, controlsDirty, forgetControls, loadControls, renderControls } from './page-controls'
+import { ENHANCEMENTS, enhancementsBadge, forgetEnhancements, offerEnhancements, refreshEnhancements, renderEnhancements } from './page-enhancements'
 import { modsTab, renderModsTab, renderModsTabs } from './page-modstore'
 import { forgetMods, importFiles, refreshMods, renderModsSection, setDragOver } from './page-mods'
 import { autoCheck, renderUpdates, updateChip, updatesBadge, whatsNew } from './page-updates'
 import { loadSteam, renderSteamSection } from './page-steam'
 import { loadCrashes, renderCrashSection, showCrash } from './page-crashes'
-import type { Bootstrap, DisplayInfo, EngineId, Hardware, LaunchOptions, LogLine, NvHeap, Package, Paths, ProcessStatus, RuntimeProgress, PictureLevel, SaveSlot, SaveSource, SetupCheck, Snapshot, TuneChange, Tuning } from './types'
+import type { Bootstrap, DisplayInfo, EngineId, Hardware, LaunchOptions, LogLine, NvHeap, Paths, ProcessStatus, RuntimeProgress, PictureLevel, SaveSlot, SaveSource, SetupCheck, Snapshot, TuneChange, Tuning } from './types'
 import './ui.css'
 
 const PAGES: { id: PageId; name: string; icon: string; sub: string }[] = [
@@ -30,7 +31,8 @@ const PAGES: { id: PageId; name: string; icon: string; sub: string }[] = [
   { id: 'settings', name: 'Game settings', icon: icons.sliders, sub: 'The game\'s graphics and picture options, saved to settings.ini.' },
   { id: 'controls', name: 'Controls', icon: icons.keyboard, sub: 'Keyboard and mouse keys for the engine you play on.' },
   { id: 'saves', name: 'Saves', icon: icons.save, sub: 'Bring your story saves over from other launchers.' },
-  { id: 'mods', name: 'Mods & DLLs', icon: icons.puzzle, sub: 'Upscaler and frame-generation files, and mods.' },
+  { id: 'enhancements', name: ENHANCEMENTS, icon: icons.sparkles, sub: 'Extra files that make the game run and look better on your PC.' },
+  { id: 'mods', name: 'Mods', icon: icons.puzzle, sub: 'Find, install and switch mods.' },
   { id: 'updates', name: 'Updates', icon: icons.refresh, sub: 'Hotwire and its engine, and older versions.' },
   { id: 'tools', name: 'Tools', icon: icons.wrench, sub: 'PC checks, folders, launch options, look and logs.' },
   { id: 'credits', name: 'Credits', icon: icons.heart, sub: 'Hotwire runs on other people\'s work. Here they are.' },
@@ -77,7 +79,7 @@ function drawChrome(): void {
     const bad = S.checks.filter(c => c.status === 'bad').length
     const sep = easy() ? 'credits' : 'tools'
     nav.innerHTML = visiblePages().map(p => {
-      const badge = p.id === 'settings' && dirtySet ? dirtySet : p.id === 'controls' && dirtyCtl ? dirtyCtl : p.id === 'tools' && bad ? bad : p.id === 'updates' ? updatesBadge() : 0
+      const badge = p.id === 'settings' && dirtySet ? dirtySet : p.id === 'controls' && dirtyCtl ? dirtyCtl : p.id === 'tools' && bad ? bad : p.id === 'enhancements' ? enhancementsBadge() : p.id === 'updates' ? updatesBadge() : 0
       return `${p.id === sep ? '<div class="nav-sep"></div>' : ''}<button class="nav-btn" data-action="page" data-page="${p.id}" aria-current="${p.id === S.page ? 'page' : 'false'}">${p.icon}<span>${esc(p.name)}</span>${badge ? `<span class="nav-badge">${badge}</span>` : ''}</button>`
     }).join('') + `<button class="nav-btn" data-action="report-bug" data-tip="Saves a report zip with your logs and PC details, and opens the bug form on GitHub">${icons.bug}<span>Report a bug</span></button>`
   }
@@ -106,7 +108,7 @@ const ADVANCED_ONLY: PageId[] = ['settings', 'tools']
 /** Easy mode's plainer page descriptions. */
 const EASY_SUBS: Partial<Record<PageId, string>> = {
   saves: 'Bring your story saves over from another launcher.',
-  mods: 'The graphics files your settings need, and mods.',
+  mods: 'Find mods, add them and switch them on or off.',
   updates: 'Keep Hotwire up to date.',
 }
 
@@ -125,6 +127,7 @@ function render(): void {
     settings: renderSettings,
     controls: renderControls,
     saves: renderSaves,
+    enhancements: renderEnhancements,
     mods: renderMods,
     updates: renderUpdates,
     tools: renderTools,
@@ -141,7 +144,8 @@ async function goto(id: PageId): Promise<void> {
   if (id === 'settings') { await loadSettings(); render() }
   if (id === 'controls') { await loadControls(); render() }
   if (id === 'saves') { void findSaves(); void loadSlots() }
-  if (id === 'mods') { void refreshRuntimes(); void refreshMods(); if (easy()) void loadSettings().then(() => { if (S.page === 'mods') render() }) }
+  if (id === 'enhancements') void loadSettings().then(refreshEnhancements)
+  if (id === 'mods') void refreshMods()
   if (id === 'tools' && !S.checks.length) { void runChecks() }
 }
 
@@ -252,7 +256,7 @@ function renderPlay(): string {
     simple ? '' : row('Console', 'Which Xbox the game thinks it runs on. Series X looks better; Series S uses less video memory.', `<div class="seg">${[['series-x', 'Series X'], ['series-s', 'Series S']].map(([v, n]) => `<button data-seg="launch:console" data-value="${v}" aria-pressed="${l.console === v}">${n}</button>`).join('')}</div>`),
     row('Skip the intro videos', 'Goes straight to the game\'s menu.', toggle('launch:skipIntro', l.skipIntro)),
     row('FPS counter at start', 'Shows the small FPS counter when the game starts (also on the FPS Counter page). F9 changes it in game.', toggle('launch:perfOverlay', l.perfOverlay)),
-    simple ? '' : row('Frame-generation unlocker', 'More generated frames on RTX cards (MFG). Needs the Streamline files from Mods & DLLs.', toggle('launch:useMfgUnlocker', l.useMfgUnlocker)),
+    simple ? '' : row('Frame-generation unlocker', `More generated frames on RTX cards (MFG). Needs DLSS Frame Generation and the unlocker from ${ENHANCEMENTS}.`, toggle('launch:useMfgUnlocker', l.useMfgUnlocker)),
     row('V-Sync', 'Stops screen tearing; adds a little input delay.', toggle('launch:vsync', l.vsync)),
     row('DualSense adaptive triggers', 'Trigger resistance on a PlayStation 5 controller.', toggle('launch:dsTriggers', l.dsTriggers)),
   ]
@@ -312,7 +316,7 @@ async function setPath(key: keyof Paths, value: string): Promise<boolean> {
         }
       }
     } catch { /* optional */ }
-    S.packages = []
+    forgetEnhancements()
   }
   if (key === 'dataDir') resetSettingsState()
   if (key === 'bindings' || key === 'gameDir' || key === 'larpExe') forgetControls()
@@ -320,6 +324,7 @@ async function setPath(key: keyof Paths, value: string): Promise<boolean> {
   await refreshReady()
   notice(S.ready ? 'All set. Press Play.' : 'Saved.')
   render()
+  if (S.ready) void firstQuestions()
   return true
 }
 
@@ -475,87 +480,11 @@ on.action['snap-delete'] = async t => {
 }
 
 /* ============================================================================
- * Mods & DLLs
+ * Mods
  * ============================================================================ */
-let runtimesBusy = false
-async function refreshRuntimes(): Promise<void> {
-  if (!S.config.paths.larpExe) return
-  try {
-    S.packages = await invoke<Package[]>('runtime_status', { larpExe: S.config.paths.larpExe })
-  } catch (error) {
-    notice(`Could not check the runtime files: ${errorText(error)}`, true)
-  }
-  if (S.page === 'mods') render()
-}
-
-/** Easy mode: the runtime packages the current settings use, and why. */
-function neededRuntimes(): Map<string, string> {
-  const v = (k: string) => S.values[k] ?? 'default'
-  const nvidia = S.tuning?.machine.nvidia ?? /nvidia|geforce|rtx/i.test(S.hardware?.gpu ?? '')
-  const need = new Map<string, string>([['agility', 'Needed to run the game'], ['sdl', 'Needed for the window and controllers']])
-  const fgOn = !['off', 'default'].includes(v('frame_generation'))
-  const fgWith = v('frame_generator') === 'default' ? (nvidia ? 'dlss' : 'fsr') : v('frame_generator')
-  if (nvidia || v('upscaler') === 'dlss') need.set('dlss', 'DLSS upscaling')
-  if (nvidia) need.set('dlss-rr', 'DLSS ray reconstruction')
-  if (nvidia && (fgOn && fgWith === 'dlss' || !['off', 'default'].includes(v('reflex')))) need.set('streamline', 'DLSS frame generation and Reflex')
-  if (!nvidia || v('upscaler') === 'fsr' || fgOn && fgWith === 'fsr') need.set('fsr', 'FSR upscaling and frame generation')
-  if (v('upscaler') === 'xess' || fgOn && fgWith === 'xess') need.set('xess', 'XeSS upscaling')
-  if (v('frame_warp') === 'on') need.set('dlss-latewarp', 'Reflex 2 Frame Warp')
-  if (S.config.launch.useMfgUnlocker) need.set('mfg', 'Frame-generation unlocker')
-  return need
-}
-
-async function installNeeded(): Promise<void> {
-  const need = neededRuntimes()
-  const missing = S.packages.filter(p => need.has(p.id) && p.status !== 'Verified')
-  runtimesBusy = true
-  redraw()
-  try {
-    for (const p of missing) S.packages = await invoke<Package[]>('install_runtimes', { larpExe: S.config.paths.larpExe, id: p.id })
-    notice(missing.length ? 'Graphics files downloaded and checked.' : 'Everything your settings need is already here.')
-  } catch (error) {
-    notice(error, true)
-  }
-  runtimesBusy = false
-  S.runtimeProgress = undefined
-  redraw()
-}
-
-function renderEasyRuntimes(): string {
-  const need = neededRuntimes()
-  const used = S.packages.filter(p => need.has(p.id))
-  const missing = used.filter(p => p.status !== 'Verified')
-  const prog = S.runtimeProgress
-  const status = !S.packages.length ? '<span class="chip">Checking…</span>'
-    : missing.length ? `<span class="chip warn">${missing.length} to get</span>` : '<span class="chip ok"><span class="dot ok"></span>All ready</span>'
-  const list = used.map(p => `<li data-tip="${esc(p.title)}">${p.status === 'Verified' ? '✓' : '•'} ${esc(need.get(p.id) ?? p.title)}${p.status === 'Verified' ? '' : ' <span class="warn-text">(missing)</span>'}</li>`).join('')
-  return `
-    <div class="section-h">Graphics files</div>
-    <div class="card">
-      <div class="upd-head"><div><b>Upscaler and frame-generation files</b><div class="small">The files your current settings use, from NVIDIA, AMD, Intel and Microsoft. Downloaded from the official sources and checked before they're used.</div></div>${status}</div>
-      ${list ? `<ul class="tune-list plain">${list}</ul>` : ''}
-      ${runtimesBusy && prog ? `<div class="small">${esc(prog.message)}</div>` : ''}
-      <div class="hstack" style="margin-top:10px"><button class="btn sm${missing.length ? ' primary' : ''}" data-action="rt-install-needed"${runtimesBusy ? ' disabled' : ''}>${icons.download} ${missing.length ? 'Get what\'s needed' : 'Check again'}</button></div>
-    </div>
-    ${renderModsSection()}`
-}
-
 function renderMods(): string {
-  if (!S.ready) return `<div class="card empty"><strong>Set up the engine first</strong>These files go next to the engine.</div>`
-  if (modsTab() !== 'mine') return renderModsTabs() + renderModsTab()
-  if (easy()) return renderModsTabs() + renderEasyRuntimes()
-  const prog = S.runtimeProgress
-  const pk = S.packages.map(p => {
-    const chip = p.status === 'Verified' ? '<span class="chip ok">Ready</span>' : p.status === 'Installed' ? '<span class="chip warn">Installed, not verified</span>' : '<span class="chip warn">Missing</span>'
-    const busy = runtimesBusy && prog?.id === p.id
-    return row(p.title, `${p.detail}${busy ? ` · ${prog?.message ?? ''}` : ''}`, `${chip}<button class="btn sm" data-action="rt-install" data-id="${esc(p.id)}"${runtimesBusy ? ' disabled' : ''}>${p.status === 'Missing' ? icons.download + ' Get' : icons.refresh + ' Repair'}</button>`)
-  }).join('')
-  return `${renderModsTabs()}
-    <div class="section-h">Upscaler &amp; frame-generation files</div>
-    <div class="small" style="margin:-4px 0 10px">Downloaded from the official sources and checked before they are used. They go next to ${esc(ENGINE_INFO[engine()].exe)}.</div>
-    ${pk || '<div class="card empty">Checking...</div>'}
-    <div class="hstack" style="margin-top:10px"><button class="btn sm primary" data-action="rt-install-all"${runtimesBusy ? ' disabled' : ''}>${icons.download} Get everything missing</button><button class="btn sm ghost" data-action="rt-refresh">${icons.refresh} Check again</button></div>
-    ${renderModsSection()}`
+  if (!S.ready) return '<div class="card empty"><strong>Set up the engine first</strong>Mods go next to the engine.</div>'
+  return renderModsTabs() + (modsTab() === 'mine' ? renderModsSection() : renderModsTab())
 }
 
 /* ============================================================================
@@ -667,6 +596,21 @@ async function askAtlasSharing(): Promise<void> {
   S.config.atlasSharing = yes
   await saveConfig().catch(() => undefined)
   if (S.page === 'tools') render()
+}
+
+/** What Hotwire asks a player, one question at a time: sharing atlas data, settings for this PC, then
+ * the enhancements it should have. Runs again when setup is finished; each is asked once. */
+let asking: Promise<void> = Promise.resolve()
+function firstQuestions(): Promise<void> {
+  asking = asking.then(async () => {
+    if (!S.config.creditsSeen) return
+    await askAtlasSharing()
+    if (!S.ready) return
+    await offerTuning()
+    await offerEnhancements(() => goto('enhancements'))
+    drawChrome()
+  }).catch(error => notice(error, true))
+  return asking
 }
 
 async function offerTuning(): Promise<void> {
@@ -902,7 +846,7 @@ on.action['credits-continue'] = async () => {
   if (layer) { layer.classList.add('is-leaving'); window.setTimeout(() => layer.remove(), 260) }
   S.config.creditsSeen = true
   await saveConfig()
-  void askAtlasSharing()
+  void firstQuestions()
 }
 on.action['credits-again'] = () => showWelcomeCredits()
 on.action.checks = () => runChecks()
@@ -1011,26 +955,6 @@ on.action['saves-browse'] = async () => {
   if (typeof picked === 'string' && picked) await findSaves(picked)
 }
 on.action['saves-refresh'] = () => findSaves()
-on.action['rt-refresh'] = () => refreshRuntimes()
-async function installRuntimes(id: string | null): Promise<void> {
-  runtimesBusy = true
-  redraw()
-  try {
-    S.packages = await invoke<Package[]>('install_runtimes', { larpExe: S.config.paths.larpExe, id })
-    notice('Files downloaded and checked.')
-  } catch (error) {
-    notice(error, true)
-  }
-  runtimesBusy = false
-  S.runtimeProgress = undefined
-  redraw()
-}
-on.action['rt-install'] = t => installRuntimes(t.dataset.id ?? null)
-on.action['rt-install-all'] = () => installRuntimes(null)
-on.action['rt-install-needed'] = async () => {
-  if (!S.packages.some(p => neededRuntimes().has(p.id) && p.status !== 'Verified')) { await refreshRuntimes(); notice('Everything your settings need is here.'); return }
-  await installNeeded()
-}
 
 async function startProcess(kind: 'play' | 'shaders'): Promise<void> {
   if (!S.ready) { notice('Finish the setup steps first.', true); return }
@@ -1220,7 +1144,7 @@ async function main(): Promise<void> {
     }),
     listen<RuntimeProgress>('runtime-progress', ({ payload }) => {
       S.runtimeProgress = payload
-      if (S.page === 'mods') redraw()
+      if (S.page === 'mods' || S.page === 'enhancements') redraw()
     }),
   ])
   void getCurrentWebview().onDragDropEvent(event => {
@@ -1238,14 +1162,14 @@ async function main(): Promise<void> {
   await refreshReady()
   render()
   if (!S.config.creditsSeen) showWelcomeCredits()
-  else void whatsNew().finally(() => { void askAtlasSharing() })
+  else void whatsNew().finally(() => { void firstQuestions() })
   window.addEventListener('hotwire:paths-changed', () => { void refreshReady().then(() => render()) })
   invoke<Hardware>('hardware_info')
     .then(h => { S.hardware = h; if (S.page === 'play') render() })
     .catch(() => undefined)
     .finally(() => { void autoCheck() })
   void invoke<PictureLevel[]>('picture_levels').then(l => { S.pictureLevels = l; if (S.page === 'play') render() }).catch(() => undefined)
-  if (S.config.paths.dataDir) void loadSettings().then(() => { if (S.page === 'play') render(); if (S.ready && S.config.creditsSeen) void offerTuning() })
+  if (S.config.paths.dataDir) void loadSettings().then(() => { if (S.page === 'play') render() })
   void loadNvHeap()
   void loadSteam()
   void loadCrashes()

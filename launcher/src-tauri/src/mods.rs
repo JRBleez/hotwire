@@ -622,7 +622,7 @@ pub fn set_mods_on(layout: &Layout, on: bool) -> Result<()> {
         }
         fs::rename(&dll, &off).with_context(|| format!("Renaming {}", dll.display()))?;
     }
-    fs::write(&marker, "Hotwire: every mod is switched off (Mods & DLLs, All mods). Hotwire removes this file when you switch them on.\r\n")
+    fs::write(&marker, "Hotwire: every mod is switched off (Mods, All mods). Hotwire removes this file when you switch them on.\r\n")
         .with_context(|| format!("Writing {}", marker.display()))
 }
 

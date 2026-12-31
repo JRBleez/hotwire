@@ -492,6 +492,12 @@ body.pad :focus { outline: 3px solid var(--accent) !important; outline-offset: 2
 .chip-btn:hover, .chip-btn:focus-visible { border-color: var(--warn); outline: none; }
 .upd-card { padding: 18px 20px; }
 .upd-card.active { border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.enh-why { color: var(--fg-subtle); }
+.faq > .enh-others { padding: 0 10px 10px; }
+.enh-pick { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start; padding: 9px 2px; cursor: pointer; }
+.enh-pick + .enh-pick { border-top: 1px solid var(--border); }
+.enh-pick input { margin: 3px 0 0; width: 16px; height: 16px; accent-color: var(--accent); }
+.enh-pick .small { display: block; }
 .upd-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .upd-title { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
 .upd-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 14px 0 6px; }

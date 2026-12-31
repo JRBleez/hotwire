@@ -94,6 +94,8 @@ export interface Config {
   includeTestBuilds?: boolean
   /** Hotwire: the graphics card the settings were last tuned for (Recommended for this PC). */
   tunedFor?: string
+  /** Hotwire: the graphics card the Enhancements question was answered on. */
+  enhancedFor?: string
   nvHeapDismissed?: boolean
   lastSeenVersion?: string
   /** Hotwire: Easy mode (fewer pages, plain words) rather than Advanced. New installs start in Easy. */
@@ -200,6 +202,25 @@ export interface Package {
   status: 'Verified' | 'Installed' | 'Missing'
   missing: string[]
   mismatched: string[]
+}
+
+/** Hotwire: a set of files and what it's for on this PC (enhance.rs). */
+export interface Enhancement extends Package {
+  name: string
+  about: string
+  level: 'needed' | 'recommended' | 'optional' | 'unsuited'
+  why: string
+  /** The setting that uses it now. */
+  usedBy: string | null
+  without: string
+  turnOn: string
+  switch: 'useMfgUnlocker' | 'dlssInt8' | null
+  download: number
+}
+
+export interface Enhancements {
+  gpu: string
+  items: Enhancement[]
 }
 
 export interface RuntimeProgress {

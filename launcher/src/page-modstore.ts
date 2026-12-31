@@ -1,4 +1,4 @@
-/* Hotwire: the mod browser, packs and the list of installed mods (tabs of the Mods & DLLs page).
+/* Hotwire: the mod browser, packs and the list of installed mods (tabs of the Mods page).
  * The list is aVIary's signed one; modstore.rs checks it and does the installing. */
 import { invoke } from '@tauri-apps/api/core'
 import { S, confirmDialog, esc, icons, notesDialog, notice, on, redraw, row, seg, select, toggle } from './core'

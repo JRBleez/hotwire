@@ -332,6 +332,17 @@ pub struct Status {
     mismatched: Vec<&'static str>,
 }
 
+impl Status {
+    pub fn id(&self) -> &'static str {
+        self.id
+    }
+}
+
+#[cfg(test)]
+pub fn ids() -> impl Iterator<Item = &'static str> {
+    PACKAGES.iter().map(|package| package.id)
+}
+
 #[derive(Clone, Serialize)]
 struct Progress<'a> {
     id: &'static str,
@@ -602,6 +613,44 @@ pub fn install(app: &AppHandle, root: &Path, id: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// Hotwire: takes a package's files away. Files as downloaded are deleted (they can be fetched
+/// again); a DLL the player swapped in is moved to `enhancements-backup\<id>-<time>` instead.
+/// Other files with the same names (the engine's own LICENSE.txt) stay.
+pub fn remove(root: &Path, id: &str) -> Result<()> {
+    ensure!(id != "agility", "The engine needs these files to run");
+    let package = lookup(id)?;
+    let dir = root.join(package.folder);
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_millis());
+    let backup = root.join("enhancements-backup").join(format!("{id}-{stamp}"));
+    for member in package.members {
+        let file = dir.join(member.name);
+        if !file.is_file() {
+            continue;
+        }
+        let ours = File::open(&file).ok().and_then(|f| hash(f).ok()).is_some_and(|actual| actual.eq_ignore_ascii_case(member.sha256));
+        if ours {
+            fs::remove_file(&file).with_context(|| format!("Removing {}", file.display()))?;
+        } else if member.name.to_ascii_lowercase().ends_with(".dll") {
+            let kept = backup.join(member.name);
+            fs::create_dir_all(kept.parent().unwrap_or(&backup))?;
+            fs::rename(&file, &kept).with_context(|| format!("Moving {}", file.display()))?;
+        }
+    }
+    // Folders left empty, deepest first; `remove_dir` leaves any other alone.
+    let mut folders: Vec<PathBuf> = package
+        .members
+        .iter()
+        .flat_map(|member| dir.join(member.name).ancestors().skip(1).map(Path::to_owned).collect::<Vec<_>>())
+        .filter(|folder| folder.starts_with(root) && folder != root)
+        .collect();
+    folders.sort_by_key(|folder| std::cmp::Reverse(folder.components().count()));
+    folders.dedup();
+    for folder in folders {
+        let _ = fs::remove_dir(folder);
+    }
+    Ok(())
+}
+
 pub fn import(app: &AppHandle, root: &Path, id: &str, files: &[PathBuf]) -> Result<()> {
     let package = lookup(id)?;
     let dir = root.join(package.folder);
@@ -660,6 +709,32 @@ mod tests {
             fs::read(temp.path().join(member.name)).unwrap().as_slice(),
             b"abc"
         );
+    }
+
+    #[test]
+    fn removing_keeps_swapped_in_files_and_the_engines_own() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        // Not the published files, so they count as the player's.
+        fs::create_dir_all(root.join("dlss")).unwrap();
+        fs::write(root.join("dlss/nvngx_dlss.dll"), "a newer one").unwrap();
+        fs::write(root.join("dlss/nvngx_dlssd.dll"), "another package's").unwrap();
+        remove(root, "dlss").unwrap();
+        assert!(!root.join("dlss/nvngx_dlss.dll").exists());
+        assert!(root.join("dlss/nvngx_dlssd.dll").is_file(), "the folder is shared");
+        let kept = fs::read_dir(root.join("enhancements-backup")).unwrap().next().unwrap().unwrap().path();
+        assert_eq!(fs::read_to_string(kept.join("nvngx_dlss.dll")).unwrap(), "a newer one");
+        // The engine's licence has the same name as SDL's.
+        fs::write(root.join("LICENSE.txt"), "the engine's").unwrap();
+        remove(root, "sdl").unwrap();
+        assert!(root.join("LICENSE.txt").is_file());
+        // Nested folders go once they're empty.
+        fs::create_dir_all(root.join("dlss-int8/dlssg_sm86/sr")).unwrap();
+        fs::write(root.join("dlss-int8/dlssg_sm86/sr/sr_kernels.dll"), "x").unwrap();
+        remove(root, "dlss-int8").unwrap();
+        assert!(!root.join("dlss-int8").exists());
+        assert!(remove(root, "agility").is_err());
+        assert!(remove(root, "nope").is_err());
     }
 
     #[test]
