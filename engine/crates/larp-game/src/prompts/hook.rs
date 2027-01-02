@@ -784,10 +784,13 @@ fn live_names() -> &'static [Box<[u8]>] {
 /// becomes that icon's live class, when every icon movie served exports it;
 /// a live icon's probe becomes the class of the picture it shows now.
 fn redirected(name: &[u8]) -> Option<&'static [u8]> {
-    if let Some(number) = super::cap_number(name) {
+    if let Some((number, on_screen)) = super::cap_number(name) {
         let picked = pick();
         note_live_probe(picked);
-        return super::shown_class(number, picked, exported_looks());
+        if on_screen {
+            super::note_seen(number);
+        }
+        return super::shown_class(number, picked, exported_looks(), on_screen);
     }
     name.strip_prefix(ICON_CLASS)?;
     let number = icon_number(name).filter(|&number| number < u64::BITS)?;

@@ -626,8 +626,8 @@ pub const ROWS: &[Row] = &[
     row("SCRIPT_RT", "Main and second action", GtaV, Group::Minigames, "Mouse1", "", false),
     row("SCRIPT_RUP", "Minigame buttons and directions", Changed, Group::Minigames, "E", "", true),
     row("SCRIPT_SELECT", "Focus / special", GtaV, Group::Minigames, "V", "", true),
-    row("HUD_QUICK_SELECT_AUDIO_DOWN", "Use, drop, parts and music", Guess, Group::Wheel, "Down", "", true),
-    row("HUD_QUICK_SELECT_AUDIO_PLAY_PAUSE", "Use, drop, parts and music", Guess, Group::Wheel, "Enter", "", true),
+    row("HUD_QUICK_SELECT_AUDIO_DOWN", "Use, drop, parts and music", Guess, Group::Wheel, "Down", "", false),
+    row("HUD_QUICK_SELECT_AUDIO_PLAY_PAUSE", "Use, drop, parts and music", Guess, Group::Wheel, "Enter", "", false),
     row("HUD_QUICK_SELECT_AUDIO_SELECTION_NEXT", "Use, drop, parts and music", Guess, Group::Wheel, "Right", "", false),
     row("HUD_QUICK_SELECT_AUDIO_SELECTION_PREV", "Use, drop, parts and music", Guess, Group::Wheel, "Left", "", false),
     row("HUD_QUICK_SELECT_AUDIO_TRACK_REVERSE", "Use, drop, parts and music", Guess, Group::Wheel, "Left", "", false),
@@ -637,17 +637,17 @@ pub const ROWS: &[Row] = &[
     row("HUD_QUICK_SELECT_AUDIO_VOLUME_DECREASE", "Use, drop, parts and music", Guess, Group::Wheel, "Minus", "", false),
     row("HUD_QUICK_SELECT_AUDIO_VOLUME_INCREASE", "Use, drop, parts and music", Guess, Group::Wheel, "Equals", "", false),
     row("HUD_QUICK_SELECT_CHANGE_AMMO", "Next or previous item", Guess, Group::Wheel, "", "", false),
-    row("HUD_QUICK_SELECT_DROP_TARGET", "Use, drop, parts and music", Guess, Group::Wheel, "R", "", true),
+    row("HUD_QUICK_SELECT_DROP_TARGET", "Use, drop, parts and music", Guess, Group::Wheel, "R", "", false),
     row("HUD_QUICK_SELECT_DROP_TARGET_LOOT", "Use, drop, parts and music", Guess, Group::Wheel, "R", "", false),
-    row("HUD_QUICK_SELECT_ENTER_MODIFY_MODE", "Use, drop, parts and music", Sibling, Group::Wheel, "F", "", true),
+    row("HUD_QUICK_SELECT_ENTER_MODIFY_MODE", "Use, drop, parts and music", Sibling, Group::Wheel, "F", "", false),
     row("HUD_QUICK_SELECT_EXIT_MODIFY_MODE", "Use, drop, parts and music", Sibling, Group::Wheel, "F", "", false),
-    row("HUD_QUICK_SELECT_NEXT_ITEM", "Next or previous item", Guess, Group::Wheel, "WheelDown", "", false),
+    row("HUD_QUICK_SELECT_NEXT_ITEM", "Next or previous item", Guess, Group::Wheel, "Mouse2", "wheel.item_right", false),
     row("HUD_QUICK_SELECT_NEXT_WHEEL", "Next panel", Guess, Group::Wheel, "Shift", "wheel.next_panel", false),
-    row("HUD_QUICK_SELECT_PREV_ITEM", "Next or previous item", Guess, Group::Wheel, "WheelUp", "", false),
-    row("HUD_QUICK_SELECT_QUICK_USE_PRIMARY", "Use, drop, parts and music", Guess, Group::Wheel, "E", "wheel.select", true),
+    row("HUD_QUICK_SELECT_PREV_ITEM", "Next or previous item", Guess, Group::Wheel, "Mouse1", "wheel.item_left", false),
+    row("HUD_QUICK_SELECT_QUICK_USE_PRIMARY", "Use, drop, parts and music", Guess, Group::Wheel, "Space", "foot.jump", false),
     row("HUD_QUICK_SELECT_QUICK_USE_RDOWN", "Use, drop, parts and music", Guess, Group::Wheel, "E", "wheel.select", false),
     row("HUD_QUICK_SELECT_QUICK_USE_RRIGHT", "Use, drop, parts and music", Guess, Group::Wheel, "E", "wheel.select", false),
-    row("HUD_QUICK_SELECT_QUICK_USE_SECONDARY", "Use, drop, parts and music", Guess, Group::Wheel, "E", "wheel.select", false),
+    row("HUD_QUICK_SELECT_QUICK_USE_SECONDARY", "Use, drop, parts and music", Guess, Group::Wheel, "F", "foot.enter_vehicle", false),
     row("HUD_QUICK_SELECT_STOW_TARGET", "Use, drop, parts and music", Guess, Group::Wheel, "R", "", false),
     row("HUD_QUICK_SELECT_TOGGLE_FLASHLIGHT", "Use, drop, parts and music", Sibling, Group::Wheel, "F", "", false),
     row("HUD_QUICK_SELECT_TOGGLE_STATS", "Use, drop, parts and music", Sibling, Group::Wheel, "F", "", false),
@@ -658,11 +658,11 @@ pub const ROWS: &[Row] = &[
     row("MAINTAIN_WHEEL_MENU", "Open the wheel", Sibling, Group::Wheel, "Tab", "foot.weapon_wheel", true),
     row("OPEN_WHEEL_MENU", "Open the wheel", Rdr2, Group::Wheel, "Tab", "foot.weapon_wheel", true),
     row("QUICK_EQUIP_ITEM", "Open the wheel", Rdr2, Group::Wheel, "Tab", "foot.weapon_wheel", true),
-    row("QUICK_SELECT_INSPECT", "Use, drop, parts and music", Rdr2, Group::Wheel, "F", "", true),
-    row("QUICK_SELECT_PUT_AWAY_ROD", "Use, drop, parts and music", Changed, Group::Wheel, "R", "", true),
+    row("QUICK_SELECT_INSPECT", "Use, drop, parts and music", Rdr2, Group::Wheel, "F", "", false),
+    row("QUICK_SELECT_PUT_AWAY_ROD", "Use, drop, parts and music", Changed, Group::Wheel, "R", "", false),
     row("QUICK_SELECT_SECONDARY_NAV_NEXT", "Next or previous item", Changed, Group::Wheel, "WheelDown", "", false),
     row("QUICK_SELECT_SECONDARY_NAV_PREV", "Next or previous item", Changed, Group::Wheel, "WheelUp", "", false),
-    row("QUICK_SELECT_SET_FOR_SWAP", "Use, drop, parts and music", Changed, Group::Wheel, "E", "wheel.select", true),
+    row("QUICK_SELECT_SET_FOR_SWAP", "Use, drop, parts and music", Changed, Group::Wheel, "E", "wheel.select", false),
     row("QUICK_SELECT_TOGGLE_SHORTCUT_ITEM", "Use, drop, parts and music", Guess, Group::Wheel, "E", "wheel.select", false),
     row("QUICK_SHORTCUT_ABILITIES_MENU", "Use, drop, parts and music", Changed, Group::Wheel, "E", "wheel.select", false),
     row("RADIAL_MENU_SHORTCUT_RDOWN", "Use, drop, parts and music", Guess, Group::Wheel, "E", "wheel.select", false),
@@ -675,7 +675,7 @@ pub const ROWS: &[Row] = &[
     row("RADIAL_MENU_SLOT_NAV_PREV_ALTERNATE", "Next or previous item", Changed, Group::Wheel, "WheelUp", "", false),
     row("RADIAL_MENU_SPECIAL", "Use, drop, parts and music", Guess, Group::Wheel, "E", "wheel.select", false),
     row("SELECT_ITEM_WHEEL", "Next panel", Changed, Group::Wheel, "Shift", "wheel.next_panel", false),
-    row("SELECT_NEXT_WHEEL", "Next panel", Changed, Group::Wheel, "Shift", "wheel.next_panel", true),
+    row("SELECT_NEXT_WHEEL", "Next panel", Changed, Group::Wheel, "Shift", "wheel.next_panel", false),
     row("DIVE_ASCEND", "Jump, climb, block", Guess, Group::Swimming, "Space", "swimming.up", true),
     row("PARACHUTE_ATTACK", "Shoot", Guess, Group::Parachute, "Mouse1", "foot.shoot", true),
     row("PARACHUTE_BRAKE_LEFT", "Take cover", GtaV, Group::Parachute, "Q", "parachute.brake_left", true),
@@ -1213,6 +1213,14 @@ mod tests {
         ] {
             assert!(!row_of(control).unwrap().direct, "{control}");
         }
+    }
+
+    /// The open wheel's controls share a few pad buttons, which its keys press. With inputs of their
+    /// own, one key did two things there: E equipped an item and used the heal as well.
+    #[test]
+    fn the_open_wheels_controls_are_worked_through_the_pad_alone() {
+        let direct: Vec<_> = ROWS.iter().filter(|r| r.direct && r.group == Group::Wheel).map(|r| r.control).collect();
+        assert_eq!(direct, ["MAINTAIN_WHEEL_MENU", "OPEN_WHEEL_MENU", "QUICK_EQUIP_ITEM"]);
     }
 
     #[test]

@@ -13,7 +13,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock, PoisonError};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use larp_core::pad::{
     PadControl, VK_BACK, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_TAB, VK_UP,
@@ -366,9 +366,10 @@ fn cap_class(number: u32, labels: &[&'static str]) -> Option<&'static [u8]> {
 }
 
 /// The class a live icon shows now, for the look picked (`exported`: the icon numbers each
-/// look of [`LOOKS`] has, as bits). Always one every icon movie served has.
+/// look of [`LOOKS`] has, as bits). Always one every icon movie served has. One that isn't
+/// `on_screen` never counts as a prompt without a key.
 #[cfg_attr(not(any(windows, test)), expect(dead_code, reason = "only the Windows hook asks"))]
-pub(crate) fn shown_class(number: u32, picked: Option<Style>, exported: [u64; 3]) -> Option<&'static [u8]> {
+pub(crate) fn shown_class(number: u32, picked: Option<Style>, exported: [u64; 3], on_screen: bool) -> Option<&'static [u8]> {
     let look = |style: Option<Style>| {
         let at = LOOKS.iter().position(|&l| l == style)?;
         (exported[at] & 1u64.checked_shl(number)? != 0).then(|| look_class(at, number))?
@@ -378,7 +379,9 @@ pub(crate) fn shown_class(number: u32, picked: Option<Style>, exported: [u64; 3]
         if let Some(shown) = shown {
             let labels = controls(number).and_then(|controls| shown.labels(controls));
             let class = labels.as_deref().and_then(|labels| cap_class(number, labels));
-            note_glyph(number, &shown, class.is_some());
+            if on_screen {
+                note_glyph(number, &shown, class.is_some());
+            }
             // A control without a key keeps the controller's picture, never a stale key.
             return class.or_else(|| look(None)).or_else(|| look(picked));
         }
@@ -399,6 +402,33 @@ fn look_class(at: usize, number: u32) -> Option<&'static [u8]> {
         .get(at)?
         .get(usize::try_from(number).ok()?)
         .map(|name| &**name)
+}
+
+/// Hotwire: when each icon was last on screen, in milliseconds from the first ([`clock_ms`]); 0
+/// for never. A live icon asks for its picture every frame, and says whether it can be seen.
+static SEEN_MS: [AtomicU64; u64::BITS as usize] = [const { AtomicU64::new(0) }; u64::BITS as usize];
+/// An icon that hasn't asked for this long is gone. Longer than a slow frame.
+const SEEN_FOR_MS: u64 = 200;
+
+fn clock_ms() -> u64 {
+    static START: OnceLock<std::time::Instant> = OnceLock::new();
+    u64::try_from(START.get_or_init(std::time::Instant::now).elapsed().as_millis()).unwrap_or(0) + 1
+}
+
+#[cfg_attr(not(any(windows, test)), expect(dead_code, reason = "only the Windows hook asks"))]
+pub(crate) fn note_seen(number: u32) {
+    if let Some(seen) = SEEN_MS.get(number as usize) {
+        seen.store(clock_ms(), Ordering::Relaxed);
+    }
+}
+
+/// Whether a prompt with this control is on screen now.
+pub fn on_screen(control: PadControl) -> bool {
+    let now = clock_ms();
+    ICONS.iter().filter(|(_, controls)| controls.contains(&control)).any(|&(number, _)| {
+        let seen = SEEN_MS.get(number as usize).map_or(0, |seen| seen.load(Ordering::Relaxed));
+        seen != 0 && now.saturating_sub(seen) < SEEN_FOR_MS
+    })
 }
 
 /// Hotwire: a prompt on screen that couldn't name a key.
@@ -848,14 +878,19 @@ pub(crate) const LIVE_PLATFORM: &[u8] = b"platform_live";
 /// lookup hook answers with the class of the picture to show now ([`shown_class`]).
 const CAP_PROBE: &[u8] = b"larp_look.Cap";
 
-fn cap_probe(number: u32) -> Vec<u8> {
-    [CAP_PROBE, format!("{number:02}").as_bytes()].concat()
+/// The same from an icon that can't be seen: off the stage, or in something hidden.
+const HIDDEN_PROBE: &[u8] = b"larp_look.Hid";
+
+fn cap_probe(number: u32, on_screen: bool) -> Vec<u8> {
+    [if on_screen { CAP_PROBE } else { HIDDEN_PROBE }, format!("{number:02}").as_bytes()].concat()
 }
 
-/// The icon a probe asks for.
-pub(crate) fn cap_number(probe: &[u8]) -> Option<u32> {
-    let [tens @ b'0'..=b'9', ones @ b'0'..=b'9'] = *probe.strip_prefix(CAP_PROBE)? else { return None };
-    Some(u32::from(tens - b'0') * 10 + u32::from(ones - b'0'))
+/// The icon a probe asks for, and whether that icon is on screen.
+pub(crate) fn cap_number(probe: &[u8]) -> Option<(u32, bool)> {
+    let (number, on_screen) =
+        probe.strip_prefix(CAP_PROBE).map(|n| (n, true)).or_else(|| Some((probe.strip_prefix(HIDDEN_PROBE)?, false)))?;
+    let [tens @ b'0'..=b'9', ones @ b'0'..=b'9'] = *number else { return None };
+    Some((u32::from(tens - b'0') * 10 + u32::from(ones - b'0'), on_screen))
 }
 
 /// The base of the live icon classes.
@@ -916,12 +951,14 @@ pub(crate) struct Exported {
 ///
 /// Hotwire: an icon holds one picture at a time. Each frame it asks which class to show
 /// ([`cap_probe`]) and, only when the answer changed, makes one of it in place of the last.
+/// The question says whether the icon can be seen, for [`on_screen`].
 /// So any key can be shown without every icon carrying a picture of each. An unseen instance
 /// of every look keeps the icon's size the same whatever it shows.
 fn live_classes(abc: &mut Abc, numbers: &[(u32, [Vec<u8>; 3])], title_named: u64) -> Option<()> {
     let sprite = abc.ancestry(&SPRITE_ASSET_ANCESTRY[..6]);
     let base = abc.class_name(LIVE_BASE)?;
     let probe_slot = abc.qname(b"", b"larpProbe");
+    let hidden_slot = abc.qname(b"", b"larpHidden");
     let current_slot = abc.qname(b"", b"larpCurrent");
     let child_slot = abc.qname(b"", b"larpChild");
     let frame = abc.qname(b"", b"larpFrame");
@@ -933,12 +970,14 @@ fn live_classes(abc: &mut Abc, numbers: &[(u32, [Vec<u8>; 3])], title_named: u64
     let current_domain = abc.qname(b"", b"currentDomain");
     let get_definition = abc.qname(b"", b"getDefinition");
     let visible = abc.qname(b"", b"visible");
+    let [stage, parent, alpha] = [&b"stage"[..], b"parent", b"alpha"].map(|name| abc.qname(b"", name));
 
-    // constructor(look, look, look, probe): an unseen instance of each look, a seen one of the
+    // constructor(look, look, look, probe, probe while unseen): an unseen instance of each look, a seen one of the
     // title's own, then the frame handler now and on every frame (a weak listener, so the icon
     // is not kept alive by it).
     const PROBE: u8 = LOOKS.len() as u8 + 1;
-    const MADE: u8 = PROBE + 1;
+    const HIDDEN: u8 = PROBE + 1;
+    const MADE: u8 = HIDDEN + 1;
     let mut code = Code::new().getlocal(0).pushscope().getlocal(0).constructsuper(0);
     for look in 1..PROBE {
         code = code
@@ -969,6 +1008,9 @@ fn live_classes(abc: &mut Abc, numbers: &[(u32, [Vec<u8>; 3])], title_named: u64
         .getlocal(PROBE)
         .setproperty(probe_slot)
         .getlocal(0)
+        .getlocal(HIDDEN)
+        .setproperty(hidden_slot)
+        .getlocal(0)
         .pushstring(enter_frame)
         .getlocal(0)
         .getproperty(frame)
@@ -980,16 +1022,49 @@ fn live_classes(abc: &mut Abc, numbers: &[(u32, [Vec<u8>; 3])], title_named: u64
         .pushnull()
         .callpropvoid(frame, 1)
         .returnvoid();
-    let constructor = Body { parameters: u32::from(PROBE), max_stack: 8, locals: u32::from(MADE) + 1, code };
-    // larpFrame(event)
+    let constructor = Body { parameters: u32::from(HIDDEN), max_stack: 8, locals: u32::from(MADE) + 1, code };
+    // larpFrame(event). Local 2 is the probe: the unseen one until every parent up to the stage
+    // turns out to be shown. Locals 4 and 5 are the stage and the object looked at.
+    const STAGE: u8 = 4;
+    const AT: u8 = 5;
     let mut code = Code::new()
         .getlocal(0)
         .pushscope()
+        .getlocal(0)
+        .getproperty(hidden_slot)
+        .coerce_a()
+        .setlocal(2)
+        .getlocal(0)
+        .getproperty(stage)
+        .coerce_a()
+        .setlocal(STAGE)
+        .getlocal(0)
+        .coerce_a()
+        .setlocal(AT);
+    let mut unseen = Vec::new();
+    code = code.getlocal(STAGE).pushnull();
+    unseen.push(code.branch(Code::IF_EQ));
+    let next = code.label();
+    code = code.getlocal(AT).pushnull();
+    unseen.push(code.branch(Code::IF_EQ));
+    code = code.getlocal(AT).getproperty(visible);
+    unseen.push(code.branch(Code::IF_FALSE));
+    code = code.getlocal(AT).getproperty(alpha).pushbyte(0);
+    unseen.push(code.branch(Code::IF_NOT_GREATER));
+    code = code.getlocal(AT).getproperty(parent).coerce_a().setlocal(AT).getlocal(AT).getlocal(STAGE);
+    let up = code.branch(Code::IF_STRICT_NE);
+    code.land(up, next);
+    code = code.getlocal(0).getproperty(probe_slot).coerce_a().setlocal(2);
+    let here = code.0.len();
+    for branch in unseen {
+        code.land(branch, here);
+    }
+    let mut code = code
         .getlex(domain)
         .getproperty(current_domain)
-        .getlocal(0)
-        .getproperty(probe_slot)
+        .getlocal(2)
         .callproperty(get_definition, 1)
+        .coerce_a()
         .setlocal(2)
         .getlocal(2)
         .getlocal(0)
@@ -1017,14 +1092,14 @@ fn live_classes(abc: &mut Abc, numbers: &[(u32, [Vec<u8>; 3])], title_named: u64
         .getlocal(3)
         .setproperty(child_slot)
         .returnvoid();
-    let on_frame = Body { parameters: 1, max_stack: 6, locals: 4, code };
-    abc.class(base, &sprite, constructor, &[probe_slot, current_slot, child_slot], vec![(frame, on_frame)])?;
+    let on_frame = Body { parameters: 1, max_stack: 6, locals: 6, code };
+    abc.class(base, &sprite, constructor, &[probe_slot, hidden_slot, current_slot, child_slot], vec![(frame, on_frame)])?;
 
     let mut live_ancestry = sprite.clone();
     live_ancestry.push(base);
     for (number, classes) in numbers {
         let looks: Vec<u32> = classes.iter().map(|class| abc.class_name(class)).collect::<Option<_>>()?;
-        let probe = abc.string(&cap_probe(*number));
+        let [probe, hidden] = [true, false].map(|on_screen| abc.string(&cap_probe(*number, on_screen)));
         // The title's own name too, for the icons it makes without the
         // lookup: by its class, or placing the sprite it was exported as.
         let title = title_named & (1u64 << number) != 0;
@@ -1034,8 +1109,8 @@ fn live_classes(abc: &mut Abc, numbers: &[(u32, [Vec<u8>; 3])], title_named: u64
             for &class in &looks {
                 code = code.getlex(class);
             }
-            let arguments = u32::from(PROBE);
-            code = code.pushstring(probe).constructsuper(arguments).returnvoid();
+            let arguments = u32::from(HIDDEN);
+            code = code.pushstring(probe).pushstring(hidden).constructsuper(arguments).returnvoid();
             let constructor = Body { parameters: 0, max_stack: arguments + 1, locals: 1, code };
             abc.class(name, &live_ancestry, constructor, &[], Vec::new())?;
         }
@@ -1986,7 +2061,7 @@ mod tests {
         let classes = parsed.classes().unwrap();
         let has = |class: &[u8]| classes.iter().filter(|(_, name)| *name == class).count() == 1;
         let numbers = [exported[0].numbers, exported[1].numbers, 0];
-        let shown = |icon| shown_class(icon, Some(Style::KeyCaps), numbers).unwrap();
+        let shown = |icon| shown_class(icon, Some(Style::KeyCaps), numbers, true).unwrap();
         let pad = |icon| icon_class(alternate_platform(None), icon);
 
         // Before the input path has said: the keyboard's own look.
@@ -2031,16 +2106,88 @@ mod tests {
         assert_eq!(missed, [super::Unnamed { controls: &[PadControl::B], keys: vec![0] }]);
         assert!(super::take_unnamed().is_empty());
         // And a controller in hand.
-        assert_eq!(shown_class(30, None, numbers), Some(&*pad(30)));
-        assert_eq!(shown_class(30, Some(Style::PlayStation), numbers), Some(&*pad(30)), "not drawn: the title's");
-        assert_eq!(shown_class(63, None, numbers), None);
+        assert_eq!(shown_class(30, None, numbers, true), Some(&*pad(30)));
+        assert_eq!(shown_class(30, Some(Style::PlayStation), numbers, true), Some(&*pad(30)), "not drawn: the title's");
+        assert_eq!(shown_class(63, None, numbers, true), None);
+    }
+
+    #[test]
+    fn an_icon_is_on_screen_while_it_keeps_asking() {
+        assert!(!super::on_screen(PadControl::LeftTrigger));
+        super::note_seen(35);
+        assert!(super::on_screen(PadControl::LeftTrigger) && !super::on_screen(PadControl::RightTrigger));
+        std::thread::sleep(std::time::Duration::from_millis(super::SEEN_FOR_MS + 50));
+        assert!(!super::on_screen(PadControl::LeftTrigger));
+    }
+
+    /// Writes a movie for a Flash player that runs the live icon's code and traces what each of
+    /// five asks for: shown, in something hidden every other frame, in something see-through,
+    /// off the stage, and shown two deep. `LARP_LIVE_ICON_SWF=<file>`; the answers in Ruffle
+    /// are Cap, Cap / Hid in turn, Hid, Hid, Cap.
+    #[test]
+    #[ignore = "writes a movie to look at in a Flash player"]
+    fn the_live_icons_code_as_a_movie() {
+        use larp_formats::abc::{Abc, Body, Code};
+        let mut abc = Abc::new();
+        let sprite = abc.ancestry(&super::SPRITE_ASSET_ANCESTRY[..6]);
+        let empty = || Body { parameters: 0, max_stack: 1, locals: 1, code: Code::new().getlocal(0).pushscope().getlocal(0).constructsuper(0).returnvoid() };
+        for name in [&b"t.LookA"[..], b"t.LookB", b"t.LookC", b"larp_look.Cap30", b"larp_look.Hid30"] {
+            let name = abc.class_name(name).unwrap();
+            abc.class(name, &sprite, empty(), &[], Vec::new()).unwrap();
+        }
+        let looks = [&b"t.LookA"[..], b"t.LookB", b"t.LookC"].map(<[u8]>::to_vec);
+        super::live_classes(&mut abc, &[(30, looks)], 0).unwrap();
+        let live = abc.class_name(&super::icon_class(super::LIVE_PLATFORM, 30)).unwrap();
+        let sprite_class = abc.qname(b"flash.display", b"Sprite");
+        let mut public = |name: &[u8]| abc.qname(b"", name);
+        let [add, visible, alpha, trace, listen, tick, current] =
+            [&b"addChild"[..], b"visible", b"alpha", b"trace", b"addEventListener", b"tick", b"larpCurrent"].map(&mut public);
+        let icons = [&b"i0"[..], b"i1", b"i2", b"i3", b"i4"].map(&mut public);
+        let boxes = [&b"b0"[..], b"b1", b"b2", b"b3", b"b4"].map(&mut public);
+        let enter_frame = abc.string(b"enterFrame");
+        let mut code = Code::new().getlocal(0).pushscope().getlocal(0).constructsuper(0);
+        for i in 0..5 {
+            code = code.getlocal(0).getlex(sprite_class).construct(0).setproperty(boxes[i])
+                .getlocal(0).getlex(live).construct(0).setproperty(icons[i])
+                .getlocal(0).getproperty(boxes[i]).getlocal(0).getproperty(icons[i]).callpropvoid(add, 1);
+            if i == 4 {
+                code = code.getlocal(0).getproperty(boxes[0]).getlocal(0).getproperty(boxes[4]).callpropvoid(add, 1);
+            } else if i != 3 {
+                code = code.getlocal(0).getlocal(0).getproperty(boxes[i]).callpropvoid(add, 1);
+            }
+        }
+        code = code.getlocal(0).getproperty(boxes[2]).pushbyte(0).setproperty(alpha)
+            .getlocal(0).pushstring(enter_frame).getlocal(0).getproperty(tick).callpropvoid(listen, 2).returnvoid();
+        let constructor = Body { parameters: 0, max_stack: 4, locals: 1, code };
+        let mut code = Code::new().getlocal(0).pushscope().findpropstrict(trace);
+        for icon in icons {
+            code = code.getlocal(0).getproperty(icon).getproperty(current);
+        }
+        code = code.callpropvoid(trace, 5)
+            .getlocal(0).getproperty(boxes[1]).getlocal(0).getproperty(boxes[1]).getproperty(visible).not().setproperty(visible)
+            .returnvoid();
+        let on_tick = Body { parameters: 1, max_stack: 6, locals: 2, code };
+        let main = abc.class_name(b"t.Main").unwrap();
+        abc.class(main, &sprite, constructor, &[icons, boxes].concat(), vec![(tick, on_tick)]).unwrap();
+
+        let tag = super::fixtures::tag;
+        let mut movie = b"FWS\x0b\0\0\0\0\0\0\x1e\x01\0".to_vec();
+        movie.extend(tag(69, &[8, 0, 0, 0]));
+        movie.extend(tag(82, &abc.do_abc().unwrap()));
+        movie.extend(tag(76, b"\x01\0\0\0t.Main\0"));
+        movie.extend(tag(1, &[]));
+        movie.extend(tag(0, &[]));
+        let length = u32::try_from(movie.len()).unwrap().to_le_bytes();
+        movie[4..8].copy_from_slice(&length);
+        std::fs::write(std::env::var("LARP_LIVE_ICON_SWF").unwrap(), movie).unwrap();
     }
 
     #[test]
     fn a_probe_names_its_icon() {
         use super::{cap_number, cap_probe};
         for &(icon, _) in ICONS {
-            assert_eq!(cap_number(&cap_probe(icon)), Some(icon));
+            assert_eq!(cap_number(&cap_probe(icon, true)), Some((icon, true)));
+            assert_eq!(cap_number(&cap_probe(icon, false)), Some((icon, false)));
         }
         for other in [&b"larp_look.Cap"[..], b"larp_look.Cap7", b"larp_look.Cap300", b"larp_look.CapA1", b"flash.display.Sprite"] {
             assert_eq!(cap_number(other), None);

@@ -4,6 +4,15 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **The item wheel's keys** (`mnk.rs` `ItemClick`, `hotwire_keymap.rs`, `larp-game/src/prompts.rs`; not tried in game yet):
+  - `E` equipped an item and used a heal as well: `HUD_QUICK_SELECT_QUICK_USE_PRIMARY` had a keyboard input on `E` since
+    0.8.3.110. The open wheel's controls are worked through the pad's buttons alone again, so the heal is on the jump key
+    (X) and the adrenaline on the enter vehicle key (Y), as their prompts say.
+  - Left click puts on or takes off an item with nothing to step through (A) and still steps through the others (LT). The
+    controls don't tell the two apart, the prompts do: the keyboard's live icons now report which of them are on screen,
+    going by `visible` and `alpha` up to the stage. With an LT or RT prompt up, or no A prompt, the click steps as before.
+    The A prompt shows the left click while that is what it does; `E` still equips everywhere.
+  - In the item wheel the mouse wheel only changes how an item is worn; it stepped to another item too.
 - **Two driving controls** (`mnk.rs` `ride_keys`, `hotwire_keymap.rs`; not tried in game yet):
   - Holding Interact (`E`, D-pad right) in a car flashed its menu. That menu turns the handbrake off and puts a script
     button on A, so it read as a rented ride; the ride's keys made `E` another button, the D-pad was let go and the menu

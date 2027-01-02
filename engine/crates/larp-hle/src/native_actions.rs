@@ -2477,7 +2477,7 @@ unsafe fn feed_slots(
     // layer takes the wheel (next panel) and the tilt (stations and options) as pad presses,
     // so the wheel presses none of the quick-select slots here (26 Dec: they moved nothing).
     let vehicle_menu = in_world && right_stick_context(crate::vehicle::seat) == StickContext::Radio;
-    let hud = radial && !vehicle_menu;
+    let hud = radial && !vehicle_menu && !mnk::wears_by_wheel();
 
     let wheel_dir = if in_world && cfg.wheel_weapon_switch && !unlocked {
         wheel_pulse().poll_for(now_ms(), cfg)

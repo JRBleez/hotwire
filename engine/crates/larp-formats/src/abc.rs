@@ -154,6 +154,36 @@ impl Code {
         self.op_u30_u30(0x4F, name, arguments)
     }
     #[must_use]
+    pub fn coerce_a(self) -> Self {
+        self.op(0x82)
+    }
+
+    pub const IF_FALSE: u8 = 0x12;
+    pub const IF_EQ: u8 = 0x13;
+    pub const IF_NOT_GREATER: u8 = 0x0E;
+    pub const IF_STRICT_NE: u8 = 0x1A;
+
+    /// Starts a place a branch may go back to; gives where it is.
+    pub fn label(&mut self) -> usize {
+        self.0.push(0x09);
+        self.0.len() - 1
+    }
+
+    /// A branch instruction (one of the `IF_` opcodes), going nowhere until [`Self::land`];
+    /// gives where it is.
+    pub fn branch(&mut self, opcode: u8) -> usize {
+        self.0.extend([opcode, 0, 0, 0]);
+        self.0.len() - 4
+    }
+
+    /// Has the branch at `branch` go to `target`: a signed 24-bit distance from the instruction
+    /// after it.
+    pub fn land(&mut self, branch: usize, target: usize) {
+        let distance = target as i32 - (branch as i32 + 4);
+        self.0[branch + 1..branch + 4].copy_from_slice(&distance.to_le_bytes()[..3]);
+    }
+
+    #[must_use]
     pub fn newclass(self, class: u32) -> Self {
         self.op_u30(0x58, class)
     }

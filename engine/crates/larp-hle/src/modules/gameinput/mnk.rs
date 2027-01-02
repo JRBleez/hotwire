@@ -2716,6 +2716,8 @@ struct Mouse {
     flight_stick: [f32; 2],
     /// Hotwire: on a rented ride, with its keys (`ride_keys`).
     rental: bool,
+    /// Hotwire: what a left click does in the open wheel.
+    item_click: ItemClick,
     last: Option<Instant>,
     last_motion: Option<Instant>,
     centered: bool,
@@ -3496,6 +3498,9 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     } else if route_driving {
         gameplay_controls.layout = selected;
     }
+    // Hotwire: the weapon / item wheel, not the radio's.
+    let item_wheel = in_world && radial_wheel && context != StickContext::Radio;
+    let equip = item_wheel && m.item_click.items && equip_prompt();
     // Hotwire: the prompts name the keys that work now.
     glyphs::show(b, glyphs::Now {
         seat,
@@ -3503,6 +3508,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
         menus: !in_world,
         shop: !in_world && super::menumouse::in_shop(),
         wheel: radial_wheel && in_world,
+        equip,
         quick_nav: quick_nav && in_world,
         cinematic,
         special,
@@ -3529,6 +3535,9 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
         now,
     );
     walk_stick(&mut pad, b, foot_gameplay, context, rs_mouse_held, walk_held);
+    m.item_click.step(&mut pad, item_wheel, equip);
+    let wear_style = |&(vk, bit): &(u8, u32)| matches!(vk, WHEEL_UP | WHEEL_DOWN) && bit & (super::UP | super::DOWN) != 0;
+    WEARS_BY_WHEEL.store(item_wheel && m.item_click.items && sb.buttons.iter().any(wear_style), Relaxed);
     // Hotwire: the vehicle menu (hold Q, the D-pad left: Radio, Vehicle, On demand). From
     // the 26 Dec tests: LB / RB (Tab / Shift) step through the stations left / right, and
     // the D-pad up / down (the wear style) moves nothing. So a tilt steps the stations
@@ -3625,6 +3634,61 @@ fn walk_stick(
     {
         pad.left_x *= b.walk_scale;
         pad.left_y *= b.walk_scale;
+    }
+}
+
+/// Hotwire: whether the mouse wheel changes how an item is worn now (the item wheel is open and its
+/// style keys are the mouse wheel's), so it doesn't step to another item too.
+static WEARS_BY_WHEEL: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn wears_by_wheel() -> bool {
+    WEARS_BY_WHEEL.load(Relaxed)
+}
+
+/// Hotwire: whether the item pointed at is one to put on or take off: the wheel shows its A prompt
+/// and none to step through more of them.
+fn equip_prompt() -> bool {
+    use larp_core::pad::PadControl as C;
+    let shown = larp_game::prompts::on_screen;
+    shown(C::A) && !shown(C::LeftTrigger) && !shown(C::RightTrigger)
+}
+
+/// Hotwire: the left click (the wheel's LT: a step through a slot's items) puts on or takes off
+/// something with nothing to step through, like a hat (the wheel's A).
+#[derive(Default)]
+struct ItemClick {
+    /// The item wheel is up: the weapon wheel opens first, and each RB changes over.
+    items: bool,
+    switching: bool,
+    /// What the click being held does, as it was when pressed.
+    equips: Option<bool>,
+}
+
+impl ItemClick {
+    fn step(&mut self, pad: &mut PadState, open: bool, equip: bool) {
+        if !open {
+            *self = Self::default();
+            return;
+        }
+        if pad.left_trigger < 0.5 {
+            self.equips = None;
+        } else {
+            let new = self.equips.is_none();
+            let equips = *self.equips.get_or_insert(self.items && equip);
+            if equips {
+                pad.left_trigger = 0.0;
+                pad.buttons |= super::A;
+            }
+            static LINES: AtomicU32 = AtomicU32::new(0);
+            if new && LINES.fetch_add(1, Relaxed) < 100 {
+                use larp_core::pad::PadControl as C;
+                let on_screen: Vec<C> = C::ALL.iter().copied().filter(|&c| larp_game::prompts::on_screen(c)).collect();
+                tracing::info!(items = self.items, equips, ?on_screen, "hotwire: a click in the wheel");
+            }
+        }
+        let switching = pad.buttons & RIGHT_SHOULDER != 0;
+        self.items ^= switching && !self.switching;
+        self.switching = switching;
     }
 }
 
@@ -5275,6 +5339,36 @@ pub(crate) mod tests {
         assert_eq!(b.light_triggers, [b'U', 0]);
         assert_eq!(parse("LT = none\nRT = Mouse1").unwrap().light_triggers, [0, b'O']);
         assert_eq!(parse("LT = Mouse2\nRT = none").unwrap().light_triggers, [b'U', 0]);
+    }
+
+    #[test]
+    fn a_click_in_the_item_wheel_equips_what_has_nothing_to_step_through() {
+        let mut click = ItemClick::default();
+        let mut at = |buttons: u32, lt: f32, equip: bool| {
+            let mut pad = PadState { buttons, left_trigger: lt, ..Default::default() };
+            click.step(&mut pad, true, equip);
+            (pad.buttons, pad.left_trigger)
+        };
+        // The weapon wheel steps.
+        assert_eq!(at(0, 1.0, true), (0, 1.0));
+        // Over to the items: one press of RB, however long.
+        at(RIGHT_SHOULDER, 0.0, false);
+        at(RIGHT_SHOULDER, 0.0, false);
+        at(0, 0.0, false);
+        // A hat goes on, and the prompts changing mid-click don't change the click.
+        assert_eq!(at(0, 1.0, true), (super::super::A, 0.0));
+        assert_eq!(at(0, 1.0, false), (super::super::A, 0.0));
+        at(0, 0.0, false);
+        // Something with more of it steps.
+        assert_eq!(at(0, 1.0, false), (0, 1.0));
+        assert_eq!(at(0, 1.0, true), (0, 1.0));
+        at(0, 0.0, false);
+        // Back to the weapons, and closing it starts over.
+        at(RIGHT_SHOULDER, 0.0, false);
+        assert_eq!(at(0, 1.0, true), (0, 1.0));
+        at(RIGHT_SHOULDER, 0.0, false);
+        click.step(&mut PadState::default(), false, false);
+        assert!(!click.items);
     }
 
     #[test]

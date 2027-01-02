@@ -96,6 +96,21 @@ fn a_changed_key_is_the_one_its_prompt_names() {
     assert_eq!([C::A, C::X, C::B, C::LeftStick].map(|c| of(&default, moved, c)), [0x20, b'R', 0x11, 0x10]);
 }
 
+/// In the item wheel a hat goes on with the click that steps through other things, and the prompt
+/// says so. The heal and the adrenaline keep the keys their buttons have on foot.
+#[test]
+fn the_item_wheel_names_the_click_that_equips() {
+    let foot = parsed(&table::default_text());
+    let of = |now: Now| {
+        let out = shown(keys_for(&foot, &now), &now, &prefer(&foot, &now));
+        [C::A, C::X, C::Y, C::LeftTrigger, C::RightTrigger, C::Up, C::Down].map(|c| out.get(c))
+    };
+    let wheel = Now { wheel: true, ..Now::FOOT };
+    let (up, down) = (super::super::WHEEL_UP, super::super::WHEEL_DOWN);
+    assert_eq!(of(wheel), [b'E', 0x20, b'F', 0x01, 0x02, up, down]);
+    assert_eq!(of(Now { equip: true, ..wheel }), [0x01, 0x20, b'F', 0x01, 0x02, up, down]);
+}
+
 #[test]
 fn swimming_falling_and_rented_rides_have_their_own_keys() {
     let foot = parsed(&table::default_text());

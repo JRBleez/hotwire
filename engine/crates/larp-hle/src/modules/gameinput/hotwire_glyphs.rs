@@ -30,6 +30,8 @@ pub(super) struct Now {
     pub(super) menus: bool,
     pub(super) shop: bool,
     pub(super) wheel: bool,
+    /// The item wheel, on something the left click puts on or takes off (`ItemClick`).
+    pub(super) equip: bool,
     pub(super) quick_nav: bool,
     pub(super) cinematic: bool,
     pub(super) special: Special,
@@ -43,6 +45,7 @@ impl Now {
         menus: false,
         shop: false,
         wheel: false,
+        equip: false,
         quick_nav: false,
         cinematic: false,
         special: Special::None,
@@ -60,7 +63,7 @@ impl Now {
             _ => "world",
         };
         let mut out = format!("prompt=no_key screen={screen} seat={:?}", self.seat);
-        for (on, name) in [(self.wheel, " wheel=open"), (self.quick_nav, " quicknav=on"), (self.cinematic, " cinematic=on")] {
+        for (on, name) in [(self.wheel, " wheel=open"), (self.equip, " equip=on"), (self.quick_nav, " quicknav=on"), (self.cinematic, " cinematic=on")] {
             if on {
                 out.push_str(name);
             }
@@ -209,6 +212,10 @@ pub(super) fn shown(b: &Bindings, now: &Now, prefer: &[(C, Vec<u8>)]) -> ShownKe
         if let Some(vk) = mine.or_else(any).or_else(held_open) {
             out.set(control, vk);
         }
+    }
+    // The click that steps through items presses this one's A.
+    if now.equip && out.get(C::LeftTrigger) != 0 {
+        out.set(C::A, out.get(C::LeftTrigger));
     }
     // The game's own dive (the keyboard's dive input, not a controller button) is what RB
     // does in the water; its key is the one to name.
