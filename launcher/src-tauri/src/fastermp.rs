@@ -28,6 +28,7 @@ use crate::{
 /// Its id in the mod list, from when it was called SixM.
 pub const ID: &str = "sixm";
 pub const NAME: &str = "FasterMP";
+pub const ABOUT: &str = "Online play on other players' servers. In game, F8 opens the server list.";
 /// The client, and the host the engine loads it with. Both sit in the mods folder.
 pub const FILES: [&str; 2] = ["sixm.dll", "sixm_host.dll"];
 pub const ONLINE_ENV: &str = "VODKA_PLAY_ONLINE";
@@ -160,6 +161,11 @@ fn blank() -> Installed {
 
 fn records(dir: &Path) -> Result<Vec<FileRecord>> {
     FILES.iter().map(|name| Ok(FileRecord { to: format!("{{mods}}/{name}"), sha256: modstore::hash_file(&dir.join(name))?, keep: false })).collect()
+}
+
+/// Asks again next time, whatever was seen before.
+pub fn forget() {
+    *SEEN.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// Both files are in the mods folder.

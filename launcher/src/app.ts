@@ -1242,7 +1242,8 @@ async function main(): Promise<void> {
     else if (p.type === 'leave') setDragOver(false)
     else if (p.type === 'drop') {
       setDragOver(false)
-      const files = p.paths.filter(f => /\.(asi|zip|dll|luau|7z|rar)$/i.test(f))
+      // Anything dropped on the Mods page gets an answer; elsewhere only what looks like a mod.
+      const files = S.page === 'mods' ? p.paths : p.paths.filter(f => /\.(asi|zip|dll|luau|7z|rar)$/i.test(f))
       if (!files.length || !S.ready) return
       if (S.page !== 'mods') void goto('mods')
       void importFiles(files)

@@ -17,6 +17,7 @@ mod enhance;
 mod fastermp;
 mod hotwire_update;
 mod hardware;
+mod modcheck;
 mod mods;
 mod modstore;
 mod next;
@@ -325,9 +326,38 @@ async fn kerosene_uninstall(state: State<'_, Launcher>, config: Config) -> Reply
 #[tauri::command]
 async fn mods_import(state: State<'_, Launcher>, config: Config, files: Vec<PathBuf>, replace_loader: bool) -> Reply<mods::ImportResult> {
     let state = state.inner().clone();
-    async_runtime::spawn_blocking(move || reply(mod_operation(&state, &config, |layout| mods::import(layout, &files, replace_loader))))
+    let cache = state.base.join("cache");
+    async_runtime::spawn_blocking(move || {
+        let list = modstore::load_list(&cache, false).ok();
+        reply(mod_operation(&state, &config, |layout| mods::import(layout, &files, replace_loader, list.as_ref())))
+    })
         .await
         .map_err(|error| error.to_string())?
+}
+
+/// Hotwire: whether dropped files fit the engine, before any of them is installed.
+#[tauri::command]
+async fn mods_check(state: State<'_, Launcher>, config: Config, files: Vec<PathBuf>) -> Reply<Vec<modcheck::Checked>> {
+    let cache = state.base.join("cache");
+    off_thread(move || {
+        let layout = mods::Layout::for_config(&config)?;
+        let list = modstore::load_list(&cache, false).ok();
+        let cards = list.as_ref().map(|l| modstore::cards(l, &modstore::load_reports(&cache))).unwrap_or_default();
+        modcheck::check(&layout, &files, list.as_ref().map(|list| modcheck::Known { list, cards: &cards }).as_ref())
+    })
+    .await
+}
+
+/// Hotwire: the plugins put in the mods folder by hand, with what the list knows about them.
+#[tauri::command]
+async fn store_addons(state: State<'_, Launcher>, config: Config) -> Reply<Vec<modstore::AddonView>> {
+    let cache = state.base.join("cache");
+    off_thread(move || {
+        let layout = mods::Layout::for_config(&config)?;
+        let list = if mods::addons(&layout).is_empty() { None } else { modstore::load_list(&cache, false).ok() };
+        Ok(modstore::Store::new(&layout).addons(list.as_ref()))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -356,6 +386,9 @@ async fn off_thread<T: Send + 'static>(job: impl FnOnce() -> Result<T> + Send + 
 async fn store_list(state: State<'_, Launcher>, fresh: bool) -> Reply<Vec<modstore::Card>> {
     let cache = state.base.join("cache");
     off_thread(move || {
+        if fresh {
+            fastermp::forget();
+        }
         let list = modstore::load_list(&cache, fresh)?;
         Ok(modstore::cards(&list, &modstore::load_reports(&cache)))
     })
@@ -1062,11 +1095,13 @@ fn main() {
             kerosene_install,
             kerosene_uninstall,
             mods_import,
+            mods_check,
             mod_set_enabled,
             mods_set_on,
             mod_remove,
             store_list,
             store_installed,
+            store_addons,
             store_plan,
             store_install,
             store_set_enabled,
