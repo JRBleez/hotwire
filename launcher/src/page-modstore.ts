@@ -1,9 +1,9 @@
 /* Hotwire: the mod browser, packs and the list of installed mods (tabs of the Mods page).
  * The list is aVIary's signed one; modstore.rs checks it and does the installing. */
 import { invoke } from '@tauri-apps/api/core'
-import { S, confirmDialog, esc, icons, notesDialog, notice, on, redraw, row, seg, select, toggle } from './core'
-import { errorText, keroseneInstalled, modsLocked, renderModsBusy, run, size } from './page-mods'
-import type { InstalledMod, ModCard, ModOutcome, ModPack, ModPlan, ModTally } from './types'
+import { S, confirmDialog, esc, icons, notesDialog, notice, on, redraw, row, seg, select } from './core'
+import { errorText, keroseneInstalled, keroseneUpdate, modsLocked, renderModsBusy, run, size } from './page-mods'
+import type { AddonMod, InstalledMod, ModCard, ModOutcome, ModPack, ModPlan, ModTally } from './types'
 
 type Tab = 'mine' | 'browse' | 'packs'
 type Sort = 'popular' | 'works' | 'new' | 'name'
@@ -13,6 +13,7 @@ let cards: ModCard[] | undefined
 let listError = ''
 let listAsked = false
 let mine: InstalledMod[] = []
+let addons: AddonMod[] = []
 let packs: ModPack[] = []
 let shared: ModPack | undefined
 let sharedOthers = 0
@@ -41,6 +42,8 @@ const CATEGORIES: [string, string][] = [
 
 export const modsTab = (): Tab => tab
 export const installed = (): InstalledMod[] => mine
+export const ownAddons = (): AddonMod[] => addons
+export const inModList = (id: string): boolean => !!cards?.some(c => c.id === id)
 
 function count(n: number): string {
   return n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n)
@@ -85,12 +88,24 @@ export async function refreshInstalled(): Promise<void> {
     mine = []
     notice(`Could not read your installed mods: ${errorText(error)}`, true)
   }
+  try {
+    addons = await invoke<AddonMod[]>('store_addons', { config: S.config })
+  } catch {
+    addons = []
+  }
 }
 
-async function loadList(fresh = false): Promise<void> {
+/** Ids of the mods with a newer version, Kerosene and known add-ons too. */
+export const waitingUpdates = (): string[] => [
+  ...(keroseneUpdate() ? ['kerosene'] : []),
+  ...mine.filter(m => m.update).map(m => m.id),
+  ...addons.filter(a => a.update && a.id).map(a => a.id!),
+]
+
+export async function loadList(fresh = false): Promise<void> {
   listAsked = true
   listError = ''
-  if (fresh) cards = undefined
+  if (fresh && tab !== 'mine') cards = undefined
   redraw()
   try {
     cards = await invoke<ModCard[]>('store_list', { fresh })
@@ -135,6 +150,14 @@ async function install(ids: string[], title: string): Promise<void> {
   if (!(await confirmDialog(title, parts.join('\n\n'), 'Install'))) return
   await run('Installing...', async () => {
     const done = await invoke<ModOutcome>('store_install', { config: S.config, ids: p.names.filter(n => ids.includes(n.id)).map(n => n.id) })
+    // A plugin that was put there by hand under another file name gives way to the one just installed.
+    const old = addons.filter(a => a.id && ids.includes(a.id) && a.update)
+    if (old.length) {
+      await refreshInstalled()
+      for (const a of old) {
+        if (mine.some(m => m.id === a.id) && addons.some(x => x.file === a.file)) await invoke('mod_remove', { config: S.config, name: a.file })
+      }
+    }
     const failed = done.failed.map(f => `${f.name}: ${f.why}`).join('. ')
     if (failed) notice(`${done.installed.length ? `Installed ${done.installed.join(', ')}. ` : ''}Not installed: ${failed}.`, true)
     else notice(`Installed ${done.installed.join(', ')}. Start the game to use ${done.installed.length === 1 ? 'it' : 'them'}.`)
@@ -150,40 +173,8 @@ export async function fetchHelpers(ids: string[]): Promise<void> {
 /* ---------------------------------------------------------------- render */
 
 export function renderModsTabs(): string {
-  const updates = mine.filter(m => m.update).length
+  const updates = waitingUpdates().length
   return `<div class="mod-tabs">${seg('mods-tab', tab, [['mine', updates ? `My mods (${updates} to update)` : 'My mods'], ['browse', 'Browse'], ['packs', 'Packs']])}</div>`
-}
-
-/** The mods the browser or a picked file installed (My mods). */
-export function renderInstalled(dis: string): string {
-  if (!mine.length) return ''
-  const updates = mine.filter(m => m.update)
-  const rows = [...mine]
-    .sort((a, b) => Number(a.helper) - Number(b.helper) || a.name.localeCompare(b.name))
-    .map(m => {
-      const about = [
-        m.helper ? 'Helper other mods run on' : '',
-        m.id === FASTERMP ? 'Online play. In game, F8 opens the servers' : m.author ? `by ${m.author}` : '',
-        m.ownFile ? 'from your own file' : m.version,
-        m.waiting ? 'VISE runs its own copy' : m.enabled ? '' : 'switched off',
-      ].filter(Boolean).join(' · ')
-      const missing = m.enabled && m.missing.length
-        ? `<button class="chip warn chip-btn" data-action="store-helpers" data-ids="${esc(m.missing.map(n => n.id).join(','))}" data-tip="Install or switch on what it needs"${dis}>Needs ${esc(m.missing.map(n => n.name).join(', '))}</button>`
-        : ''
-      return row(
-        m.name,
-        about,
-        `${m.update ? `<button class="btn sm primary" data-action="store-install" data-id="${esc(m.id)}" data-tip="Update to ${esc(m.update)}; your settings stay"${dis}>${icons.download} Update</button>` : ''}
-        ${m.waiting ? '' : toggle(`store-on:${m.id}`, m.enabled, `aria-label="${esc(m.name)}" data-tip="Switch this mod on or off"${dis}`)}
-        <button class="icon-btn" data-action="store-remove" data-id="${esc(m.id)}" aria-label="Remove ${esc(m.name)}" data-tip="Remove"${dis}>${icons.x}</button>`,
-        missing,
-      )
-    })
-    .join('')
-  const tools = `<div class="hstack" style="margin:0 0 10px">
-    ${updates.length ? `<button class="btn sm primary" data-action="store-update-all"${dis}>${icons.download} Update ${updates.length === 1 ? '1 mod' : `all ${updates.length} mods`}</button>` : ''}
-    <button class="btn sm ghost" data-action="store-share" data-tip="Copies a code friends can paste under Packs">${icons.save} Copy my mods as a pack</button></div>`
-  return tools + rows
 }
 
 function matches(text = search, category_ = category, order: Sort = sort): ModCard[] {
@@ -268,7 +259,9 @@ function renderPacks(dis: string): string {
       <div class="small">Paste a pack code or an aVIary list link.</div>
       <div class="mod-tools" style="margin:10px 0 0"><input class="text" id="mod-code" type="text" placeholder="AVIARY-LIST:..." aria-label="Pack code" autocomplete="off" spellcheck="false"><button class="btn sm" data-action="store-code">Open</button></div>
     </div>
-    ${shared ? packCard(shared, 'shared', dis, others) : ''}`
+    ${shared ? packCard(shared, 'shared', dis, others) : ''}
+    ${mine.length ? `<div class="section-h" style="margin-top:18px">Share yours</div>
+    ${row('Your mods as a pack', 'Copies a code that friends can paste above.', `<button class="btn sm" data-action="store-share">${icons.save} Copy the code</button>`)}` : ''}`
 }
 
 export function renderModsTab(): string {
@@ -306,10 +299,10 @@ on.action['store-refresh'] = () => loadList(true)
 
 on.action['store-install'] = t => {
   const id = t.dataset.id ?? ''
-  const got = mine.find(m => m.id === id)
-  return install([id], got ? `Update ${got.name}?` : `Install ${nameOf(id)}?`)
+  const got = mine.some(m => m.id === id)
+  return install([id], got || addons.some(a => a.id === id && a.update) ? `Update ${nameOf(id)}?` : `Install ${nameOf(id)}?`)
 }
-on.action['store-update-all'] = () => install(mine.filter(m => m.update).map(m => m.id), 'Update your mods?')
+on.action['store-update-all'] = () => install(waitingUpdates(), 'Update your mods?')
 
 on.action['store-helpers'] = async t => {
   const ids = (t.dataset.ids ?? '').split(',').filter(Boolean)
@@ -453,7 +446,7 @@ export function couchMine(): CouchMod[] {
       return {
         id: m.id, name: m.name,
         by: [m.author ? `by ${m.author}` : '', m.ownFile ? 'from your own file' : m.version].filter(Boolean).join(', '),
-        about: m.id === FASTERMP ? 'Online play. In game, F8 opens the servers.' : c?.summary ?? (m.helper ? 'A helper other mods run on.' : ''),
+        about: m.about || (m.helper ? 'A helper other mods run on.' : ''),
         image: c?.image ?? '',
         state: m.update ? 'Update' : m.waiting ? 'In VISE' : m.enabled ? 'On' : 'Off', good: m.enabled && !m.update,
         report: m.enabled && m.missing.length ? `Needs ${m.missing.map(n => n.name).join(', ')}.` : m.update ? `Version ${m.update} is out.` : '',

@@ -15,7 +15,7 @@ import { S, confirmDialog, dispatch, drawNotice, easy, el, esc, formatDuration, 
 import { couchLayouts, pickLayout } from './page-controls'
 import { couchEnhancements, enhancementsLocked } from './page-enhancements'
 import { couchOwnMods, modsLocked } from './page-mods'
-import { askModList, couchBrowse, couchMine, couchPacks, modImage, modListState } from './page-modstore'
+import { askModList, couchBrowse, couchMine, couchPacks, modImage, modListState, waitingUpdates } from './page-modstore'
 import { couchSettings, pictureSummary, saveCouchSetting, type CouchSetting } from './page-settings'
 import { couchUpdate } from './page-updates'
 import type { LaunchOptions, SaveSlot, SaveSource, Snapshot } from './types'
@@ -497,11 +497,11 @@ function mods(): View {
       k: m.id, name: m.name, by: m.by, about: m.about, image: m.image, note: m.report, on: m.enabled,
       update: m.update ? { label: 'Update', run: () => act('store-install', { id: m.id }) } : undefined, toggle: m.byHand ? undefined : on => flip(`store-on:${m.id}`, on), remove: { label: 'Remove', run: () => act('store-remove', { id: m.id }) },
     })),
-    ...own.addons.map((a): Mine => ({ k: `file:${a.name}`, name: a.name.replace(/\.asi$/i, ''), by: `${a.name}, ${a.size}`, about: 'From your own file.', image: '', note: '', on: a.on, update: undefined, toggle: on => flip(`mod-on:${a.name}`, on), remove: { label: 'Remove', run: () => act('mod-remove', { name: a.name }) } })),
+    ...own.addons.map((a): Mine => ({ k: `file:${a.name}`, name: a.name.replace(/\.(asi|dll)$/i, ''), by: `${a.name}, ${a.size}`, about: 'From your own file.', image: '', note: '', on: a.on, update: undefined, toggle: on => flip(`mod-on:${a.name}`, on), remove: { label: 'Remove', run: () => act('mod-remove', { name: a.name }) } })),
   ]
   const get = (k: string) => mine.find(m => m.k === k)
   const main = (m: Mine): Act | undefined => m.update ?? (m.toggle && { label: m.on ? 'Switch off' : 'Switch on', run: () => m.toggle!(!m.on) })
-  const waiting = couchMine().filter(m => m.update).length
+  const waiting = waitingUpdates().length
   return {
     ...base, keys: mine.map(m => m.k), note: own.allOn ? '' : 'Every mod is switched off',
     main: mine.map(m => card(m.k, m.name, m.image, m.update ? 'Update' : !own.allOn ? 'Off' : m.on ? 'On' : 'Off', own.allOn && m.on && !m.update)).join('') || empty('No mods yet', 'Find some under Browse or Packs.'),

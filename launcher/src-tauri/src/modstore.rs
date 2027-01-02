@@ -46,7 +46,7 @@ const LIST_URL: &str = "https://raw.githubusercontent.com/CrumbleCode/aVIary-reg
 const LIST_KEY: &str = "KKw72u6HhVBbzhwQ3R2Joe+0QqtFpDpha4jct1qmIPM=";
 const LIST_MAX: u64 = 64 * 1024 * 1024;
 /// Hotwire's engine takes mods the way this build in the list does (same folders, same loader).
-const BUILD: &str = "vodka";
+pub const BUILD: &str = "vodka";
 
 const MAX_DOWNLOAD: u64 = 3 * 1024 * 1024 * 1024;
 const MAX_UNPACKED: u64 = 8 * 1024 * 1024 * 1024;
@@ -184,7 +184,7 @@ impl Entry {
     }
 
     /// Why Hotwire can't install it itself, if so.
-    fn by_hand(&self) -> Option<&'static str> {
+    pub fn by_hand(&self) -> Option<&'static str> {
         let Some(v) = self.newest() else { return Some("Its download is gone") };
         // Installed from its authors' signed release (`fastermp.rs`), not by the list.
         if self.id == fastermp::ID {
@@ -227,6 +227,20 @@ pub struct List {
 }
 
 impl List {
+    /// The mod and version whose download is exactly this file.
+    pub fn by_file(&self, sha256: &str) -> Option<(&Entry, &Version)> {
+        self.mods.iter().find_map(|e| Some((e, e.versions.iter().find(|v| v.asset.sha256.eq_ignore_ascii_case(sha256))?)))
+    }
+
+    /// The mod a plugin belongs to by its file name (lower case), when only one in the list has it.
+    pub fn by_plugin(&self, name: &str) -> Option<&Entry> {
+        let has = |e: &&Entry| {
+            e.versions.iter().flat_map(|v| &v.install).any(|r| r.from.rsplit(['/', '\\']).next().is_some_and(|f| f.eq_ignore_ascii_case(name)))
+        };
+        let mut found = self.mods.iter().filter(has);
+        found.next().filter(|_| found.next().is_none() && !LOADERS.contains(&name))
+    }
+
     pub fn get(&self, id: &str) -> Option<&Entry> {
         self.mods.iter().find(|m| m.id == id)
     }
@@ -439,6 +453,9 @@ pub struct Installed {
     /// From a file the player picked, not from the list.
     #[serde(default)]
     pub own_file: bool,
+    /// What it is, in a sentence, for one from a file (the list has the others').
+    #[serde(default)]
+    pub about: String,
     #[serde(default)]
     pub needs: Vec<String>,
     pub enabled: bool,
@@ -494,7 +511,7 @@ pub fn hosted(root: &Path) -> bool {
 /* ------------------------------------------------------------------- store */
 
 pub struct Store<'a> {
-    layout: &'a Layout,
+    pub layout: &'a Layout,
 }
 
 /// Renames done so far, undone in reverse when one fails.
@@ -560,7 +577,7 @@ fn canonical(path: &str) -> String {
     }
 }
 
-fn extension(path: &Path) -> String {
+pub fn extension(path: &Path) -> String {
     path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
 }
 
@@ -1101,14 +1118,21 @@ impl<'a> Store<'a> {
         fs::create_dir_all(&work)?;
         let mut file = download(&version.asset, &entry.name, &work, tell)?;
         tell(&format!("Installing {}", entry.name), 0, None);
+        self.put(list, entry, version, file.as_file_mut())
+    }
+
+    /// Installs a version from its download.
+    fn put(&self, list: &List, entry: &Entry, version: &Version, file: &mut fs::File) -> Result<()> {
+        let work = self.root().join("hotwire-mods");
+        fs::create_dir_all(&work)?;
         let staged = tempfile::Builder::new().prefix("new-").tempdir_in(&work)?;
-        let files = unpack(entry, version, file.as_file_mut(), &staged.path().join("mod"))?;
+        let files = unpack(entry, version, file, &staged.path().join("mod"))?;
         let hooked = runs_on_vicehook(list, &entry.id, 0) && !files.iter().any(|f| {
             f.to.strip_prefix("{mods}/").is_some_and(|r| !r.contains('/') && r.to_ascii_lowercase().ends_with(".dll"))
         });
         let was_on = read_state(self.root())?.mods.get(&entry.id).is_none_or(|m| m.enabled);
         let fresh = Installed {
-            name: entry.name.clone(),
+            name: shown_name(entry),
             author: entry.author.clone(),
             version: version.version.clone(),
             needs: entry.requires.iter().map(|n| n.id.clone()).collect(),
@@ -1129,21 +1153,33 @@ impl<'a> Store<'a> {
         self.adopt(&entry.id, &staged.path().join("mod"), fresh, was_on)
     }
 
-    /// Installs a mod from a file the player picked (`.zip`, `.asi`, `.dll` or `.luau`). Returns its
-    /// name and the helpers it still needs.
-    pub fn import(&self, path: &Path) -> Result<Imported> {
+    /// Installs a mod from a file the player picked (`.zip`, `.asi`, `.dll` or `.luau`). One that's
+    /// in the list, by its fingerprint, goes in as that mod and gets its updates. Returns its name and
+    /// the helpers it still needs.
+    pub fn import(&self, path: &Path, list: Option<&List>) -> Result<Imported> {
         let shown = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let stem = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let known = list.and_then(|l| Some((l, l.by_file(&hash_file(path).ok()?)?)));
+        if let Some((list, (entry, version))) = known
+            && entry.by_hand().is_none()
+            && ![KEROSENE, fastermp::ID].contains(&entry.id.as_str())
+        {
+            self.with_mods_on(|| {
+                self.transition(|s| {
+                    let clash: Vec<String> = s.mods.iter().filter(|(id, m)| m.enabled && **id != entry.id && conflict(list, &entry.id, id)).map(|(id, _)| id.clone()).collect();
+                    clash.iter().for_each(|id| switch(s, id, false, 0));
+                    Ok(())
+                })?;
+                self.put(list, entry, version, &mut fs::File::open(path)?)
+            })?;
+            let state = read_state(self.root())?;
+            let missing = entry.requires.iter().filter(|n| !self.has(&state, n)).map(|n| n.id.clone()).collect();
+            return Ok(Imported { name: shown_name(entry), missing, programs: Vec::new() });
+        }
         let work = self.root().join("hotwire-mods");
         fs::create_dir_all(&work)?;
         let staged = tempfile::Builder::new().prefix("new-").tempdir_in(&work)?;
-        let mut source: Box<dyn Source> = if extension(path) == "zip" {
-            let archive = ZipArchive::new(fs::File::open(path)?).with_context(|| format!("{shown} isn't a zip Hotwire can open"))?;
-            ensure!(archive.len() <= MAX_ENTRIES, "{shown} has too many files");
-            Box::new(archive)
-        } else {
-            Box::new(Single(path.to_owned()))
-        };
+        let mut source = open(path)?;
         let guess = guess(source.as_mut(), &shown)?;
         let mut files = Vec::new();
         let mut total = 0;
@@ -1153,9 +1189,7 @@ impl<'a> Store<'a> {
         }
         ensure!(!files.is_empty(), "{shown} has no mod Hotwire could find");
         let name = guess.name.unwrap_or(stem);
-        let slug: String = name.to_ascii_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-        let slug = slug.trim_matches('-').chars().take(50).collect::<String>();
-        let mut id = format!("file-{}", if slug.is_empty() { "mod" } else { &slug });
+        let mut id = own_id(&name);
         // FasterMP from its own zip is the same mod as from the list.
         let fastermp = fastermp::FILES.iter().all(|n| files.iter().any(|f| f.to.eq_ignore_ascii_case(&format!("{{mods}}/{n}"))));
         let name = if fastermp { fastermp::NAME.to_owned() } else { name };
@@ -1167,6 +1201,7 @@ impl<'a> Store<'a> {
             name: name.clone(),
             version: guess.version.filter(|_| !fastermp).unwrap_or_default(),
             own_file: !fastermp,
+            about: guess.about.unwrap_or_default(),
             needs: guess.needs.clone(),
             hooked: guess.needs.iter().any(|n| n == "vicehook"),
             files,
@@ -1224,9 +1259,11 @@ impl<'a> Store<'a> {
                     })
                     .map(|n| Named { id: n.clone(), name: list.and_then(|l| l.get(n)).map_or(n.clone(), |e| e.name.clone()) })
                     .collect();
+                let about = if id == fastermp::ID { fastermp::ABOUT.to_owned() } else { entry.map_or_else(|| m.about.clone(), about) };
                 InstalledView {
                     id: id.clone(),
                     name: m.name.clone(),
+                    about,
                     author: m.author.clone(),
                     version,
                     enabled: m.enabled,
@@ -1238,6 +1275,33 @@ impl<'a> Store<'a> {
                 }
             })
             .collect())
+    }
+
+    /// The plugins somebody put in the mods folder by hand.
+    pub fn addons(&self, list: Option<&List>) -> Vec<AddonView> {
+        mods::addons(self.layout)
+            .into_iter()
+            .map(|a| {
+                let path = mods::addon_path(self.layout, &a.name);
+                let exact = list.and_then(|l| l.by_file(&hash_file(&path).ok()?));
+                let entry = exact.map(|(e, _)| e).or_else(|| list?.by_plugin(&a.name.to_ascii_lowercase()));
+                let stem = Path::new(&a.name).file_stem().unwrap_or_default().to_string_lossy().into_owned();
+                AddonView {
+                    id: entry.map(|e| e.id.clone()),
+                    name: entry.map_or(stem, shown_name),
+                    author: entry.map(|e| e.author.clone()).unwrap_or_default(),
+                    about: entry.map(about).unwrap_or_default(),
+                    version: exact.map(|(_, v)| v.version.clone()).unwrap_or_default(),
+                    update: exact
+                        .filter(|(e, _)| a.enabled && e.by_hand().is_none())
+                        .and_then(|(e, v)| e.newest().filter(|n| n.version != v.version && numbers(&n.version) >= numbers(&v.version)))
+                        .map(|n| n.version.clone()),
+                    file: a.name,
+                    enabled: a.enabled,
+                    bytes: a.bytes,
+                }
+            })
+            .collect()
     }
 
     /// FasterMP's build, by its files (it updates itself in game), and the newer one if there is one.
@@ -1272,7 +1336,7 @@ fn switch(state: &mut State, id: &str, on: bool, depth: usize) {
     }
 }
 
-fn conflict(list: &List, a: &str, b: &str) -> bool {
+pub fn conflict(list: &List, a: &str, b: &str) -> bool {
     let names = |x: &str, y: &str| list.get(x).is_some_and(|e| e.conflicts.iter().any(|c| c == y));
     names(a, b) || names(b, a)
 }
@@ -1425,8 +1489,26 @@ fn unpack(entry: &Entry, version: &Version, file: &mut fs::File, dir: &Path) -> 
 
 /* ------------------------------------------------------------------ source */
 
+/// The id of a mod from the player's own file.
+pub fn own_id(name: &str) -> String {
+    let slug: String = name.to_ascii_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let slug = slug.trim_matches('-').chars().take(50).collect::<String>();
+    format!("file-{}", if slug.is_empty() { "mod" } else { &slug })
+}
+
+/// Opens a file the player picked.
+pub fn open(path: &Path) -> Result<Box<dyn Source>> {
+    if extension(path) != "zip" {
+        return Ok(Box::new(Single(path.to_owned())));
+    }
+    let shown = path.file_name().unwrap_or_default().to_string_lossy();
+    let archive = ZipArchive::new(fs::File::open(path)?).with_context(|| format!("{shown} isn't a zip Hotwire can open"))?;
+    ensure!(archive.len() <= MAX_ENTRIES, "{shown} has too many files");
+    Ok(Box::new(archive))
+}
+
 /// Files to install: a zip, or one plain file.
-trait Source {
+pub trait Source {
     /// Every file by index; `None` for folders and names that aren't safe.
     fn names(&mut self) -> Vec<Option<PathBuf>>;
     fn read(&mut self, index: usize, write: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<()>;
@@ -1486,14 +1568,15 @@ impl Source for Stream {
 /* ------------------------------------------------------------------- guess */
 
 #[derive(Debug, Default)]
-struct Guess {
+pub struct Guess {
     /// File index in the source, and where it goes.
-    files: Vec<(usize, String)>,
-    needs: Vec<String>,
-    name: Option<String>,
-    version: Option<String>,
+    pub files: Vec<(usize, String)>,
+    pub needs: Vec<String>,
+    pub name: Option<String>,
+    pub version: Option<String>,
+    pub about: Option<String>,
     /// Programs and scripts that were left out.
-    programs: Vec<String>,
+    pub programs: Vec<String>,
 }
 
 const LOADERS: &[&str] = &["xinput1_4.dll", "vicehook.dll", "vise_core.dll", "kerosene.asi", "winmm.dll", "dinput8.dll", "sdl3.dll", "version.dll"];
@@ -1505,7 +1588,7 @@ fn is_paper(path: &Path) -> bool {
 
 /// Works out where the files of a mod that isn't in the list go, from how it's laid out and what
 /// its plugins load.
-fn guess(source: &mut dyn Source, shown: &str) -> Result<Guess> {
+pub fn guess(source: &mut dyn Source, shown: &str) -> Result<Guess> {
     let names = source.names();
     let mut g = Guess::default();
     let text = |p: &Path| p.to_string_lossy().replace('\\', "/");
@@ -1522,6 +1605,19 @@ fn guess(source: &mut dyn Source, shown: &str) -> Result<Guess> {
         !files.iter().any(|(_, p)| extension(p) == "rpf" || p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("vicerpf-mod.json"))),
         "{shown} replaces the game's own archives (.rpf). Hotwire doesn't install those"
     );
+    // A loader by itself, not one that came along with a mod: it needs every file in its own place.
+    let plugins: Vec<String> = files
+        .iter()
+        .filter(|(_, p)| matches!(extension(p).as_str(), "asi" | "dll"))
+        .map(|(_, p)| p.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase())
+        .collect();
+    let alone = plugins.iter().all(|p| LOADERS.contains(&p.as_str()) || p.starts_with("vise-") || p.starts_with("vise_"));
+    for (file, name) in [("vise_core.dll", "VISE"), ("kerosene.asi", "Kerosene")] {
+        ensure!(
+            !alone || !plugins.iter().any(|p| p == file),
+            "{shown} is a {name} that Hotwire doesn't know, maybe one for another engine. Get {name} under Browse"
+        );
+    }
     // Packages: a folder with a vise.mod.json is one mod.
     let manifests: Vec<(usize, PathBuf)> = files.iter().filter(|(_, p)| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("vise.mod.json"))).cloned().collect();
     for (index, path) in manifests {
@@ -1530,6 +1626,7 @@ fn guess(source: &mut dyn Source, shown: &str) -> Result<Guess> {
             id: String,
             name: Option<String>,
             version: Option<String>,
+            description: Option<String>,
         }
         let mut body = Vec::new();
         source.read(index, &mut |b| {
@@ -1549,6 +1646,7 @@ fn guess(source: &mut dyn Source, shown: &str) -> Result<Guess> {
         });
         g.name = g.name.or(m.name).or(Some(m.id));
         g.version = g.version.or(m.version);
+        g.about = g.about.or(m.description.map(|d| d.chars().take(300).collect()));
     }
     let packages = !g.files.is_empty();
     // Files under a folder the loaders read keep their place.
@@ -1624,7 +1722,7 @@ fn guess(source: &mut dyn Source, shown: &str) -> Result<Guess> {
     Ok(g)
 }
 
-fn read_all(source: &mut dyn Source, index: usize) -> Result<Vec<u8>> {
+pub fn read_all(source: &mut dyn Source, index: usize) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     source.read(index, &mut |b| {
         ensure!(out.len() + b.len() <= 512 * 1024 * 1024, "One of its files is too big");
@@ -1768,6 +1866,8 @@ pub struct Imported {
 pub struct InstalledView {
     pub id: String,
     pub name: String,
+    /// What it does, in a sentence; empty when nobody says.
+    pub about: String,
     pub author: String,
     pub version: String,
     pub enabled: bool,
@@ -1818,6 +1918,41 @@ fn neutral(text: &str) -> String {
     out
 }
 
+/// A mod's name for Hotwire's pages, without the engine it was made for (see [`neutral`]).
+pub fn shown_name(e: &Entry) -> String {
+    let mut out = e.name.clone();
+    for name in ["VODKA", "Vodka", "vodka"] {
+        out = out.replace(&format!("({name})"), "").replace(&format!("for {name}"), "").replace(name, "");
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// What a mod in the list does, in a sentence.
+fn about(e: &Entry) -> String {
+    match e.id.as_str() {
+        // Its sample menu is left out (`LEFT_OUT`).
+        "vicehook" => "Loads .asi mods. Many mods need it.".to_owned(),
+        _ => neutral(english(&e.summary)),
+    }
+}
+
+/// An `.asi` or `.dll` somebody put in the mods folder, with what the list knows about it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddonView {
+    pub file: String,
+    pub enabled: bool,
+    pub bytes: u64,
+    /// The mod in the list it is, by its fingerprint or its file name.
+    pub id: Option<String>,
+    pub name: String,
+    pub author: String,
+    pub about: String,
+    pub version: String,
+    /// A newer version, when it's known which one this is.
+    pub update: Option<String>,
+}
+
 pub fn cards(list: &List, reports: &Reports) -> Vec<Card> {
     // A repository with several mods in the list: its reports could be about any of them.
     let mut per_repo: BTreeMap<String, usize> = BTreeMap::new();
@@ -1837,7 +1972,7 @@ pub fn cards(list: &List, reports: &Reports) -> Vec<Card> {
                 homepage: e.homepage.clone(),
                 license: e.license.clone(),
                 category: e.category.clone(),
-                summary: neutral(english(&e.summary)),
+                summary: about(e),
                 description: neutral(english(&e.description)),
                 how_to: neutral(english(&e.how_to_use)),
                 image: e.images.iter().find(|i| i.starts_with("https://raw.githubusercontent.com/")).cloned(),
@@ -1861,8 +1996,6 @@ pub fn cards(list: &List, reports: &Reports) -> Vec<Card> {
                 }
             }
             if e.id == "vicehook" {
-                // Its sample menu is left out (`LEFT_OUT`).
-                card.summary = "Loads .asi mods. Many mods need it.".to_owned();
                 card.description = card.summary.clone();
                 card.how_to = "There's nothing to open: other mods run on it. For a menu, install Kerosene.".to_owned();
                 card.hotkeys.clear();
@@ -2239,7 +2372,7 @@ mod tests {
         assert!(!fastermp::present(&layout) && shown(true).is_none());
         // Its own zip is the same mod, and is on.
         let file = zip(dir.path(), "sixm-mod-p11.zip", &[("sixm.dll", b"client 217"), ("sixm_host.dll", b"host 216"), ("INSTALL.txt", b"read me")]);
-        assert_eq!(store.import(&file).unwrap().name, "FasterMP");
+        assert_eq!(store.import(&file, None).unwrap().name, "FasterMP");
         let m = shown(false).unwrap();
         assert_eq!((m.version.as_str(), m.enabled, m.own_file), ("build 217", true, false));
     }

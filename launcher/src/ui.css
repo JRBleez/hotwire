@@ -465,6 +465,42 @@ body.pad :focus { outline: 3px solid var(--accent) !important; outline-offset: 2
 .dropzone strong{display:block;font-size:14px}
 .dropzone span{display:block;font-size:12.5px;color:var(--fg-muted);margin-top:2px}
 .dropzone:hover,.dropzone:focus-visible,.dropzone.over{border-color:var(--accent,#e5383b);background:color-mix(in srgb,var(--accent,#e5383b) 8%,transparent);outline:none}
+.mod-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 10px; }
+.mod-bar b { font-size: 15.5px; margin-right: 10px; }
+.mod-all { display: inline-flex; align-items: center; gap: 8px; margin-left: 8px; font-size: 13px; color: var(--fg-muted); }
+.mod-note { margin: 0 0 10px; }
+.mod-list { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 12px; margin: 0 0 14px; }
+.mod-line { display: grid; grid-template-columns: 68px minmax(0, 1fr) 124px auto; align-items: center; gap: 14px; padding: 10px 12px; }
+.mod-line + .mod-line { border-top: 1px solid var(--border); }
+.mod-line .mod-pic { width: 68px; aspect-ratio: 16 / 10; border-radius: 8px; overflow: hidden; }
+.mod-line .mod-pic svg { width: 20px; height: 20px; }
+.mod-line.off .mod-pic, .mod-line.off .mod-what p, .mod-line.off .mod-name { opacity: .55; }
+.mod-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mod-name { font: inherit; font-weight: 650; color: var(--fg); background: none; border: 0; padding: 0; text-align: left; overflow-wrap: anywhere; }
+button.mod-name { cursor: pointer; }
+button.mod-name:hover, button.mod-name:focus-visible { text-decoration: underline; text-underline-offset: 3px; outline: none; }
+.mod-what p { margin: 2px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--fg-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mod-ver { min-width: 0; font-size: 12px; color: var(--fg-subtle); }
+.mod-ver b { display: block; font-size: 13px; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mod-ver .warn { color: var(--warn); }
+.mod-ctl { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 166px; }
+.mod-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.mod-foot span { flex: 1 1 320px; }
+.chk { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: start; padding: 10px 0; cursor: pointer; }
+.chk.plain { grid-template-columns: minmax(0, 1fr); cursor: default; }
+.chk + .chk { border-top: 1px solid var(--border); }
+.chk input { margin: 4px 0 0; width: 16px; height: 16px; accent-color: var(--accent); }
+.chk-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--fg); overflow-wrap: anywhere; }
+.chk .file { color: var(--fg-subtle); overflow-wrap: anywhere; }
+.dialog-notes .notes-body .chk ul { margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.5; }
+.chk li { padding-left: 18px; position: relative; }
+.chk li::before { content: "•"; position: absolute; left: 4px; color: var(--fg-subtle); }
+.chk li.good::before { content: "✓"; left: 0; color: var(--ok); }
+.chk li.warn::before { content: "!"; left: 4px; font-weight: 700; color: var(--warn); }
+.chk li.bad::before { content: "✕"; left: 1px; color: var(--danger); }
+.chk-foot { margin-top: 12px; }
+@media (max-width: 960px) { .mod-line { grid-template-columns: 68px minmax(0, 1fr) auto; row-gap: 4px; } .mod-line .mod-pic { grid-row: 1 / span 2; } .mod-ver { grid-column: 2; grid-row: 2; display: flex; gap: 8px; align-items: baseline; } .mod-ctl { grid-column: 3; grid-row: 1 / span 2; min-width: 84px; } }
+.dropzone.over { position: sticky; bottom: 0; z-index: 5; background: color-mix(in srgb, var(--accent,#e5383b) 14%, var(--bg-elevated)); }
 .mods-busy{margin:6px 0 0;color:var(--accent,#e5383b)}
 .warn-text{margin-top:6px;color:var(--warn)}
 
