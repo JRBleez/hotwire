@@ -412,6 +412,34 @@ export interface ModImport {
   programs: string[]
 }
 
+/** modcheck.rs Checked: whether a dropped file fits Hotwire's engine. */
+export interface CheckedMod {
+  path: string
+  file: string
+  name: string
+  version: string
+  about: string
+  verdict: 'fits' | 'unsure' | 'no'
+  why: { tone: 'good' | 'note' | 'warn' | 'bad', text: string }[]
+  needs: NamedMod[]
+  replaces: boolean
+  kerosene: boolean
+}
+
+/** modstore.rs AddonView: a plugin put in the mods folder by hand. */
+export interface AddonMod {
+  file: string
+  enabled: boolean
+  bytes: number
+  /** The mod in the list it is. */
+  id: string | null
+  name: string
+  author: string
+  about: string
+  version: string
+  update: string | null
+}
+
 /** Players who tried a mod, and how many of them say it works. */
 export interface ModTally {
   works: number
@@ -455,6 +483,7 @@ export interface NamedMod {
 export interface InstalledMod {
   id: string
   name: string
+  about: string
   author: string
   version: string
   enabled: boolean

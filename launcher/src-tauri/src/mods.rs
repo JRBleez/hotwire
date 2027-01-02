@@ -158,8 +158,8 @@ pub fn status(layout: &Layout) -> ModsStatus {
     }
 }
 
-/// The `.asi` files the player put there; the mod browser's own are listed with their mod.
-fn addons(layout: &Layout) -> Vec<Addon> {
+/// The `.asi` and `.dll` files the player put there; the mod browser's own are listed with their mod.
+pub fn addons(layout: &Layout) -> Vec<Addon> {
     let owned = crate::modstore::Store::new(layout).owned_paths();
     let mut dirs = vec![layout.mods_dir.clone()];
     if layout.hook_dir() != layout.mods_dir {
@@ -174,15 +174,15 @@ fn addons(layout: &Layout) -> Vec<Addon> {
         .filter_map(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
             let lower = name.to_ascii_lowercase();
-            let enabled = if lower.ends_with(".asi") {
+            let enabled = if lower.ends_with(".asi") || lower.ends_with(".dll") {
                 true
-            } else if lower.ends_with(".asi.off") {
+            } else if lower.ends_with(".asi.off") || lower.ends_with(".dll.off") {
                 false
             } else {
                 return None;
             };
             let shown = if enabled { name.clone() } else { name[..name.len() - 4].to_owned() };
-            if shown.eq_ignore_ascii_case("Kerosene.asi") {
+            if CORE_FILES.iter().chain(&crate::fastermp::FILES).any(|c| shown.eq_ignore_ascii_case(c)) {
                 return None;
             }
             let bytes = entry.metadata().map(|m| m.len()).unwrap_or(0);
@@ -418,6 +418,17 @@ fn is_kerosene_zip<R: Read + Seek>(archive: &mut ZipArchive<R>) -> bool {
     archive.by_name("mods/Kerosene.asi").is_ok() && archive.by_name("bin/xinput1_4.dll").is_ok()
 }
 
+/// The version in a Kerosene release zip for engines like Hotwire's; `None` for any other file.
+pub fn kerosene_zip(path: &Path) -> Option<String> {
+    let mut archive = ZipArchive::new(fs::File::open(path).ok()?).ok()?;
+    if !is_kerosene_zip(&mut archive) {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    archive.by_name("mods/Kerosene.asi").ok()?.take(MAX_ENTRY).read_to_end(&mut bytes).ok()?;
+    Some(version_in(&bytes).unwrap_or_default())
+}
+
 /// A path inside the zip, as plain relative components (no `..`, no drive or root).
 pub fn clean_rel(name: &str) -> Option<PathBuf> {
     let path = Path::new(name);
@@ -643,9 +654,16 @@ fn dir_of(layout: &Layout, name: &str) -> PathBuf {
     if hook.join(name).exists() || hook.join(format!("{name}.off")).exists() { hook } else { layout.mods_dir.clone() }
 }
 
+/// Where an add-on's file is, on or off.
+pub fn addon_path(layout: &Layout, name: &str) -> PathBuf {
+    let on = dir_of(layout, name).join(name);
+    if on.is_file() { on } else { on.with_file_name(format!("{name}.off")) }
+}
+
 pub fn set_enabled(layout: &Layout, name: &str, enabled: bool) -> Result<()> {
     let name = plain_name(name)?;
-    ensure!(name.to_ascii_lowercase().ends_with(".asi"), "Only .asi add-ons can be switched on and off");
+    let lower = name.to_ascii_lowercase();
+    ensure!(lower.ends_with(".asi") || lower.ends_with(".dll"), "Only .asi and .dll add-ons can be switched on and off");
     let dir = dir_of(layout, name);
     let on = dir.join(name);
     let off = dir.join(format!("{name}.off"));
@@ -681,7 +699,7 @@ pub struct ImportResult {
 
 /// Installs mods from files the player picked. A Kerosene release zip is installed as Kerosene;
 /// everything else goes through the mod store, which works out where its files belong.
-pub fn import(layout: &Layout, files: &[PathBuf], replace_loader: bool) -> Result<ImportResult> {
+pub fn import(layout: &Layout, files: &[PathBuf], replace_loader: bool, list: Option<&crate::modstore::List>) -> Result<ImportResult> {
     ensure!(!files.is_empty(), "Pick at least one file");
     let mut out = ImportResult::default();
     for path in files {
@@ -701,7 +719,7 @@ pub fn import(layout: &Layout, files: &[PathBuf], replace_loader: bool) -> Resul
                         continue;
                     }
                 }
-                let one = crate::modstore::Store::new(layout).import(path).with_context(|| format!("Installing {shown}"))?;
+                let one = crate::modstore::Store::new(layout).import(path, list).with_context(|| format!("Installing {shown}"))?;
                 out.added.push(one.name);
                 out.programs.extend(one.programs);
                 for need in one.missing {
@@ -957,7 +975,7 @@ mod tests {
         ]);
         let picked = dir.path().join("MyAddon.zip");
         fs::copy(zip.path(), &picked).unwrap();
-        let done = import(&layout, &[picked], false).unwrap();
+        let done = import(&layout, &[picked], false, None).unwrap();
         assert_eq!(done.added, vec!["MyAddon"]);
         assert!(layout.mods_dir.join("MyAddon.asi").is_file());
         assert!(layout.mods_dir.join("MyAddon").join("data.ini").is_file());
