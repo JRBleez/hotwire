@@ -2714,6 +2714,8 @@ struct Mouse {
     pos_mode: u8,
     /// Hotwire: where the mouse holds the aircraft's stick (`hotwire::MouseFlight`).
     flight_stick: [f32; 2],
+    /// Hotwire: on a rented ride, with its keys (`ride_keys`).
+    rental: bool,
     last: Option<Instant>,
     last_motion: Option<Instant>,
     centered: bool,
@@ -3416,6 +3418,8 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     // Hotwire: the wheel's own keys in every seat (in a vehicle over the Driving or Flying ones).
     let wheel_keys = in_world && radial_wheel && seat != Seat::DronePilot;
     let special = if in_world && !wheel_keys && actual_seat == seat { crate::native_actions::special(seat) } else { Special::None };
+    let menu_held = b.situation(seat, false).buttons.iter().any(|&(vk, bit)| bit & DPAD != 0 && held(vk));
+    let special = ride_keys(special, &mut m.rental, menu_held);
     let sb = if wheel_keys {
         hotwire::note_shops(false);
         b.wheel(seat)
@@ -3622,6 +3626,16 @@ fn walk_stick(
         pad.left_x *= b.walk_scale;
         pad.left_y *= b.walk_scale;
     }
+}
+
+const DPAD: u32 = super::UP | super::DOWN | super::LEFT | super::RIGHT;
+
+/// Hotwire: a car's own menu, open while a D-pad key is held (E: right), turns the handbrake off
+/// and puts a script button on A, which is how a rented ride looks. Its keys there took E from the
+/// D-pad and the menu closed at once, so a ride's keys don't come in while such a key is held.
+fn ride_keys(now: Special, on: &mut bool, menu_held: bool) -> Special {
+    *on = now == Special::Rental && (*on || !menu_held);
+    if now == Special::Rental && !*on { Special::None } else { now }
 }
 
 /// The poll reports Shift, Ctrl and Alt by side only (`0xA0`..=`0xA5`).
@@ -5261,6 +5275,22 @@ pub(crate) mod tests {
         assert_eq!(b.light_triggers, [b'U', 0]);
         assert_eq!(parse("LT = none\nRT = Mouse1").unwrap().light_triggers, [0, b'O']);
         assert_eq!(parse("LT = Mouse2\nRT = none").unwrap().light_triggers, [b'U', 0]);
+    }
+
+    #[test]
+    fn a_cars_held_menu_is_no_rented_ride() {
+        let mut on = false;
+        let mut at = |now, held| ride_keys(now, &mut on, held);
+        // E held, the menu up, E let go.
+        assert_eq!(at(Special::None, true), Special::None);
+        assert_eq!(at(Special::Rental, true), Special::None);
+        assert_eq!(at(Special::Rental, true), Special::None);
+        assert_eq!(at(Special::None, false), Special::None);
+        // On a rented ride its keys stay, whatever is pressed there.
+        assert_eq!(at(Special::Rental, false), Special::Rental);
+        assert_eq!(at(Special::Rental, true), Special::Rental);
+        assert_eq!(at(Special::Swimming, true), Special::Swimming);
+        assert_eq!(at(Special::Rental, true), Special::None);
     }
 
     #[test]

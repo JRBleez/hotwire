@@ -628,14 +628,14 @@ pub const ROWS: &[Row] = &[
     row("SCRIPT_SELECT", "Focus / special", GtaV, Group::Minigames, "V", "", true),
     row("HUD_QUICK_SELECT_AUDIO_DOWN", "Use, drop, parts and music", Guess, Group::Wheel, "Down", "", true),
     row("HUD_QUICK_SELECT_AUDIO_PLAY_PAUSE", "Use, drop, parts and music", Guess, Group::Wheel, "Enter", "", true),
-    row("HUD_QUICK_SELECT_AUDIO_SELECTION_NEXT", "Use, drop, parts and music", Guess, Group::Wheel, "Right", "", true),
-    row("HUD_QUICK_SELECT_AUDIO_SELECTION_PREV", "Use, drop, parts and music", Guess, Group::Wheel, "Left", "", true),
+    row("HUD_QUICK_SELECT_AUDIO_SELECTION_NEXT", "Use, drop, parts and music", Guess, Group::Wheel, "Right", "", false),
+    row("HUD_QUICK_SELECT_AUDIO_SELECTION_PREV", "Use, drop, parts and music", Guess, Group::Wheel, "Left", "", false),
     row("HUD_QUICK_SELECT_AUDIO_TRACK_REVERSE", "Use, drop, parts and music", Guess, Group::Wheel, "Left", "", false),
     row("HUD_QUICK_SELECT_AUDIO_TRACK_SKIP", "Use, drop, parts and music", Guess, Group::Wheel, "Right", "", false),
     row("HUD_QUICK_SELECT_AUDIO_UP", "Use, drop, parts and music", Guess, Group::Wheel, "Up", "", false),
     row("HUD_QUICK_SELECT_AUDIO_VOLUME_CYCLE", "Use, drop, parts and music", Guess, Group::Wheel, "Up", "", false),
-    row("HUD_QUICK_SELECT_AUDIO_VOLUME_DECREASE", "Use, drop, parts and music", Guess, Group::Wheel, "Minus", "", true),
-    row("HUD_QUICK_SELECT_AUDIO_VOLUME_INCREASE", "Use, drop, parts and music", Guess, Group::Wheel, "Equals", "", true),
+    row("HUD_QUICK_SELECT_AUDIO_VOLUME_DECREASE", "Use, drop, parts and music", Guess, Group::Wheel, "Minus", "", false),
+    row("HUD_QUICK_SELECT_AUDIO_VOLUME_INCREASE", "Use, drop, parts and music", Guess, Group::Wheel, "Equals", "", false),
     row("HUD_QUICK_SELECT_CHANGE_AMMO", "Next or previous item", Guess, Group::Wheel, "", "", false),
     row("HUD_QUICK_SELECT_DROP_TARGET", "Use, drop, parts and music", Guess, Group::Wheel, "R", "", true),
     row("HUD_QUICK_SELECT_DROP_TARGET_LOOT", "Use, drop, parts and music", Guess, Group::Wheel, "R", "", false),
@@ -696,7 +696,7 @@ pub const ROWS: &[Row] = &[
     row("NEXT_CAMERA_ALT", "Change camera", Sibling, Group::Driving, "V", "", true),
     row("ON_FOOT_NEXT_RADIO", "Radio station and track", Guess, Group::Driving, "Equals", "", true),
     row("ON_FOOT_RADIO_ON_OFF", "Radio station and track", Guess, Group::Driving, "Backslash", "", true),
-    row("OPEN_VEHICLE_TRUNK_MENU", "Vehicle menu, bicycle front brake", Guess, Group::Driving, "Q", "driving.vehicle_menu", true),
+    row("OPEN_VEHICLE_TRUNK_MENU", "Open the wheel", Guess, Group::Driving, "Tab", "driving.wheel", false),
     row("PREV_CAMERA", "Change camera", Sibling, Group::Driving, "V", "", false),
     row("SWITCH_CAMERA", "Change camera", Sibling, Group::Driving, "V", "", false),
     row("VEHICLE_MELEE", "Duck, smash window, detach", Guess, Group::Driving, "X", "", true),
@@ -874,7 +874,7 @@ pub const ROWS: &[Row] = &[
     row("FRONTEND_ENDSCREEN_ACCEPT", "Confirm, buy", GtaV, Group::Menus, "Enter", "menus.confirm", true),
     row("FRONTEND_ENDSCREEN_EXPAND", "Option X", Changed, Group::Menus, "X", "menus.option_x", true),
     row("FRONTEND_KEYMAPPING_CANCEL", "Back", Rdr2, Group::Menus, "Backspace", "menus.back", true),
-    row("FRONTEND_LB", "Previous / next tab", GtaV, Group::Menus, "Q", "menus.tab_left", true),
+    row("FRONTEND_LB", "Previous / next tab", GtaV, Group::Menus, "Q", "menus.tab_left", false),
     row("FRONTEND_LEADERBOARD", "Zoom and scroll", GtaV, Group::Menus, "Tab", "", true),
     row("FRONTEND_LEFT", "Move", GtaV, Group::Menus, "A", "menus.left", false),
     row("FRONTEND_LS", "Zoom and scroll", GtaV, Group::Menus, "Z", "", true),
@@ -939,7 +939,7 @@ pub const ROWS: &[Row] = &[
     row("GAME_MENU_STICK_LEFT", "Move", Sibling, Group::Menus, "A", "menus.left", false),
     row("GAME_MENU_STICK_RIGHT", "Move", Sibling, Group::Menus, "D", "menus.right", false),
     row("GAME_MENU_STICK_UP", "Move", Sibling, Group::Menus, "W", "menus.up", false),
-    row("GAME_MENU_TAB_LEFT", "Previous / next tab", Rdr2, Group::Menus, "Q", "menus.tab_left", true),
+    row("GAME_MENU_TAB_LEFT", "Previous / next tab", Rdr2, Group::Menus, "Q", "menus.tab_left", false),
     row("GAME_MENU_TAB_LEFT_ALT", "Previous / next tab", Sibling, Group::Menus, "Q", "menus.tab_left", false),
     row("GAME_MENU_TAB_LEFT_SECONDARY", "Zoom and scroll", Changed, Group::Menus, "PageDown", "menus.zoom_out", false),
     row("GAME_MENU_TAB_RIGHT", "Previous / next tab", Rdr2, Group::Menus, "E", "menus.tab_right", false),
@@ -1200,6 +1200,19 @@ mod tests {
         let text = write_own(&text, "VEH_ROOF", None).unwrap();
         assert!(text.contains("# mine\n") && !text.contains("VEH_ROOF"));
         assert!(write_own(&text, "NOT_A_CONTROL", None).is_err());
+    }
+
+    /// LB and RB, which the wheel's tilt and the tab keys press, work these. With an input on the
+    /// keyboard as well the title seems to take them from there alone: the tilt changed no station.
+    #[test]
+    fn what_the_tilt_works_through_the_bumpers_has_no_input_of_its_own() {
+        for control in [
+            "HUD_QUICK_SELECT_AUDIO_SELECTION_NEXT", "HUD_QUICK_SELECT_AUDIO_SELECTION_PREV",
+            "HUD_QUICK_SELECT_AUDIO_VOLUME_INCREASE", "HUD_QUICK_SELECT_AUDIO_VOLUME_DECREASE",
+            "FRONTEND_LB", "FRONTEND_RB", "GAME_MENU_TAB_LEFT", "GAME_MENU_TAB_RIGHT", "OPEN_VEHICLE_TRUNK_MENU",
+        ] {
+            assert!(!row_of(control).unwrap().direct, "{control}");
+        }
     }
 
     #[test]

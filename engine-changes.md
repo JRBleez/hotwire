@@ -4,6 +4,14 @@ Base: VODKA 0.8.1. Each line is one `engine:` commit. Newest first.
 
 ## Unreleased (goes out with the next release)
 
+- **Two driving controls** (`mnk.rs` `ride_keys`, `hotwire_keymap.rs`; not tried in game yet):
+  - Holding Interact (`E`, D-pad right) in a car flashed its menu. That menu turns the handbrake off and puts a script
+    button on A, so it read as a rented ride; the ride's keys made `E` another button, the D-pad was let go and the menu
+    shut 0.1 s later. A ride's keys no longer come in while a D-pad key is held.
+  - In the vehicle menu (`Q`) the wheel's tilt changed no station since 0.8.3.110. The tilt presses LB / RB, and
+    `HUD_QUICK_SELECT_AUDIO_SELECTION_PREV` / `NEXT` had been given a keyboard input too; as with the wheel's RB before,
+    the title then seems to take the control from the keyboard alone. They, the volume pair, `FRONTEND_LB` and
+    `GAME_MENU_TAB_LEFT` are back on LB / RB only, and `OPEN_VEHICLE_TRUNK_MENU` (LB) no longer sits on `Q`.
 - **Fast Lighting, a quick test** (`larp-gpu/src/hotwire_fast.rs`, `shaders/fast-lighting`; not tried in game yet): PengVIn's
   shortcuts (joshdude, GPL-3.0), off unless `HOTWIRE_FAST_LIGHTING` is set in `hotwire-test-switches.ini`. `rays` ends the
   rays of indirect light after 20 m, of reflections after 40 m and of the light on transparent things after 14 m; `shading`
